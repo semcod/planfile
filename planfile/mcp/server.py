@@ -23,6 +23,9 @@ _MUTATING_TOOLS = frozenset(
     }
 )
 _READ_ONLY_DSL_VERBS = frozenset({"get", "help", "list", "query", "show", "validate"})
+_ARTIFACT_REFERENCE = {
+    key: {"type": "string"} for key in ("repository", "event_id", "urn", "digest")
+}
 
 
 def _enabled(name: str) -> bool:
@@ -75,6 +78,41 @@ def _guard_tool_call(name: str, arguments: dict) -> None:
 # ── MCP tool definitions (JSON-Schema) ──
 
 TOOLS = [
+    {
+        "name": "planfile_urtlog_artifacts",
+        "description": "List recent URTLog events and visible artifact references for one repository.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "repository": {"type": "string"},
+                "source": {"type": "string"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+            },
+            "required": ["repository"],
+        },
+    },
+    {
+        "name": "planfile_urtlog_artifact_read",
+        "description": "Read an exact URN and digest from a successful event for the selected repository.",
+        "inputSchema": {
+            "type": "object", "properties": _ARTIFACT_REFERENCE, "required": list(_ARTIFACT_REFERENCE),
+        },
+    },
+    {
+        "name": "planfile_code2llm_reuse",
+        "description": "Preview follow-up tickets from a verified code2llm artifact. Apply only to the matching repository.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                **_ARTIFACT_REFERENCE,
+                "sprint": {"type": "string", "default": "backlog"},
+                "finding_key": {"type": "string"},
+                "apply": {"type": "boolean", "default": False},
+                "project_path": {"type": "string"},
+            },
+            "required": list(_ARTIFACT_REFERENCE),
+        },
+    },
     {
         "name": "planfile_ask",
         "description": (
@@ -268,10 +306,58 @@ def _require_initialized_store(project: Path, *, allow_initialize: bool = False)
         raise ValueError("MCP project must be initialized before ticket operations")
 
 
+def _reuse_code2llm(arguments: dict) -> dict:
+    from planfile import Planfile
+    from planfile.importers.urtlog_artifacts import code2llm_candidates, repository_id
+    from planfile.project_paths import project_repository
+
+    reference = {key: arguments[key] for key in _ARTIFACT_REFERENCE}
+    repo = repository_id(reference["repository"])
+    apply = arguments.get("apply", False)
+    if type(apply) is not bool:
+        raise ValueError("apply must be a boolean")
+    if apply:
+        _require_mutation("planfile_code2llm_reuse")
+        project = Path(_require_project_path(arguments.get("project_path")))
+        if project_repository(project) != repo:
+            raise PermissionError("The destination Planfile project differs from the artifact repository")
+        _require_initialized_store(project)
+
+    candidates = code2llm_candidates(**reference, sprint=arguments.get("sprint", "backlog"))
+    if "finding_key" in arguments:
+        candidates = [candidate for candidate in candidates if candidate["dedupe_key"] == arguments["finding_key"]]
+        if not candidates:
+            raise ValueError("The selected finding is absent from the artifact")
+    if not apply:
+        return {"repository": repo, "applied": False, "candidates": candidates}
+
+    planfile = Planfile(str(project))
+    tickets = []
+    for candidate in candidates:
+        ticket, created = planfile.create_ticket_deduplicated(
+            name=candidate["name"], description=candidate["description"], priority=candidate["priority"],
+            sprint=candidate["sprint"], labels=candidate["labels"], files=candidate.get("files", []),
+            source=TicketSource(**candidate["source"]), dedupe_key=candidate["dedupe_key"],
+        )
+        tickets.append({"id": ticket.id, "created": created, "finding_key": candidate["dedupe_key"]})
+    return {"repository": repo, "applied": True, "tickets": tickets}
+
+
 def handle_tool_call(name: str, arguments: dict) -> dict:
     """Dispatch an MCP tool call and return the result dict."""
 
     _guard_tool_call(name, arguments)
+
+    if name == "planfile_urtlog_artifacts":
+        from planfile.importers.urtlog_artifacts import list_artifacts
+        return list_artifacts(arguments["repository"], source=arguments.get("source"), limit=arguments.get("limit", 25))
+
+    if name == "planfile_urtlog_artifact_read":
+        from planfile.importers.urtlog_artifacts import read_artifact
+        return read_artifact(**{key: arguments[key] for key in _ARTIFACT_REFERENCE})
+
+    if name == "planfile_code2llm_reuse":
+        return _reuse_code2llm(arguments)
 
     if name in ("planfile_dsl", "planfile_ask"):
         from planfile.dsl import DSLExecutor

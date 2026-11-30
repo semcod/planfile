@@ -10,15 +10,24 @@ def import_code2llm(
 ) -> list[dict]:
     """Parse current HEALTH or legacy NEXT sections into persistable candidates."""
     path = Path(toon_path)
-    raw = path.read_bytes()
+    return parse_code2llm_report(
+        path.read_bytes(), auto_priority=auto_priority, sprint=sprint, analysis_path=path
+    )
+
+
+def parse_code2llm_report(
+    raw: bytes, *, auto_priority: bool = True, sprint: str = "backlog", analysis_path: Path | None = None
+) -> list[dict]:
+    """Parse TOON from either a local file or a verified artifact."""
     content = raw.decode("utf-8")
     if re.search(r"^\s*HEALTH\[\d+\]:\s*$", content, re.MULTILINE):
         tickets = _parse_health(content, auto_priority)
         digest = hashlib.sha256(raw).hexdigest()
         for ticket in tickets:
-            ticket["source"]["context"].update(
-                analysis_path=str(path.resolve()), analysis_sha256=digest
-            )
+            context = ticket["source"]["context"]
+            context["analysis_sha256"] = digest
+            if analysis_path is not None:
+                context["analysis_path"] = str(analysis_path.resolve())
     elif re.search(r"^\s*NEXT\[\d+\]:", content, re.MULTILINE):
         tickets = _parse_evolution(content, auto_priority)
     else:

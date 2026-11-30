@@ -1,0 +1,27 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-342",
+  "summary": "Reuse URTLog code2llm artifacts in Planfile MCP",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-342/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/importers/code2llm_importer.py",
+    "planfile/importers/urtlog_artifacts.py",
+    "planfile/mcp/server.py",
+    "tests/test_urtlog_code2llm_artifacts.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}
