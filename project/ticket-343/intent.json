@@ -1,0 +1,81 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-343",
+  "summary": "Add deployment.json with autoupdate automation policy",
+  "workstream": "governance",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-343/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    ".governance/manifest.json",
+    "deployment.json"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "125fd942063dad3dffb196f62def180e15493679",
+    "outcome": "Adopt wellmanifest.deployment/v1 in deployment.json with auto-update-pull automation triggered on validator-merge-receipt and register deployment.json in .governance/manifest.json.",
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Do not modify Planfile runtime application code or deploy host units in this governance PR."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Declarative deployment manifest conforming to wellmanifest.deployment/v1 and registered under governance.ownedPaths in .governance/manifest.json.",
+      "components": [
+        {
+          "name": "Deployment manifest",
+          "paths": [
+            "deployment.json",
+            ".governance/manifest.json"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket-343 commit on main."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -c 'from pathlib import Path; import wellman.deployment_check as dc; assert dc.inspect_deployment(Path(\".\"))[\"valid\"]'"
+        ],
+        "evidence": "inspect_deployment validates deployment.json and auto-update-pull automation policy cleanly."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh --actor agent",
+          "wellman check"
+        ],
+        "evidence": "Governance and Wellmanifest standards checks pass cleanly."
+      }
+    ]
+  }
+}
