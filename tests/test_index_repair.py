@@ -1144,3 +1144,39 @@ def test_repair_ticket_index_defers_instead_of_rebuilding_on_sqlite_contention(
     monkeypatch.setattr(server, "get_planfile", lambda: pf)
     with pytest.raises(TicketIndexContentionError, match="ticket_index_repair_busy"):
         server._repair_ticket_index()
+
+
+def test_deleted_or_missing_ticket_does_not_scan_unrelated_archives(tmp_path, monkeypatch):
+    pf = setup_store(tmp_path)
+    cold = pf.create_ticket(name="Oversized historical archive", sprint="archive-2026-07")
+    active = pf.create_ticket(name="To be deleted")
+    pf.store.configure_ticket_index(True)
+    index = pf.store._sqlite_ticket_index()
+
+    monkeypatch.setattr(pf.store, "_begin_index_mutation", lambda: False)
+    assert pf.store.delete_ticket(active.id)
+    with pf.store.mutation_lock():
+        pf.store._append_ticket_evidence_event("PLF-MISSING-999", {
+            "idempotency_key": "orphan-ev",
+            "collection": "checks",
+            "evidence": {"ok": False},
+        })
+
+    archive_file = pf.store._sprint_file(cold.sprint)
+    monkeypatch.setattr(index_repair, "MAX_REPAIR_BYTES", archive_file.stat().st_size - 1)
+    orig_read_yaml = index_repair.read_yaml_fast
+
+    def forbid_cold_archive(path):
+        if getattr(path, "stem", "") == cold.sprint:
+            raise AssertionError(f"scanned unrelated cold archive: {path}")
+        return orig_read_yaml(path)
+
+    monkeypatch.setattr(index_repair, "read_yaml_fast", forbid_cold_archive)
+    monkeypatch.setattr(pf.store, "_ticket_index_records", lambda: pytest.fail("full archive scan"))
+    monkeypatch.setattr(server, "get_planfile", lambda: pf)
+
+    result = server._repair_ticket_index()
+    assert result["current"] is True
+    assert result["reconciled"] == 2
+    assert index.get_ticket(active.id) is None
+    assert index.get_ticket(cold.id)["name"] == "Oversized historical archive"
