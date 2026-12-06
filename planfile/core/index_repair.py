@@ -187,6 +187,34 @@ def _indexed_ticket_sprints(index) -> dict[str, str] | None:
         return None
 
 
+def _indexed_sprints_for_ids(index, ids: set[str]) -> dict[str, str] | None:
+    """Read committed (id, sprint) rows for bounded affected IDs without scanning unchanged archives."""
+    if not ids:
+        return {}
+    sorted_ids = sorted(ids)
+    result: dict[str, str] = {}
+    try:
+        with closing(index._connect_routing()) as connection:
+            connection.row_factory = sqlite3.Row
+            connection.execute("BEGIN")
+            op_ready = connection.execute(
+                "SELECT 1 FROM meta WHERE key='operational_version' AND value='1'"
+            ).fetchone()
+            table = "ticket_operational" if op_ready else "tickets"
+            for start in range(0, len(sorted_ids), 500):
+                chunk = sorted_ids[start:start + 500]
+                placeholders = ", ".join("?" for _ in chunk)
+                rows = connection.execute(
+                    f"SELECT id, sprint FROM {table} WHERE id IN ({placeholders})",
+                    chunk,
+                ).fetchall()
+                for row in rows:
+                    result[row["id"]] = row["sprint"]
+        return result
+    except sqlite3.DatabaseError:
+        return None
+
+
 def _removed_current_shards_are_archived(
     store, removed_sources, changed_sprints, indexed_sprints, locations, tickets,
 ) -> bool:
@@ -529,14 +557,42 @@ def reconcile_index(store, index, built_signature: tuple | None = None, *,
                         return None
                 elif locator_snapshot.locations.keys() - locations.keys() - ids:
                     return None
+            prior_sprints = (
+                {tid: indexed_sprints[tid] for tid in ids if tid in indexed_sprints}
+                if indexed_sprints is not None
+                else _indexed_sprints_for_ids(index, ids)
+            )
+            if prior_sprints is None:
+                return None
+            removed_locators = (
+                locator_snapshot.locations.keys() - locations.keys()
+                if locator_snapshot is not None
+                else set()
+            )
+            changed_ordered = [sprint for sprint in all_sprints if sprint in changed_sprints]
             records = []
             deleted = []
             for ticket_id in sorted(ids):
                 check_budget()
-                candidates = dict.fromkeys(
-                    ["current", *([locations[ticket_id]] if ticket_id in locations else []),
-                     *all_sprints]
-                )
+                if ticket_id in removed_locators:
+                    candidates = dict.fromkeys(["current", *all_sprints])
+                else:
+                    prior = prior_sprints.get(ticket_id)
+                    candidates = dict.fromkeys([
+                        "current",
+                        *([locations[ticket_id]] if ticket_id in locations else []),
+                        *changed_ordered,
+                        *(
+                            [prior]
+                            if prior is not None and prior not in changed_sprints
+                            else []
+                        ),
+                        *(
+                            ["backlog"]
+                            if "backlog" in all_sprints and prior in changed_sprints
+                            else []
+                        ),
+                    ])
                 located = None
                 for sprint in candidates:
                     raw = tickets(sprint).get(ticket_id)
