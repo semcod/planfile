@@ -185,6 +185,18 @@ class Planfile:
             ticket = Ticket(id=ticket_id, name=name, **kwargs)
             return self.store._create_ticket_unlocked(ticket), True
 
+    @property
+    def store_identity(self) -> str:
+        from planfile.core.claim_receipts import authoritative_store_identity
+
+        return authoritative_store_identity(self.store)
+
+    @property
+    def canonical_repository(self) -> str | None:
+        from planfile.core.claim_receipts import authoritative_repository
+
+        return authoritative_repository(self.store)
+
     def get_ticket(self, ticket_id: str, *, repair_index: bool = True):
         return self.store.get_ticket(ticket_id, repair_index=repair_index)
 
@@ -193,7 +205,28 @@ class Planfile:
 
     def discover_tickets(self, **query) -> dict:
         """Return a bounded current identity/queue page, without claiming work."""
-        return self.store.discover_tickets(**query)
+        from planfile.core.claim_receipts import (
+            ClaimReceiptLedger,
+            authoritative_repository,
+            authoritative_store_identity,
+            enrich_ticket_payload,
+        )
+
+        page = dict(self.store.discover_tickets(**query))
+        store_id = authoritative_store_identity(self.store)
+        default_repo = authoritative_repository(self.store)
+        page["store_identity"] = store_id
+        if "repository" not in page:
+            page["repository"] = default_repo
+        tickets = page.get("tickets")
+        if isinstance(tickets, list):
+            claims_map = ClaimReceiptLedger(self.store).read_claims_map()
+            page["tickets"] = [
+                enrich_ticket_payload(item, self.store, ledger_claims=claims_map)
+                for item in tickets
+                if isinstance(item, dict)
+            ]
+        return page
 
     # ── Planfile runnability contract ─────────────────────────────────────────
     # A ticket may be handed to an autonomous queue only when ALL hold:
@@ -490,25 +523,68 @@ class Planfile:
         assigned_to: str | None = None,
         lease_seconds: int | None = None,
         *,
+        run_id: str | None = None,
+        idempotency_key: str | None = None,
+        expected_revision: str | None = None,
         reason: str | None = None,
         actor: str | None = None,
     ) -> Ticket | None:
-        ticket = self.get_ticket(ticket_id)
-        if not ticket:
-            return None
-
-        lease_expires_at = None
-        if lease_seconds:
-            lease_expires_at = self._utcnow() + timedelta(seconds=lease_seconds)
-
-        execution = self._merge_model(
-            ticket.execution,
-            TicketExecution,
-            assigned_to=assigned_to or (ticket.execution.assigned_to if ticket.execution else None),
-            lease_expires_at=lease_expires_at,
-            state="ready" if (ticket.execution.state if ticket.execution else "pending") == "pending" else None,
+        claimed = self.claim_ticket_with_receipt(
+            ticket_id,
+            assigned_to=assigned_to,
+            lease_seconds=lease_seconds,
+            run_id=run_id,
+            idempotency_key=idempotency_key,
+            expected_revision=expected_revision,
+            reason=reason,
+            actor=actor,
         )
-        return self.update_ticket(ticket_id, execution=execution, reason=reason, actor=actor)
+        return claimed[0] if claimed is not None else None
+
+    def claim_ticket_with_receipt(
+        self,
+        ticket_id: str,
+        assigned_to: str | None = None,
+        lease_seconds: int | None = None,
+        *,
+        run_id: str | None = None,
+        idempotency_key: str | None = None,
+        expected_revision: str | None = None,
+        reason: str | None = None,
+        actor: str | None = None,
+    ) -> tuple[Ticket, dict] | None:
+        from planfile.core.claim_receipts import claim_ticket_with_receipt
+
+        return claim_ticket_with_receipt(
+            self,
+            ticket_id,
+            assigned_to=assigned_to,
+            lease_seconds=lease_seconds,
+            run_id=run_id,
+            idempotency_key=idempotency_key,
+            expected_revision=expected_revision,
+            reason=reason,
+            actor=actor,
+        )
+
+    def get_claim_receipt(
+        self, ticket_id: str | None = None, *, idempotency_key: str | None = None
+    ) -> dict | None:
+        from planfile.core.claim_receipts import ClaimReceiptLedger
+
+        ledger = ClaimReceiptLedger(self.store)
+        if idempotency_key is not None:
+            return ledger.get_by_idempotency_key(idempotency_key)
+        if ticket_id is not None:
+            return ledger.get_for_ticket(ticket_id)
+        return None
+
+    def verify_ticket_read_back(
+        self, ticket_id: str, *, run_id: str | None = None, verified: bool = True
+    ) -> dict | None:
+        from planfile.core.claim_receipts import record_terminal_read_back
+
+        return record_terminal_read_back(self, ticket_id, run_id=run_id, verified=verified)
 
     def start_ticket(self, ticket_id: str, assigned_to: str | None = None, *, reason: str | None = None, actor: str | None = None) -> Ticket | None:
         ticket = self.get_ticket(ticket_id)
