@@ -572,8 +572,16 @@ class YAMLPatchRequest(BaseModel):
 class TicketClaimRequest(BaseModel):
     assigned_to: str | None = None
     lease_seconds: int | None = None
+    run_id: str | None = None
+    idempotency_key: str | None = None
+    expected_revision: str | None = None
     reason: str | None = None
     actor: str | None = None
+
+
+class TicketReadBackVerifyRequest(BaseModel):
+    run_id: str | None = None
+    verified: bool = True
 
 
 class TicketCompleteRequest(BaseModel):
@@ -767,6 +775,23 @@ def _ticket_snapshot_signature(pf, sprint: str) -> tuple:
     if pf.store.ticket_index_enabled():
         return pf.store._cached_ticket_index_signature()
     return pf.store.sprint_signature(sprint), pf.store._evidence_revision()
+
+
+def _identity_headers(pf) -> dict[str, str]:
+    from planfile.core.claim_receipts import authoritative_repository, authoritative_store_identity
+
+    headers = {"X-Planfile-Store-Identity": authoritative_store_identity(pf.store)}
+    repo = authoritative_repository(pf.store)
+    if repo:
+        headers["X-Planfile-Repository"] = repo
+    return headers
+
+
+def _enrich_payload_list(pf, payload: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    from planfile.core.claim_receipts import ClaimReceiptLedger, enrich_ticket_payload
+
+    claims_map = ClaimReceiptLedger(pf.store).read_claims_map()
+    return [enrich_ticket_payload(item, pf.store, ledger_claims=claims_map) for item in payload]
 
 
 def _ticket_operational_payload(ticket) -> dict[str, Any]:
@@ -1202,6 +1227,7 @@ def _ticket_list_response(
             _, body, total, count = latest
             headers = {
                 **NO_STORE_HEADERS,
+                **_identity_headers(pf),
                 "X-Planfile-View": view,
                 "X-Total-Count": str(total),
                 "X-Result-Count": str(count),
@@ -1305,6 +1331,7 @@ def _ticket_list_response(
                             media_type="application/json",
                             headers={
                                 **NO_STORE_HEADERS,
+                                **_identity_headers(pf),
                                 "X-Planfile-View": view,
                                 "X-Planfile-Index-State": "stale",
                                 "X-Total-Count": str(stale_total),
@@ -1346,6 +1373,7 @@ def _ticket_list_response(
                     view=view,
                 )
             if body is None:
+                payload = _enrich_payload_list(pf, payload)
                 body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
                 if view == "operational":
                     oversized = _oversized_ticket_response(
@@ -1358,6 +1386,14 @@ def _ticket_list_response(
                     )
                     if oversized is not None:
                         return oversized
+            elif len(body) <= 1_048_576:
+                decoded = json.loads(body)
+                if isinstance(decoded, list):
+                    body = json.dumps(
+                        _enrich_payload_list(pf, decoded),
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ).encode("utf-8")
             # SQLite reads are transactionally coherent and version-keyed. The
             # durable-file fallback still needs a second source check because it
             # can span multiple independently replaced YAML files.
@@ -1374,6 +1410,7 @@ def _ticket_list_response(
         media_type="application/json",
         headers={
             **NO_STORE_HEADERS,
+            **_identity_headers(pf),
             "X-Planfile-View": view,
             "X-Total-Count": str(total),
             "X-Result-Count": str(count),
@@ -1454,7 +1491,7 @@ def discover_tickets(
     except ValueError as error:
         code = 409 if str(error) == "ticket_discovery_cursor_expired" else 422
         raise HTTPException(code, str(error), headers=NO_STORE_HEADERS) from error
-    return JSONResponse(content=page, headers=NO_STORE_HEADERS)
+    return JSONResponse(content=page, headers={**NO_STORE_HEADERS, **_identity_headers(get_planfile())})
 
 
 def _reconcile_dag_index_if_stale(store) -> None:
@@ -1827,23 +1864,35 @@ async def preflight_delivery_plan_endpoint(payload: Any = Body(...)):
 
 @app.get("/tickets/next", tags=["tickets"])
 def next_ticket(
-    sprint: str = Query("current", pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$"),
+    response: Response,
+    sprint: str = Query("current", pattern=r"^(?:all|[A-Za-z0-9][A-Za-z0-9_-]{0,127})$"),
     queue: str | None = Query(None),
 ):
+    from planfile.core.claim_receipts import enrich_ticket_payload
+
     pf = get_planfile()
+    response.headers.update(_identity_headers(pf))
     ticket = pf.next_ticket(sprint=sprint, queue=queue)
     if not ticket:
         return None
-    return ticket.model_dump(mode="json", exclude_none=True)
+    return enrich_ticket_payload(ticket.model_dump(mode="json", exclude_none=True), pf.store)
 
 
 @app.get("/tickets/{ticket_id}", tags=["tickets"])
-def get_ticket(ticket_id: str):
+def get_ticket(ticket_id: str, response: Response):
+    from planfile.core.claim_receipts import ClaimReceiptLedger, enrich_ticket_payload
+
     pf = get_planfile()
+    response.headers.update(_identity_headers(pf))
     ticket = pf.get_ticket(ticket_id, repair_index=False)
     if not ticket:
         raise HTTPException(404, f"Ticket {ticket_id} not found")
-    return ticket.model_dump(mode="json", exclude_none=True)
+    receipt = ClaimReceiptLedger(pf.store).read_for_ticket(ticket.id)
+    return enrich_ticket_payload(
+        ticket.model_dump(mode="json", exclude_none=True),
+        pf.store,
+        claim_receipt=receipt,
+    )
 
 
 @app.get("/operations", tags=["observability"])
@@ -2198,19 +2247,53 @@ async def start_ticket(ticket_id: str, body: TicketClaimRequest | None = None):
 
 
 @app.post("/tickets/{ticket_id}/claim", tags=["tickets"])
-async def claim_ticket(ticket_id: str, body: TicketClaimRequest):
+async def claim_ticket(ticket_id: str, body: TicketClaimRequest, response: Response):
+    from planfile.core.claim_receipts import ClaimConflictError, enrich_ticket_payload
+
     pf = get_planfile()
-    ticket = pf.claim_ticket(
-        ticket_id,
-        assigned_to=body.assigned_to,
-        lease_seconds=body.lease_seconds,
-        reason=body.reason or "execution_claimed",
-        actor=body.actor or body.assigned_to or "automation:planfile-api",
-    )
-    if not ticket:
+    try:
+        claimed = pf.claim_ticket_with_receipt(
+            ticket_id,
+            assigned_to=body.assigned_to,
+            lease_seconds=body.lease_seconds,
+            run_id=body.run_id,
+            idempotency_key=body.idempotency_key,
+            expected_revision=body.expected_revision,
+            reason=body.reason or "execution_claimed",
+            actor=body.actor or body.assigned_to or "automation:planfile-api",
+        )
+    except ClaimConflictError as exc:
+        raise HTTPException(409, str(exc), headers={**NO_STORE_HEADERS, **_identity_headers(pf)}) from exc
+    if not claimed:
         raise HTTPException(404, f"Ticket {ticket_id} not found")
-    await _broadcast_ticket_event("ticket.execution.changed", "claim", ticket)
-    return ticket.model_dump(mode="json", exclude_none=True)
+    ticket, receipt = claimed
+    response.headers.update(_identity_headers(pf))
+    if not receipt.get("replay"):
+        await _broadcast_ticket_event("ticket.execution.changed", "claim", ticket)
+    return enrich_ticket_payload(
+        ticket.model_dump(mode="json", exclude_none=True),
+        pf.store,
+        claim_receipt=receipt,
+    )
+
+
+@app.post("/tickets/{ticket_id}/claim/verify", tags=["tickets"])
+async def verify_claim_read_back(ticket_id: str, response: Response, body: TicketReadBackVerifyRequest | None = None):
+    from planfile.core.claim_receipts import ClaimConflictError
+
+    pf = get_planfile()
+    response.headers.update(_identity_headers(pf))
+    try:
+        receipt = pf.verify_ticket_read_back(
+            ticket_id,
+            run_id=body.run_id if body else None,
+            verified=body.verified if body else True,
+        )
+    except ClaimConflictError as exc:
+        raise HTTPException(409, str(exc), headers={**NO_STORE_HEADERS, **_identity_headers(pf)}) from exc
+    if receipt is None:
+        raise HTTPException(404, f"Ticket {ticket_id} not found")
+    return receipt
 
 
 @app.post("/tickets/{ticket_id}/complete", tags=["tickets"])
