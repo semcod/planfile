@@ -380,6 +380,15 @@ class _OutboundSnapshotStore:
         self.save_sprint("backlog", data)
 
 
+def _has_mapped_external_tickets(backend, store, tickets, integration_name: str) -> bool:
+    """Return True when any local ticket resolves to a remote external ID."""
+    state = _bind_sync_state(Path(store.base_dir), integration_name, backend, dry_run=True)
+    return any(
+        _ticket_external_id(ticket, ticket_id, integration_name, state) is not None
+        for ticket_id, ticket in tickets
+    )
+
+
 def _legacy_planning_descriptions(backend, store, tickets):
     state = _bind_sync_state(Path(store.base_dir), "github", backend, dry_run=True)
     plans = {}
@@ -507,6 +516,18 @@ def _execute_sync_with_progress(
                 pull_kwargs["timeout_seconds"] = timeout_seconds
             if isolate_ticket_conflicts:
                 pull_kwargs["isolate_ticket_conflicts"] = True
+            if (
+                inbound_first
+                and not dry_run
+                and not ticket_ids
+                and not sprint_ids
+                and not remote_labels
+                and _has_mapped_external_tickets(backend, store, all_tickets, integration_name)
+            ):
+                # Bidirectional GitHub sync reconciles every mapped ticket against
+                # observer.states; an incremental `since` query would omit
+                # unchanged issues and defer them as unobserved.
+                pull_kwargs["incremental_since"] = False
             sync_from_external(
                 observer if inbound_first else backend,
                 inbound_store,

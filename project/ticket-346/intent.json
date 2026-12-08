@@ -1,0 +1,26 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-346",
+  "summary": "Disable incremental since filter when direction both observes mapped GitHub states",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-346/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/groups/sync/core.py",
+    "planfile/sync/operations.py",
+    "tests/test_sync_bidirectional_order.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}

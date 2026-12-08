@@ -472,3 +472,57 @@ def test_inbound_only_sync_reports_a_preserved_lifecycle_conflict(sample, capsys
     assert ("Lifecycle conflict: PLF-001" in output) is warned
     assert records(sample)["PLF-001"]["status"] == local
     assert backend.remote["42"].status == remote
+
+
+def test_unscoped_both_sync_observes_mapped_tickets_despite_incremental_cursor(tmp_path):
+    store = PlanfileStore(tmp_path)
+    store.init()
+    store.create_ticket(Ticket(
+        id="PLF-001",
+        name="Mapped open issue",
+        description="local baseline",
+        status="open",
+        sprint="current",
+        integration=["github"],
+        sync={"github": {"id": "42", "repository": "fixture/repo"}},
+    ))
+    backend = Backend(status="open")
+    backend.remote["42"].name = "Mapped open issue"
+    backend.remote["42"].description = "local baseline"
+    SyncState.from_backend(store.base_dir, "github", backend).save_sync(
+        {"PLF-001": "42"},
+        inbound_cursor_at="2026-12-08T18:00:00+00:00",
+    )
+
+    tickets, _, source, data = core._load_tickets_for_sync(store, str(tmp_path), "github")
+    core._execute_sync_with_progress(backend, tickets, False, store, "github", source, data, "both")
+
+    assert backend.events[0] == ("read", ["42"], {})
+    assert any(event[0] == "update" and event[1] == "42" for event in backend.events)
+
+
+def test_unscoped_both_sync_still_defers_genuinely_omitted_remote_issue(tmp_path):
+    store = PlanfileStore(tmp_path)
+    store.init()
+    store.create_ticket(Ticket(
+        id="PLF-001",
+        name="Mapped open issue",
+        description="local baseline",
+        status="open",
+        sprint="current",
+        integration=["github"],
+        sync={"github": {"id": "42", "repository": "fixture/repo"}},
+    ))
+    backend = Backend(status="open")
+    backend.omit = True
+    SyncState.from_backend(store.base_dir, "github", backend).save_sync(
+        {"PLF-001": "42"},
+        inbound_cursor_at="2026-12-08T18:00:00+00:00",
+    )
+
+    tickets, _, source, data = core._load_tickets_for_sync(store, str(tmp_path), "github")
+    with pytest.raises(typer.Exit) as caught:
+        core._execute_sync_with_progress(backend, tickets, False, store, "github", source, data, "both")
+
+    assert caught.value.exit_code == 2
+    assert backend.events == [("read", ["42"], {})]
