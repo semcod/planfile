@@ -974,6 +974,7 @@ def sync_from_external(
     exclude_incident_noise: bool = False,
     timeout_seconds: float | None = None,
     isolate_ticket_conflicts: bool = False,
+    incremental_since: bool = True,
 ) -> None:
     """Sync tickets from external system to planfile."""
     deadline = (
@@ -1054,12 +1055,16 @@ def sync_from_external(
             and not requested_sprints
         )
         sync_started_at = datetime.now(timezone.utc)
-        since = _resolve_incremental_since(
-            sync_state,
-            integration_name,
-            selected_remote_ids=selected_remote_ids,
-            remote_labels=remote_labels,
-            requested_sprints=requested_sprints,
+        since = (
+            _resolve_incremental_since(
+                sync_state,
+                integration_name,
+                selected_remote_ids=selected_remote_ids,
+                remote_labels=remote_labels,
+                requested_sprints=requested_sprints,
+            )
+            if incremental_since
+            else None
         )
         external_tickets = _fetch_external_tickets(
             backend, integration_name, remote_labels, selected_remote_ids, since=since
