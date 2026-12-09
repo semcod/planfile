@@ -7,6 +7,7 @@ Commands are organized into separate modules for better maintainability.
 
 import typer
 
+from planfile.cli.groups.delivery import register_delivery_commands
 from planfile.cli.groups.examples import create_examples_app
 from planfile.cli.groups.health import create_health_app
 from planfile.cli.groups.ticket.reconcile import (
@@ -24,6 +25,9 @@ def add_extra_commands(app: typer.Typer) -> None:
     # Add examples commands
     examples_app = create_examples_app()
     app.add_typer(examples_app, name="examples")
+
+    # Add delivery-plan validation and materialization commands
+    register_delivery_commands(app)
 
     # Top-level reconciliation and canonical executable queue commands
     app.command("reconcile")(ticket_reconcile)
