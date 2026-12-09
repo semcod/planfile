@@ -26,6 +26,11 @@ class _RepairBudgetExceeded(Exception):
     pass
 
 
+def _budget_exceeded(started: float) -> bool:
+    """Return True when the active repair budget is exhausted or disabled."""
+    return MAX_REPAIR_SECONDS <= 0 or time.monotonic() - started > MAX_REPAIR_SECONDS
+
+
 @dataclass(frozen=True)
 class _LocatorSnapshot:
     path: Path
@@ -69,7 +74,7 @@ def capture_locator_snapshot(store, built_signature: tuple) -> _LocatorSnapshot 
         if not _valid_locations(store, locations):
             return None
         if (store._history_locations_signature() != expected
-                or time.monotonic() - started > MAX_REPAIR_SECONDS):
+                or _budget_exceeded(started)):
             return None
         return _LocatorSnapshot(store._history_locations_path, expected, dict(locations), len(raw))
     except (OSError, UnicodeError, YAMLError):
@@ -373,6 +378,8 @@ def _read_sprint_tickets(store, sprint):
 
 
 def _prepare_current_sprint(store, index, built_signature):
+    if MAX_REPAIR_SECONDS <= 0:
+        return None
     current = store.sprint_signature("current")
     if built_signature is None:
         target = store._ticket_index_signature()
@@ -412,9 +419,12 @@ def reconcile_index(store, index, built_signature: tuple | None = None, *,
         # lock so a contention/budget abort never leaves source_signature ahead
         # of source_locator_snapshot_v1.
         persist_locator_snapshot(index, built_signature, locator_snapshot)
-    started = time.monotonic()
     prepared_current = _prepare_current_sprint(store, index, built_signature)
     with store.mutation_lock():
+        # Start the repair time budget only after acquiring the writer lock so
+        # lock-acquisition waits and unlocked pre-parsing do not force a full
+        # archive rebuild.
+        started = time.monotonic()
         target = store._ticket_index_signature()
         stored_bytes = 0
         from_stored_baseline = built_signature is None
@@ -442,7 +452,7 @@ def reconcile_index(store, index, built_signature: tuple | None = None, *,
         snapshots = {}
 
         def check_budget():
-            if time.monotonic() - started > MAX_REPAIR_SECONDS:
+            if _budget_exceeded(started):
                 raise _RepairBudgetExceeded
 
         def charge(path):
