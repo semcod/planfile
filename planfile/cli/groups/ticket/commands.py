@@ -1,8 +1,11 @@
 """Ticket management CLI commands."""
 import json
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import typer
@@ -10,6 +13,7 @@ import yaml
 from rich.table import Table
 
 from planfile.cli.core import console
+from planfile.utils.repository import normalize_repository
 
 # Unfilled documentation-template placeholders, e.g. "<finding_key>",
 # "<gate>", "<exact line + command + next step>". Automated callers
@@ -67,6 +71,67 @@ def _notice_unsynced_remote_tickets(
         f"[yellow]ℹ️ Local {action} saved, not synced to remote ({', '.join(remotes)}): "
         f"{ids_text}. Pass --sync (or run `planfile sync`) to push changes, "
         "or pass --no-sync to silence this notice.[/yellow]"
+    )
+
+
+_GITHUB_ORIGIN_PREFIXES = (
+    "https://github.com/",
+    "http://github.com/",
+    "git@github.com:",
+    "ssh://git@github.com/",
+)
+LOCAL_ONLY_POLICIES = ("warn", "error", "off")
+LOCAL_ONLY_POLICY_ENV = "PLANFILE_LOCAL_ONLY_POLICY"
+LOCAL_ONLY_POLICY_SETTING = "local_only_policy"
+
+
+def _github_origin_repository(project_dir: Path) -> str | None:
+    """Return the GitHub ``owner/name`` bound to the checkout's ``origin`` remote."""
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(project_dir), "remote", "get-url", "origin"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    origin = result.stdout.strip()
+    if not origin.lower().startswith(_GITHUB_ORIGIN_PREFIXES):
+        return None
+    try:
+        return normalize_repository(origin)
+    except ValueError:
+        return None
+
+
+def _local_only_policy(store: Any) -> str:
+    """Resolve the local-only ticket policy: ``warn`` (default), ``error`` or ``off``."""
+    raw = (os.environ.get(LOCAL_ONLY_POLICY_ENV) or "").strip().lower()
+    if not raw:
+        try:
+            from planfile.core.configuration import ConfigurationManager
+
+            manager = ConfigurationManager(SimpleNamespace(store=store))
+            github = manager._integration_values().get("github") or {}
+            sync = github.get("sync") if isinstance(github, dict) else None
+            if isinstance(sync, dict):
+                raw = str(sync.get(LOCAL_ONLY_POLICY_SETTING) or "").strip().lower()
+        except Exception:
+            raw = ""
+    return raw if raw in LOCAL_ONLY_POLICIES else "warn"
+
+
+def _local_only_notice(repository: str, subject: str) -> str:
+    """Return the actionable message for a ticket that is not routed to GitHub."""
+    return (
+        f"{subject}: this checkout's Git origin is GitHub ({repository}) but "
+        "integrations.github.repo is not configured, so the ticket is not routed to GitHub. "
+        f"Run `planfile config set integrations.github.repo {repository}` to enable GitHub "
+        "sync, or pass --no-sync to silence this notice."
     )
 
 
@@ -174,6 +239,16 @@ def _preview_ticket_create(
             f"[cyan]--dry-run[/cyan]: Would create {preview_id}: {name} "
             f"(sprint={sprint}, integrations={route_text}; no local or remote changes made)."
         )
+    if (
+        sync is not False
+        and "github" not in valid_remote_integrations
+        and "github" not in target_integrations
+    ):
+        repository = _github_origin_repository(project_root)
+        if repository:
+            console.print(
+                f"[yellow]⚠️[/yellow] {_local_only_notice(repository, 'Local-only route')}"
+            )
 
 
 def _auto_sync(
@@ -582,12 +657,33 @@ def ticket_create(
     if target_integrations:
         ticket_data["integration"] = list(target_integrations)
 
+    # A GitHub-bound checkout must never silently create a local-only ticket.
+    local_only_repository: str | None = None
+    if (
+        sync is not False
+        and "github" not in valid_remote_integrations
+        and "github" not in target_integrations
+    ):
+        local_only_repository = _github_origin_repository(Path(pf.store.project_dir))
+    local_only_policy = _local_only_policy(pf.store) if local_only_repository else "off"
+    if local_only_repository and local_only_policy == "error":
+        console.print(
+            "[red]✗[/red] "
+            + _local_only_notice(
+                local_only_repository, "Refusing to create a local-only ticket"
+            )
+        )
+        raise typer.Exit(2)
+
     ticket, created = pf.create_ticket_deduplicated(
         **ticket_data, dedupe_key=dedupe_key,
         dedupe_note=(description or name) if dedupe_key is not None else None,
     )
     action = "Created" if created else "Reused"
     console.print(f"[green]✓[/green] {action} {ticket.id}: {ticket.name}")
+    if local_only_repository and local_only_policy == "warn":
+        subject = f"Local-only ticket {ticket.id}"
+        console.print(f"[yellow]⚠️[/yellow] {_local_only_notice(local_only_repository, subject)}")
     if sync_dry_run:
         console.print(
             "[yellow]⚠️ --sync-dry-run previews remote sync only; local ticket was written. "

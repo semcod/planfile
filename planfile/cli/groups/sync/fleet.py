@@ -224,6 +224,65 @@ def _last_synced_timestamp(repo_path: Path) -> float:
     return ts if math.isfinite(ts) else 0.0
 
 
+PRIORITY_LANE_URGENT = 0
+PRIORITY_LANE_ACTIVE = 1
+PRIORITY_LANE_NONE = 2
+PRIORITY_LANE_ACTIVE_STATUSES = frozenset({"open", "in_progress"})
+PRIORITY_LANE_URGENT_PRIORITIES = frozenset({"critical", "high"})
+ARCHIVED_SPRINT_PREFIXES = ("history-", "archive-")
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def _priority_lane_rank(repo_path: Path) -> int:
+    """Rank one fleet repository by its local active work.
+
+    PRIORITY_LANE_URGENT marks a repository with critical or high priority
+    open work, PRIORITY_LANE_ACTIVE a repository with other open work and
+    PRIORITY_LANE_NONE a repository without active work. The lane lets fleet
+    sync refresh busy repositories before the oldest last-sync rotation
+    reaches them. Archived sprints never contribute active work.
+    """
+    sprints_dir = repo_path / ".planfile" / "sprints"
+    try:
+        paths = sorted(sprints_dir.glob("*.yaml"))
+    except OSError:
+        return PRIORITY_LANE_NONE
+    active = False
+    urgent = False
+    for path in paths:
+        if path.stem.startswith(ARCHIVED_SPRINT_PREFIXES):
+            continue
+        try:
+            raw = path.read_text(encoding="utf-8")
+            data = yaml.load(raw, Loader=_YAML_LOADER) if raw.strip() else None
+        except (OSError, yaml.YAMLError, UnicodeDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        sprint = data.get("sprint", data)
+        tickets = sprint.get("tickets") if isinstance(sprint, dict) else None
+        if not isinstance(tickets, dict):
+            continue
+        for ticket in tickets.values():
+            if not isinstance(ticket, dict):
+                continue
+            status = str(ticket.get("status") or "").strip().lower()
+            if status not in PRIORITY_LANE_ACTIVE_STATUSES:
+                continue
+            active = True
+            priority = str(ticket.get("priority") or "").strip().lower()
+            if priority in PRIORITY_LANE_URGENT_PRIORITIES:
+                urgent = True
+                break
+        if urgent:
+            break
+    if urgent:
+        return PRIORITY_LANE_URGENT
+    if active:
+        return PRIORITY_LANE_ACTIVE
+    return PRIORITY_LANE_NONE
+
+
 VALID_FLEET_DIRECTIONS = frozenset({"from", "to", "both"})
 _NON_TRANSIENT_PROVIDER_MARKERS = (
     "403",
@@ -279,6 +338,7 @@ def sync_fleet(
     isolate_ticket_conflicts: bool = True,
     transient_retries: int = 1,
     transient_retry_delay_seconds: float = 1.0,
+    priority_lane: bool = True,
 ) -> dict[str, Any]:
     """Execute GitHub sync across all discovered fleet repositories."""
     norm_direction = str(direction or "from").strip().lower()
@@ -287,7 +347,17 @@ def sync_fleet(
             f"Invalid fleet sync direction {direction!r}; expected one of: from, to, both"
         )
     discovered = discover_fleet_repositories(root, max_depth=max_depth)
-    discovered.sort(key=lambda item: (_last_synced_timestamp(item[0]), str(item[0])))
+    lane_ranks = {
+        path: (_priority_lane_rank(path) if priority_lane else PRIORITY_LANE_NONE)
+        for path, _ in discovered
+    }
+    last_synced = {path: _last_synced_timestamp(path) for path, _ in discovered}
+    discovered.sort(
+        key=lambda item: (lane_ranks[item[0]], last_synced[item[0]], str(item[0]))
+    )
+    priority_repositories = sum(
+        1 for rank in lane_ranks.values() if rank < PRIORITY_LANE_NONE
+    )
     if max_projects:
         discovered = discovered[:max_projects]
 
@@ -297,6 +367,7 @@ def sync_fleet(
         "deferred": 0,
         "failed": 0,
         "direction": norm_direction,
+        "priority_repositories": priority_repositories,
         "results": [],
     }
 
@@ -313,7 +384,10 @@ def sync_fleet(
     console.print(f"[dim]   Root: {root} (depth: {max_depth})[/dim]")
     console.print(f"[dim]   Direction: {dir_labels[norm_direction]}[/dim]")
     console.print(f"[dim]   Filter incident noise: {exclude_incident_noise}[/dim]")
-    console.print(f"[dim]   Managed labels only: {managed_only}[/dim]\n")
+    console.print(f"[dim]   Managed labels only: {managed_only}[/dim]")
+    console.print(
+        f"[dim]   Priority lane: {priority_repositories} repositories with active work[/dim]\n"
+    )
 
     max_attempts = 1 + (max(0, transient_retries) if norm_direction == "from" else 0)
     for repo_path, gh_repo in discovered:
@@ -413,6 +487,11 @@ def fleet_cmd(
         "--isolate-conflicts/--no-isolate-conflicts",
         help="Quarantine per-ticket inbound conflicts instead of aborting the repository sync",
     ),
+    priority_lane: bool = typer.Option(
+        True,
+        "--priority-lane/--no-priority-lane",
+        help="Sync repositories with active/priority local work before the oldest last-sync rotation",
+    ),
     install_timer: bool = typer.Option(
         False,
         "--install-timer",
@@ -474,6 +553,7 @@ def fleet_cmd(
         timeout_seconds=timeout,
         direction=direction,
         isolate_ticket_conflicts=isolate_conflicts,
+        priority_lane=priority_lane,
     )
 
     table = Table(title="Fleet Sync Summary", show_header=True, header_style="bold magenta")
