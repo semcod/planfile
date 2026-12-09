@@ -40,7 +40,7 @@ Out of scope: issue item 4 (URTLog diagnostic telemetry for `oqllm`).
 - [x] AC-02: The reviewed snapshots are preserved byte for byte as `.github/fixtures/planfile-terminal-records/{backlog,current}.yaml`.
 - [x] AC-03: The read-only observation adapter builds its disposable store from the tracked fixture and still proves the same five qualified terminal records; provider authority and persistence stay unchanged.
 - [x] AC-04: The scheduled workflow test asserts that the sprint queue is untracked and that the reviewed fixture is tracked.
-- [ ] AC-05: The focused tests, the full suite, the repository governance check and the host standard check pass for the exact branch head.
+- [x] AC-05: The focused tests, the full suite, the repository governance check and the host standard check pass for the exact branch head.
 
 ## Tracking boundary
 
