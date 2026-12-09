@@ -36,7 +36,7 @@ delivery.
 - [x] AC-02: The same situation exits with code 2 and creates no ticket when `integrations.github.sync.local_only_policy` is `error`; `--no-sync` and the `off` policy silence the notice.
 - [x] AC-03: A configured `integrations.github.repo` and a non-GitHub origin produce no notice, and `--dry-run` previews the local-only route with the same remedy.
 - [x] AC-04: Fleet sync ranks repositories with active or critical/high priority local work ahead of the oldest-last-sync rotation, reports the lane size, and `--no-priority-lane` preserves the previous ordering exactly.
-- [ ] AC-05: The focused regression tests, the full suite, the repository governance check and the host standard check pass for the exact branch head.
+- [x] AC-05: The focused regression tests, the full suite, the repository governance check and the host standard check pass for the exact branch head.
 
 ## Tracking boundary
 
