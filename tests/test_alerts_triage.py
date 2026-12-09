@@ -208,8 +208,14 @@ def test_apply_triage_to_sprint() -> None:
 
 def test_triage_against_real_current_sprint_file() -> None:
     """Verify that triage engine correctly identifies the 6 production alerts in the repository sprint file."""
+    # The sprint queue is no longer tracked, so the reviewed snapshot is the
+    # repository sprint record that this regression reads.
     current_yaml_path = (
-        Path(__file__).resolve().parent.parent / ".planfile" / "sprints" / "current.yaml"
+        Path(__file__).resolve().parent.parent
+        / ".github"
+        / "fixtures"
+        / "planfile-terminal-records"
+        / "current.yaml"
     )
     if not current_yaml_path.exists():
         pytest.skip(f"{current_yaml_path} does not exist in checkout")
