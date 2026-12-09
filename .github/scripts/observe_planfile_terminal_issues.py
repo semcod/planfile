@@ -22,11 +22,16 @@ SELECTION = {
     "GITHUB-14": (14, "done"),
     "PLF-036": (15, "done"),
 }
+# The sprint queue is no longer tracked, so the reviewed fixture is the
+# only reviewed source of the qualified records this observation proves.
+SPRINT_FIXTURE_DIR = ".github/fixtures/planfile-terminal-records"
+SPRINT_FIXTURES = (
+    f"{SPRINT_FIXTURE_DIR}/backlog.yaml",
+    f"{SPRINT_FIXTURE_DIR}/current.yaml",
+)
 INPUTS = (
     ".planfile/config.yaml",
     ".planfile/github.planfile.yaml",
-    ".planfile/sprints/backlog.yaml",
-    ".planfile/sprints/current.yaml",
     ".planfile/sync/github.state.yaml",
 )
 
@@ -45,10 +50,11 @@ def source_blob(root: Path, name: str) -> bytes:
     return subprocess.check_output(["git", "show", "HEAD:" + name], cwd=root)
 
 
-def inventory(directory: Path) -> dict[str, dict]:
+def inventory_sprints(sprints_dir: Path) -> dict[str, dict]:
+    """Return the canonical ticket inventory of one sprint directory."""
     tickets: dict[str, dict] = {}
     selected_counts = dict.fromkeys(SELECTION, 0)
-    for file in sorted((directory / ".planfile/sprints").glob("*.yaml")):
+    for file in sorted(sprints_dir.glob("*.yaml")):
         data = yaml.safe_load(file.read_text()) or {}
         sprint = data.get("sprint", data)
         for ident, ticket in sprint.get("tickets", {}).items():
@@ -59,9 +65,18 @@ def inventory(directory: Path) -> dict[str, dict]:
     return tickets
 
 
+def inventory(directory: Path) -> dict[str, dict]:
+    """Return the canonical ticket inventory of a disposable store."""
+    return inventory_sprints(directory / ".planfile" / "sprints")
+
+
 def prepare_store(root: Path, destination: Path, stale: bool) -> dict[str, dict]:
     for name in INPUTS:
         target = destination / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(source_blob(root, name))
+    for name in SPRINT_FIXTURES:
+        target = destination / ".planfile" / "sprints" / Path(name).name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(source_blob(root, name))
     observed = inventory(destination)

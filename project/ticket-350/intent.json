@@ -1,0 +1,28 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-350",
+  "summary": "Untrack .planfile/sprints and relocate the read-only observer fixtures",
+  "workstream": "infrastructure",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-350/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    ".github/fixtures/planfile-terminal-records/**",
+    ".github/scripts/observe_planfile_terminal_issues.py",
+    ".planfile/sprints/backlog.yaml",
+    ".planfile/sprints/current.yaml",
+    "tests/test_scheduled_github_sync_workflow.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}

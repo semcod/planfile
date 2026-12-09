@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import importlib.util
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -138,7 +139,7 @@ def test_observer_requires_canonical_ids_before_reconciling(observer, monkeypatc
 
     def missing_identity(root, name):
         raw = (root / name).read_bytes()
-        if name == ".planfile/sprints/backlog.yaml":
+        if name == module.SPRINT_FIXTURES[0]:
             data = yaml.safe_load(raw)
             data["sprint"]["tickets"]["GITHUB-3"].pop("id")
             return yaml.safe_dump(data, sort_keys=False).encode()
@@ -169,13 +170,36 @@ def test_observer_binds_repository_and_source(observer, monkeypatch, variable, v
 
 def test_qualified_source_records_retain_their_stable_native_identity(observer):
     module, _, _ = observer
-    records = module.inventory(ROOT)
+    records = module.inventory_sprints(ROOT / module.SPRINT_FIXTURE_DIR)
     for ident, (number, expected) in module.SELECTION.items():
         row = records[ident]
         assert row["id"] == ident
         assert row["status"] == expected
         assert row["history"][-1]["metadata"]["issue"] == number
         assert row["history"][-1]["metadata"]["repository"] == module.REPOSITORY
+
+
+def test_the_sprint_queue_is_untracked_and_the_reviewer_fixture_is_tracked():
+    """The qualified records stay reviewable without tracking the live queue."""
+    tracked = subprocess.run(
+        ["git", "ls-files", "--", ".planfile/sprints"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert tracked.stdout.strip() == ""
+    fixture = subprocess.run(
+        ["git", "ls-files", "--", ".github/fixtures/planfile-terminal-records"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert sorted(fixture.stdout.split()) == [
+        ".github/fixtures/planfile-terminal-records/backlog.yaml",
+        ".github/fixtures/planfile-terminal-records/current.yaml",
+    ]
 
 
 def test_scheduled_caller_and_callee_have_only_read_authority_and_locked_source():
