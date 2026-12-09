@@ -68,7 +68,16 @@ def _validate_ticket_binding(ticket: dict, integration_name: str, backend) -> No
 
 
 def sync_to_external(
-    backend, tickets, dry_run: bool, store, integration_name: str, v1_source_file=None, v1_data=None
+    backend,
+    tickets,
+    dry_run: bool,
+    store,
+    integration_name: str,
+    v1_source_file=None,
+    v1_data=None,
+    *,
+    timeout_seconds: float | None = None,
+    deadline: Any = None,
 ) -> Any:
     """Use the canonical fail-closed batcher for legacy callers as well."""
     # Import lazily because outbound.py reuses the helper functions defined in
@@ -84,6 +93,8 @@ def sync_to_external(
         integration_name,
         v1_source_file,
         v1_data,
+        timeout_seconds=timeout_seconds,
+        deadline=deadline,
     )
 
 
@@ -150,6 +161,8 @@ def _update_existing_ticket(
             external_id,
         )
         console.print(f"  ✓ Updated: {ticket_id} → {external_id}")
+    except SyncDeadlineExceededError:
+        raise
     except Exception as e:
         if _is_rate_limit_error(e):
             _print_rate_limit_error(ticket_id, e)
@@ -189,6 +202,8 @@ def _create_new_ticket(
         external_id = (
             external_ticket.id if hasattr(external_ticket, "id") else str(external_ticket.get("id"))
         )
+    except SyncDeadlineExceededError:
+        raise
     except Exception as e:
         if _is_rate_limit_error(e):
             _print_rate_limit_error(ticket_id, e)

@@ -14,7 +14,7 @@ from rich.progress import Progress, SpinnerColumn, TextColumn
 
 from planfile.cli.core import console, print_error, print_warning
 from planfile.integrations.config import IntegrationConfig
-from planfile.sync.deadline import SyncDeadlineExceededError
+from planfile.sync.deadline import SyncDeadlineExceededError, resolve_inbound_deadline
 from planfile.sync.github import GitHubBackend
 from planfile.sync.operations import (
     _bind_sync_state,
@@ -338,8 +338,53 @@ class _OutboundSnapshotStore:
             raise ValueError("sync_outbound_snapshot_changed")
 
     def check_all(self):
-        for key in self.snapshots:
-            self.check(key)
+        if (
+            not self.snapshots
+            or not callable(getattr(self.store, "_uses_sharded_storage", None))
+            or self.store._uses_sharded_storage()
+            or not callable(getattr(self.store, "_read_yaml_cached", None))
+            or not callable(getattr(self.store, "_sprint_file", None))
+            or not callable(getattr(self.store, "_all_sprint_ids", None))
+        ):
+            for key in self.snapshots:
+                self.check(key)
+            return
+
+        # Batch-read each YAML sprint once per check_all() instead of rescanning
+        # every sprint per ticket before every outbound mutation (O(N^2 * S)).
+        all_sprints = list(self.store._all_sprint_ids())
+        history_locs = (
+            self.store._history_locations()
+            if callable(getattr(self.store, "_history_locations", None))
+            else {}
+        )
+        sprint_tickets: dict[str, dict] = {}
+        for sprint_id in ["current", *all_sprints]:
+            if sprint_id in sprint_tickets:
+                continue
+            snapshot = self.store._read_yaml_cached(self.store._sprint_file(sprint_id)) or {}
+            root = snapshot.get("sprint", snapshot) if isinstance(snapshot, dict) else {}
+            tickets = root.get("tickets") if isinstance(root, dict) else {}
+            sprint_tickets[sprint_id] = tickets if isinstance(tickets, dict) else {}
+
+        for key, (expected_sprint, expected_data) in self.snapshots.items():
+            located = None
+            checked = {"current"}
+            lookup_order = ["current"]
+            hist = history_locs.get(key)
+            if hist and hist not in checked:
+                checked.add(hist)
+                lookup_order.append(hist)
+            for sprint_id in all_sprints:
+                if sprint_id not in checked:
+                    lookup_order.append(sprint_id)
+            for sprint_id in lookup_order:
+                raw = sprint_tickets.get(sprint_id, {}).get(key)
+                if raw is not None:
+                    located = (sprint_id, raw)
+                    break
+            if located is None or located != (expected_sprint, expected_data):
+                raise ValueError("sync_outbound_snapshot_changed")
 
     def _all_sprint_ids(self):
         return list(dict.fromkeys(section for section, _ in self.snapshots.values()))
@@ -499,6 +544,11 @@ def _execute_sync_with_progress(
     )
     observer = _InboundObservation(backend, legacy_plans) if inbound_first else None
     inbound_store = _LocalPlanningStore(store) if inbound_first and not v1_source_file else store
+    shared_deadline = (
+        resolve_inbound_deadline(timeout_seconds, backend)
+        if timeout_seconds is not None
+        else None
+    )
     deferred = []
     with Progress(
         SpinnerColumn(), TextColumn("[progress.description]{task.description}"), console=console
@@ -568,10 +618,23 @@ def _execute_sync_with_progress(
             observer.guard = outbound_store.check_all
         if direction in ["to", "both"] and (all_tickets or not inbound_first):
             task = progress.add_task("Syncing to external system...", total=None)
-            sync_to_external(
-                observer if inbound_first else backend, all_tickets, dry_run, outbound_store,
-                integration_name, v1_source_file, v1_data
-            )
+            outbound_target = observer if inbound_first else backend
+            if shared_deadline is not None:
+                sync_to_external(
+                    outbound_target,
+                    all_tickets,
+                    dry_run,
+                    outbound_store,
+                    integration_name,
+                    v1_source_file,
+                    v1_data,
+                    deadline=shared_deadline,
+                )
+            else:
+                sync_to_external(
+                    outbound_target, all_tickets, dry_run, outbound_store,
+                    integration_name, v1_source_file, v1_data
+                )
             if inbound_first and not v1_source_file:
                 outbound_store.check_all()
             progress.update(task, description="[green]✓ Synced to external system[/green]")
