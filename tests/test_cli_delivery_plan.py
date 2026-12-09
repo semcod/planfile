@@ -230,6 +230,19 @@ def test_materialize_applies_into_an_existing_store(tmp_path) -> None:
     assert len(backend.list_tickets(sprint="all")) == 2
 
 
+def test_preflight_text_format_keeps_field_names(tmp_path) -> None:
+    payload = _write(tmp_path, _plan([_candidate("runtime-core", 0)]))
+
+    result = CliRunner().invoke(
+        app, ["delivery", "preflight", payload, "--format", "text"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "ok: True" in result.output
+    assert "kind: native_compiled_work_plan" in result.output
+    assert "materialize_allowed: True" in result.output
+
+
 def test_show_reports_missing_plan_state(tmp_path) -> None:
     Planfile(str(tmp_path))
 

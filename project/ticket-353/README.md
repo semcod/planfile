@@ -33,11 +33,11 @@ follow-up once `ticket-286` is retired; behaviour is identical because
 - [x] AC-03: invalid input fails closed with exit code 1 and a stable code; cyclic candidates yield `delivery_plan_validation_failed`, an `autodo.planfile-import/v1` envelope yields `delivery_plan_import_envelope_not_native`.
 - [x] AC-04: `materialize` is a dry-run unless `--apply`; `--apply` requires an existing store (`delivery_plan_store_missing`) and then delegates to `Planfile.materialize_delivery_plan`.
 - [x] AC-05: `show` reads persisted state only; an unknown plan id yields `delivery_plan_state_missing`.
-- [x] AC-06: JSON goes to plain stdout (machine-parseable); text mode keeps field names.
+- [x] AC-06: JSON goes to plain stdout (machine-parseable); text mode keeps field names, including `materialize_allowed` (`test_preflight_text_format_keeps_field_names`).
 
 ## Verification evidence
 
-- `python -m pytest tests/test_cli_delivery_plan.py -q` — 8 passed
+- `python -m pytest tests/test_cli_delivery_plan.py -q` — 9 passed
 - `python -m pytest tests/test_cli_help.py tests/test_cli_json_output.py tests/test_delivery_plan.py -q` — 16 passed
 - `python -m planfile delivery --help` — `preflight`, `materialize`, `show`
 - governance gate on both runs — `GOV-PASS: passed (0 errors, 0 warnings)`
