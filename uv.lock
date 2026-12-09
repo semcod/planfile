@@ -2271,6 +2271,7 @@ all = [
     { name = "openai" },
     { name = "pygithub" },
     { name = "python-gitlab" },
+    { name = "uritime-urtlog", marker = "python_full_version >= '3.11'" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 anthropic = [
@@ -2357,6 +2358,7 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.5" },
     { name = "subactor-procache", git = "https://github.com/dockuri/procache.git?rev=853441c623201517f293deb3f28a5195fc59de35" },
     { name = "typer", specifier = ">=0.12" },
+    { name = "uritime-urtlog", marker = "python_full_version >= '3.11' and extra == 'all'", git = "https://github.com/uritime/urtlog.git?rev=694c4bcf58781347e121747c7e87c1be61ae2261" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'all'", specifier = ">=0.30" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'api'", specifier = ">=0.30" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'dev'", specifier = ">=0.30" },
@@ -3747,6 +3749,11 @@ sdist = { url = "https://files.pythonhosted.org/packages/92/ff/5a28bdfd8c3ebec42
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e5/6d/b53b99a9f2766d095985947a5782f1702cabb129a34f7a802d7197af832f/tzdata-2026.3-py2.py3-none-any.whl", hash = "sha256:dc096730c87af6cab1b171c9d532be840741ff5d459015e7f6947bd7d7e54931", size = 348168, upload-time = "2026-07-10T08:50:36.46Z" },
 ]
+
+[[package]]
+name = "uritime-urtlog"
+version = "0.4.2"
+source = { git = "https://github.com/uritime/urtlog.git?rev=694c4bcf58781347e121747c7e87c1be61ae2261#694c4bcf58781347e121747c7e87c1be61ae2261" }
 
 [[package]]
 name = "urllib3"

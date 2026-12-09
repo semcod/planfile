@@ -57,6 +57,10 @@ all = [
     "llx>=0.1.75",
     "fastapi>=0.111",
     "uvicorn[standard]>=0.30",
+    # Optional, fail-open URTLog bridge (planfile/urtlog_bridge.py). The central
+    # image installs --extra all, so the package must be importable there for
+    # /health to report urtlog_bridge.urtlog_importable. Pinned to one commit.
+    "uritime-urtlog @ git+https://github.com/uritime/urtlog.git@694c4bcf58781347e121747c7e87c1be61ae2261 ; python_version >= '3.11'",
 ]
 dev = [
     "pytest>=8.0",
