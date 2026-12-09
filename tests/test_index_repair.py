@@ -5,7 +5,7 @@ import json
 import sqlite3
 import subprocess
 import sys
-from contextlib import closing
+from contextlib import closing, contextmanager
 from types import SimpleNamespace
 
 import pytest
@@ -1180,3 +1180,92 @@ def test_deleted_or_missing_ticket_does_not_scan_unrelated_archives(tmp_path, mo
     assert result["reconciled"] == 2
     assert index.get_ticket(active.id) is None
     assert index.get_ticket(cold.id)["name"] == "Oversized historical archive"
+
+
+def test_mutation_lock_wait_does_not_consume_reconcile_budget(tmp_path, monkeypatch):
+    pf = setup_store(tmp_path)
+    pf.create_ticket(name="Cold archive ticket", sprint="history-old")
+    ticket = pf.create_ticket(name="Before lock contention")
+    pf.store.configure_ticket_index(True)
+    monkeypatch.setattr(pf.store, "_begin_index_mutation", lambda: False)
+    pf.update_ticket(ticket.id, name="After lock contention")
+
+    now = 100.0
+    orig_lock = pf.store.mutation_lock
+
+    @contextmanager
+    def delayed_lock(*args, **kwargs):
+        nonlocal now
+        now += index_repair.MAX_REPAIR_SECONDS + 2.0
+        with orig_lock(*args, **kwargs):
+            yield
+
+    monkeypatch.setattr(index_repair.time, "monotonic", lambda: now)
+    monkeypatch.setattr(pf.store, "mutation_lock", delayed_lock)
+    monkeypatch.setattr(
+        pf.store,
+        "_rebuild_ticket_index_unlocked",
+        lambda *args, **kwargs: pytest.fail("lock wait triggered full rebuild"),
+    )
+    monkeypatch.setattr(server, "get_planfile", lambda: pf)
+
+    result = server._repair_ticket_index()
+    assert result["current"] is True
+    assert result["reconciled"] == 1
+    assert pf.store._sqlite_ticket_index().get_ticket(ticket.id)["name"] == "After lock contention"
+
+
+def test_prelock_prepare_time_does_not_consume_locked_reconcile_budget(tmp_path, monkeypatch):
+    pf = setup_store(tmp_path)
+    pf.create_ticket(name="Cold archive ticket", sprint="history-old")
+    ticket = pf.create_ticket(name="Before slow pre-parse")
+    pf.store.configure_ticket_index(True)
+    monkeypatch.setattr(pf.store, "_begin_index_mutation", lambda: False)
+    pf.update_ticket(ticket.id, name="After slow pre-parse")
+
+    now = 200.0
+    orig_prepare = index_repair._prepare_current_sprint
+
+    def slow_prepare(*args, **kwargs):
+        nonlocal now
+        prepared = orig_prepare(*args, **kwargs)
+        now += index_repair.MAX_REPAIR_SECONDS + 2.0
+        return prepared
+
+    monkeypatch.setattr(index_repair.time, "monotonic", lambda: now)
+    monkeypatch.setattr(index_repair, "_prepare_current_sprint", slow_prepare)
+    monkeypatch.setattr(
+        pf.store,
+        "_rebuild_ticket_index_unlocked",
+        lambda *args, **kwargs: pytest.fail("pre-lock prepare delay triggered full rebuild"),
+    )
+    monkeypatch.setattr(server, "get_planfile", lambda: pf)
+
+    result = server._repair_ticket_index()
+    assert result["current"] is True
+    assert result["reconciled"] == 1
+    assert pf.store._sqlite_ticket_index().get_ticket(ticket.id)["name"] == "After slow pre-parse"
+
+
+def test_reconcile_budget_still_aborts_when_in_lock_work_exceeds_limit(tmp_path, monkeypatch):
+    pf = setup_store(tmp_path)
+    ticket = pf.create_ticket(name="Before slow locked step")
+    pf.store.configure_ticket_index(True)
+    built = pf.store._ticket_index_signature()
+    monkeypatch.setattr(pf.store, "_begin_index_mutation", lambda: False)
+    pf.update_ticket(ticket.id, name="After slow locked step")
+
+    now = 300.0
+    orig_read = index_repair.read_yaml_fast
+
+    def slow_in_lock_read(path):
+        nonlocal now
+        now += index_repair.MAX_REPAIR_SECONDS + 1.0
+        return orig_read(path)
+
+    monkeypatch.setattr(index_repair.time, "monotonic", lambda: now)
+    monkeypatch.setattr(index_repair, "read_yaml_fast", slow_in_lock_read)
+    monkeypatch.setattr(index_repair, "_prepare_current_sprint", lambda *args, **kwargs: None)
+
+    assert index_repair.reconcile_index(pf.store, pf.store._sqlite_ticket_index(), built) is None
+    assert pf.store._sqlite_ticket_index().get_ticket(ticket.id)["name"] == "Before slow locked step"
