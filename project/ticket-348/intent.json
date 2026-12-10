@@ -1,0 +1,93 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-348",
+  "summary": "Install uritime-urtlog in the all extra so the central image can enable the URTLog bridge",
+  "workstream": "integration",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-348/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "pyproject.toml",
+    "uv.lock"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "21fe1cd313d46a0d98a11e4861fbcd30746f72f9",
+    "targetBranch": "main",
+    "outcome": "The central Planfile image build installs uritime-urtlog, so /health can report urtlog_bridge.urtlog_importable true and the existing fail-open bridge becomes enableable by URTLOG_STATE_DIR at runtime.",
+    "nonGoals": [
+      "No runtime activation, image qualification or container recreation of subactor-planfile-central.",
+      "No change to planfile/urtlog_bridge.py behaviour, emission content or secret posture.",
+      "No change to the supported Python range or the base dependency set of planfile."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 45,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 1
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add uritime-urtlog to the optional all extra, pinned to one exact commit behind a python_version >= 3.11 marker, and regenerate uv.lock so the frozen image build (uv sync --frozen --no-dev --extra all) installs it without touching base dependencies or requires-python.",
+      "components": [
+        {
+          "name": "planfile-python-distribution",
+          "paths": [
+            "pyproject.toml",
+            "uv.lock"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert pyproject.toml and uv.lock to the accepted base; the bridge stays fail-open and reports urtlog_importable false again."
+    },
+    "runtimeDependencies": [
+      "uritime-urtlog @ git+https://github.com/uritime/urtlog.git@694c4bcf58781347e121747c7e87c1be61ae2261"
+    ],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "uv lock --check",
+          "uv sync --frozen --no-dev --extra all --no-editable",
+          ".venv/bin/python -c \"import urtlog; print(urtlog.__file__)\""
+        ],
+        "evidence": "The exact frozen image build command installs uritime-urtlog 0.4.2 from the pinned commit and import urtlog succeeds."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          ".venv/bin/python -c \"import os; from planfile.urtlog_bridge import bridge_health_summary; print(bridge_health_summary()); os.environ['URTLOG_STATE_DIR']='/workspace/urtlog-state'; print(bridge_health_summary())\""
+        ],
+        "evidence": "bridge_health_summary reports urtlog_importable true, and enabled true once URTLOG_STATE_DIR is configured."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "bash project/governance-check.sh"
+        ],
+        "evidence": "Repository governance gate passes with the explicit delivery contract for the dependency-manifest paths."
+      }
+    ]
+  }
+}
