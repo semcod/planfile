@@ -45,6 +45,7 @@ def _build_app(*, ticket_only: bool = False) -> typer.Typer:
         return app
 
     from planfile.cli.extra_commands import add_extra_commands
+    from planfile.cli.groups.allocator import register_allocator_commands
     from planfile.cli.groups.apply import register_apply_commands
     from planfile.cli.groups.auto import register_auto_commands
     from planfile.cli.groups.backlog import register_backlog_commands
@@ -60,6 +61,7 @@ def _build_app(*, ticket_only: bool = False) -> typer.Typer:
     from planfile.cli.groups.sync import register_sync_commands
     from planfile.cli.groups.validate import register_validate_commands
 
+    register_allocator_commands(app)
     register_apply_commands(app)
     register_auto_commands(app)
     register_dsl_commands(app)

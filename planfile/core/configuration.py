@@ -193,6 +193,9 @@ _INT_SRC = f".planfile/{_INTEGRATION_CONFIG_NAME}"
 STORE_SETTINGS: dict[str, Setting] = {
     "store.project": Setting(_text, _CFG_SRC, "Project display name"),
     "store.prefix": Setting(_prefix, _CFG_SRC, "Prefix for newly allocated ticket IDs"),
+    "store.workspace_allocator": Setting(
+        _text, _CFG_SRC, "Opt-in shared high-water file that keeps ticket IDs unique across workspace repositories"
+    ),
     "store.archive.enabled": Setting(_boolean, _CFG_SRC, "Automatic archive switch"),
     "store.archive.max_current_tickets": Setting(_nonnegative_integer, _CFG_SRC, "Current-sprint ticket threshold; 0 disables it"),
     "store.archive.max_current_bytes": Setting(_nonnegative_integer, _CFG_SRC, "Current-sprint byte threshold; 0 disables it"),
@@ -281,6 +284,7 @@ class ConfigurationManager:
         return {
             "project": raw.get("project", self.project_dir.name),
             "prefix": raw.get("prefix", "PLF"),
+            "workspace_allocator": raw.get("workspace_allocator"),
             "archive": {
                 **self.store.DEFAULT_ARCHIVE_CONFIG,
                 **((raw.get("archive") or {}) if isinstance(raw.get("archive"), dict) else {}),

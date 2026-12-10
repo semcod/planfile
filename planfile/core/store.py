@@ -1424,6 +1424,13 @@ class Store(StoreFileMixin, TicketStoreMixin):
         prefix = config.get("prefix", "PLF")
         configured_first = int(config.get("next_id", 1))
         first = max(configured_first, self._known_ticket_highwater(prefix) + 1)
+        shared = config.get("workspace_allocator")
+        if shared:
+            from planfile.core.workspace_allocator import WorkspaceAllocator
+
+            first = WorkspaceAllocator.from_config(shared, self.project_dir).reserve(
+                prefix, first, count, project=str(self.project_dir)
+            )
         ticket_ids = [f"{prefix}-{number:03d}" for number in range(first, first + count)]
         config["next_id"] = first + count
         self._write_config(config)
