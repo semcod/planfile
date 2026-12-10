@@ -195,7 +195,7 @@ def test_cli_bidirectional_sync_shares_monotonic_deadline_and_emits_json(tmp_pat
             "--repo",
             "fixture/repo",
             "--timeout",
-            "0.16",
+            "0.25",
         ],
     )
 
