@@ -1,0 +1,32 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-286",
+  "summary": "Prevent cross-repository Planfile ticket ID collisions with an opt-in shared allocator",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-286/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/commands.py",
+    "planfile/cli/groups/allocator.py",
+    "planfile/cli/groups/doctor.py",
+    "planfile/core/configuration.py",
+    "planfile/core/store.py",
+    "planfile/core/workspace_allocator.py",
+    "tests/test_oql_configuration.py",
+    "tests/test_workspace_allocator.py",
+    "tests/test_workspace_doctor.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}
