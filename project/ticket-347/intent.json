@@ -16,7 +16,8 @@
     "planfile/sync/deadline.py",
     "planfile/sync/operations.py",
     "planfile/sync/outbound.py",
-    "tests/test_sync_outbound_deadlines.py"
+    "tests/test_sync_outbound_deadlines.py",
+    "tests/test_delivery_plan_multi_repo_bundle.py"
   ],
   "forbiddenPaths": [
     "project/ticket-*/user-*.md"

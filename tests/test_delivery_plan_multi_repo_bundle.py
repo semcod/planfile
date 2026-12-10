@@ -255,8 +255,8 @@ def test_v2_accepts_verified_trusted_targets_and_refuses_untrusted_before_write(
 
 
 def test_explicit_v1_to_v2_migration_preserves_ticket_ids_and_lifecycle(tmp_path) -> None:
-    from tests.test_delivery_plan import _candidate as _v1_cand
-    from tests.test_delivery_plan import _plan as _v1_plan
+    from test_delivery_plan import _candidate as _v1_cand
+    from test_delivery_plan import _plan as _v1_plan
 
     pf = Planfile(str(tmp_path))
     v1_plan = _v1_plan([_v1_cand("runtime-core", 0), _v1_cand("package-facade", 1, depends_on=["runtime-core"])])
@@ -326,8 +326,8 @@ def test_explicit_v1_to_v2_migration_preserves_ticket_ids_and_lifecycle(tmp_path
 
 
 def test_bundle_composition_matrix_12_vs_13_and_36_campaign_preflight(tmp_path, monkeypatch) -> None:
-    from tests.test_delivery_plan import _candidate as _v1_cand
-    from tests.test_delivery_plan import _plan as _v1_plan
+    from test_delivery_plan import _candidate as _v1_cand
+    from test_delivery_plan import _plan as _v1_plan
 
     # 1. v1 preserves candidate_count <= 12 limit and rejects 13.
     v1_13 = _v1_plan([_v1_cand(f"item-{idx:02d}", idx) for idx in range(13)])
