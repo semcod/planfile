@@ -5,9 +5,16 @@ from __future__ import annotations
 import logging
 import time
 import traceback
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
+from planfile.sync.deadline import (
+    SyncDeadline,
+    SyncDeadlineExceededError,
+    bind_backend_deadline,
+    resolve_inbound_deadline,
+)
 from planfile.sync.operations import (
     _bind_sync_state,
     _create_new_ticket,
@@ -85,6 +92,8 @@ def _recover_lost_create(
         return None
     try:
         matches = list(search(marker) or [])
+    except SyncDeadlineExceededError:
+        raise
     except Exception as error:
         logger.debug("Remote ticket search for marker %s failed: %s", marker, error)
         return None
@@ -123,6 +132,8 @@ def _verify_remote_readback(
         return None
     try:
         remote = getter(str(remote_id))
+    except SyncDeadlineExceededError:
+        raise
     except Exception as exc:
         raise RuntimeError("sync_readback_failed") from exc
     reference = _external_reference(remote)
@@ -203,119 +214,217 @@ class OutboundSyncError(RuntimeError):
         )
 
 
+def _raise_outbound_deadline(
+    error: SyncDeadlineExceededError,
+    active_deadline: SyncDeadline | None,
+    completed: list[str],
+    pending: list[str],
+) -> None:
+    """Re-raise deadline expiry with accurate completed/pending outbound ticket sets."""
+    raise SyncDeadlineExceededError(
+        stage=error.stage,
+        timeout_seconds=(
+            active_deadline.timeout_seconds
+            if active_deadline is not None
+            else error.timeout_seconds
+        ),
+        elapsed_seconds=(
+            active_deadline.elapsed()
+            if active_deadline is not None
+            else error.elapsed_seconds
+        ),
+        completed_tickets=completed,
+        pending_tickets=pending,
+    ) from error
+
+
 def sync_to_external(
-    backend, tickets, dry_run: bool, store, integration_name: str, v1_source_file=None, v1_data=None
+    backend,
+    tickets,
+    dry_run: bool,
+    store,
+    integration_name: str,
+    v1_source_file=None,
+    v1_data=None,
+    *,
+    timeout_seconds: float | None = None,
+    deadline: SyncDeadline | None = None,
 ) -> OutboundSyncResult:
     """Attempt each outbound ticket, save successes, then report any failures."""
-    sync_state = _bind_sync_state(
-        Path(store.base_dir), integration_name, backend, dry_run=dry_run
+    active_deadline = (
+        deadline
+        if deadline is not None
+        else resolve_inbound_deadline(timeout_seconds, backend)
+        if timeout_seconds is not None
+        else None
     )
-    ticket_map = {}
-    succeeded = []
-    created = []
-    reused = []
-    updated = []
-    failed = []
-    planned = []
-    rate_limit_retry_after = None
-    rate_limited = False
-    latest = latest_ticket_receipts(Path(store.base_dir), integration_name, sync_state.repository) if sync_state.repository else {}
-
-    if not dry_run:
-        preflight = getattr(backend, "preflight", None)
-        if callable(preflight):
-            preflight(tickets)
-
-    for ticket_id, ticket in tickets:
-        if dry_run:
-            planned.append(ticket_id)
-            ticket_name = ticket.get("name") or ticket.get("title", "No title")
-            console.print(f"  Would create/update: {ticket_id} - {ticket_name}")
-            continue
-        intent = publish_intent(ticket_id, ticket, integration_name, sync_state.repository)
-        external_id = _ticket_external_id(ticket, ticket_id, integration_name, sync_state)
-        operation = "update" if external_id else "create"
-        prior = successful_receipt(Path(store.base_dir), integration_name, intent["idempotency_key"])
-        # Create is the dangerous non-idempotent operation. Native stores have
-        # a durable receipt projection for updates too; retain legacy v1's
-        # historical replay behaviour until its source file is migrated.
+    all_ids = [tid for tid, _ in tickets]
+    with bind_backend_deadline(backend, active_deadline) if active_deadline is not None else nullcontext():
         try:
-            _validate_ticket_binding(ticket, integration_name, backend)
-            embedded_id = ((ticket.get('sync') or {}).get(integration_name) or {}).get('id')
-            if embedded_id and external_id and str(embedded_id) != str(external_id):
-                raise RuntimeError('sync_receipt_mapping_conflict')
-            if prior is not None and (operation == "create" or v1_source_file is None):
-                receipt_id = str(prior.get("remote_id") or "")
-                if external_id and receipt_id and str(external_id) != receipt_id:
-                    raise RuntimeError("sync_receipt_mapping_conflict")
-                external_id = external_id or receipt_id
-                if not external_id:
-                    raise RuntimeError("sync_receipt_remote_id_missing")
-                try:
-                    current_receipt = latest.get(ticket_id)
-                    if current_receipt and (current_receipt.get('payload_digest') != intent['payload_digest']
-                                            or current_receipt.get('outcome') != 'succeeded'):
-                        raise RuntimeError('sync_receipt_payload_superseded')
-                    verified = _verify_remote_readback(
-                        backend, ticket, ticket_id, integration_name, str(external_id),
-                        check_title=not getattr(backend, "preserves_remote_titles", False),
-                    )
-                except RuntimeError as exc:
-                    if str(exc) not in {"sync_readback_status_mismatch", "sync_readback_description_mismatch", "sync_receipt_payload_superseded"}:
-                        raise
-                    # The receipt binds identity, not current payload/lifecycle. Reuse
-                    # that exact issue for repair and verify the update below.
-                    operation = "update"
-                else:
-                    if verified:
-                        _record_backend_ref(ticket, integration_name, verified, str(external_id))
-                        sync_state.save_sync({ticket_id: str(external_id)})
-                        _save_sync_results(store, v1_source_file, v1_data, tickets=[(ticket_id, ticket)])
-                    record_receipt(
-                        Path(store.base_dir), intent, operation=operation, outcome="succeeded",
-                        remote_id=str(external_id), remote_url=prior.get("remote_url"),
-                        remote_key=prior.get("remote_key"),
-                    )
-                    reused.append(ticket_id)
-                    succeeded.append(ticket_id)
-                    console.print(f"  ↺ Reused publication: {ticket_id} ({prior['receipt_id'][:12]})")
-                    continue
-            if external_id:
-                update_kind = _update_existing_ticket(
-                    backend, ticket, ticket_id, external_id, integration_name, sync_state
+            if active_deadline is not None:
+                active_deadline.set_stage("outbound_bind")
+                active_deadline.check("outbound_bind", pending_tickets=all_ids)
+            sync_state = _bind_sync_state(
+                Path(store.base_dir), integration_name, backend, dry_run=dry_run
+            )
+            ticket_map = {}
+            succeeded = []
+            created = []
+            reused = []
+            updated = []
+            failed = []
+            planned = []
+            rate_limit_retry_after = None
+            rate_limited = False
+            latest = (
+                latest_ticket_receipts(Path(store.base_dir), integration_name, sync_state.repository)
+                if sync_state.repository
+                else {}
+            )
+
+            if not dry_run:
+                preflight = getattr(backend, "preflight", None)
+                if callable(preflight):
+                    if active_deadline is not None:
+                        active_deadline.set_stage("outbound_preflight")
+                        active_deadline.check("outbound_preflight", pending_tickets=all_ids)
+                    preflight(tickets)
+        except SyncDeadlineExceededError as error:
+            _raise_outbound_deadline(error, active_deadline, [], all_ids)
+
+        for idx, (ticket_id, ticket) in enumerate(tickets):
+            if dry_run:
+                planned.append(ticket_id)
+                ticket_name = ticket.get("name") or ticket.get("title", "No title")
+                console.print(f"  Would create/update: {ticket_id} - {ticket_name}")
+                continue
+            pending_ids = [tid for tid, _ in tickets[idx:]]
+            if active_deadline is not None:
+                active_deadline.set_stage("outbound_publish")
+                active_deadline.check(
+                    "outbound_publish",
+                    completed_tickets=succeeded,
+                    pending_tickets=pending_ids,
                 )
-            else:
-                try:
-                    new_id, new_ticket = _create_new_ticket(
-                        backend, ticket, ticket_id, integration_name, sync_state, ticket_map
-                    )
-                except Exception as error:
-                    if _is_rate_limit_error(error):
-                        raise
-                    recovered = _recover_lost_create(
-                        backend,
-                        ticket,
-                        ticket_id,
-                        integration_name,
-                    )
-                    if recovered is None:
-                        raise
-                    recovered_id, recovered_ref = recovered
-                    verified_ref = _verify_remote_readback(
-                        backend,
-                        ticket,
-                        ticket_id,
-                        integration_name,
-                        recovered_id,
-                    )
-                    if verified_ref:
-                        recovered_ref = verified_ref
-                    ticket_map[ticket_id] = recovered_id
-                    _record_backend_ref(ticket, integration_name, recovered_ref, recovered_id)
-                    console.print(f"  ↺ Recovered existing: {ticket_id} → {recovered_id}")
-                    reused.append(ticket_id)
+            intent = publish_intent(ticket_id, ticket, integration_name, sync_state.repository)
+            external_id = _ticket_external_id(ticket, ticket_id, integration_name, sync_state)
+            operation = "update" if external_id else "create"
+            prior = successful_receipt(Path(store.base_dir), integration_name, intent["idempotency_key"])
+            # Create is the dangerous non-idempotent operation. Native stores have
+            # a durable receipt projection for updates too; retain legacy v1's
+            # historical replay behaviour until its source file is migrated.
+            try:
+                _validate_ticket_binding(ticket, integration_name, backend)
+                embedded_id = ((ticket.get('sync') or {}).get(integration_name) or {}).get('id')
+                if embedded_id and external_id and str(embedded_id) != str(external_id):
+                    raise RuntimeError('sync_receipt_mapping_conflict')
+                if prior is not None and (operation == "create" or v1_source_file is None):
+                    receipt_id = str(prior.get("remote_id") or "")
+                    if external_id and receipt_id and str(external_id) != receipt_id:
+                        raise RuntimeError("sync_receipt_mapping_conflict")
+                    external_id = external_id or receipt_id
+                    if not external_id:
+                        raise RuntimeError("sync_receipt_remote_id_missing")
                     try:
-                        sync_state.save_sync({ticket_id: str(recovered_id)})
+                        current_receipt = latest.get(ticket_id)
+                        if current_receipt and (current_receipt.get('payload_digest') != intent['payload_digest']
+                                                or current_receipt.get('outcome') != 'succeeded'):
+                            raise RuntimeError('sync_receipt_payload_superseded')
+                        verified = _verify_remote_readback(
+                            backend, ticket, ticket_id, integration_name, str(external_id),
+                            check_title=not getattr(backend, "preserves_remote_titles", False),
+                        )
+                    except RuntimeError as exc:
+                        if str(exc) not in {"sync_readback_status_mismatch", "sync_readback_description_mismatch", "sync_receipt_payload_superseded"}:
+                            raise
+                        # The receipt binds identity, not current payload/lifecycle. Reuse
+                        # that exact issue for repair and verify the update below.
+                        operation = "update"
+                    else:
+                        if verified:
+                            _record_backend_ref(ticket, integration_name, verified, str(external_id))
+                            sync_state.save_sync({ticket_id: str(external_id)})
+                            _save_sync_results(store, v1_source_file, v1_data, tickets=[(ticket_id, ticket)])
+                        record_receipt(
+                            Path(store.base_dir), intent, operation=operation, outcome="succeeded",
+                            remote_id=str(external_id), remote_url=prior.get("remote_url"),
+                            remote_key=prior.get("remote_key"),
+                        )
+                        reused.append(ticket_id)
+                        succeeded.append(ticket_id)
+                        console.print(f"  ↺ Reused publication: {ticket_id} ({prior['receipt_id'][:12]})")
+                        continue
+                if external_id:
+                    update_kind = _update_existing_ticket(
+                        backend, ticket, ticket_id, external_id, integration_name, sync_state
+                    )
+                else:
+                    try:
+                        new_id, new_ticket = _create_new_ticket(
+                            backend, ticket, ticket_id, integration_name, sync_state, ticket_map
+                        )
+                    except Exception as error:
+                        if isinstance(error, SyncDeadlineExceededError) or _is_rate_limit_error(error):
+                            raise
+                        recovered = _recover_lost_create(
+                            backend,
+                            ticket,
+                            ticket_id,
+                            integration_name,
+                        )
+                        if recovered is None:
+                            raise
+                        recovered_id, recovered_ref = recovered
+                        verified_ref = _verify_remote_readback(
+                            backend,
+                            ticket,
+                            ticket_id,
+                            integration_name,
+                            recovered_id,
+                        )
+                        if verified_ref:
+                            recovered_ref = verified_ref
+                        ticket_map[ticket_id] = recovered_id
+                        _record_backend_ref(ticket, integration_name, recovered_ref, recovered_id)
+                        console.print(f"  ↺ Recovered existing: {ticket_id} → {recovered_id}")
+                        reused.append(ticket_id)
+                        try:
+                            sync_state.save_sync({ticket_id: str(recovered_id)})
+                            _save_sync_results(store, v1_source_file, v1_data, tickets=[(ticket_id, ticket)])
+                        except OSError:
+                            raise
+                        record_receipt(
+                            Path(store.base_dir),
+                            intent,
+                            operation=operation,
+                            outcome="succeeded",
+                            remote_id=str(recovered_id),
+                            remote_url=recovered_ref.get("url"),
+                            remote_key=recovered_ref.get("key"),
+                            error_type=None,
+                        )
+                        succeeded.append(ticket_id)
+                        continue
+                    # Verify before recording or announcing success: create_ticket
+                    # returning without raising is not proof an issue exists at
+                    # that id (e.g. a lost-response retry, or a dedup match that
+                    # resolved to something unexpected). A rejection here (raises)
+                    # must reach the ticket_id's except-handler below without
+                    # touching ticket["sync"], so an unverified id is never
+                    # persisted. A backend without get_ticket verifies as None,
+                    # which is the pre-existing "trust the create response" path.
+                    new_verified_ref = _verify_remote_readback(
+                        backend, ticket, ticket_id, integration_name, str(new_id)
+                    )
+                    _record_backend_ref(
+                        ticket, integration_name, new_verified_ref or new_ticket, new_id
+                    )
+                    console.print(f"  ✓ Created: {ticket_id} → {new_id}")
+                    created.append(ticket_id)
+                    succeeded.append(ticket_id)
+                    new_reference = (ticket.get("sync") or {}).get(integration_name) or {}
+                    try:
+                        sync_state.save_sync({ticket_id: str(new_id)})
                         _save_sync_results(store, v1_source_file, v1_data, tickets=[(ticket_id, ticket)])
                     except OSError:
                         raise
@@ -324,112 +433,82 @@ def sync_to_external(
                         intent,
                         operation=operation,
                         outcome="succeeded",
-                        remote_id=str(recovered_id),
-                        remote_url=recovered_ref.get("url"),
-                        remote_key=recovered_ref.get("key"),
+                        remote_id=str(new_reference.get("id") or new_id or "") or None,
+                        remote_url=new_reference.get("url"),
+                        remote_key=new_reference.get("key"),
                         error_type=None,
                     )
-                    succeeded.append(ticket_id)
                     continue
-                # Verify before recording or announcing success: create_ticket
-                # returning without raising is not proof an issue exists at
-                # that id (e.g. a lost-response retry, or a dedup match that
-                # resolved to something unexpected). A rejection here (raises)
-                # must reach the ticket_id's except-handler below without
-                # touching ticket["sync"], so an unverified id is never
-                # persisted. A backend without get_ticket verifies as None,
-                # which is the pre-existing "trust the create response" path.
-                new_verified_ref = _verify_remote_readback(
-                    backend, ticket, ticket_id, integration_name, str(new_id)
+                reference = (ticket.get("sync") or {}).get(integration_name) or {}
+                verified_ref = _verify_remote_readback(
+                    backend,
+                    ticket,
+                    ticket_id,
+                    integration_name,
+                    str(reference.get("id") or external_id or ""),
+                    # Only an actual update may preserve a tracker-owned title.
+                    # A missing mapped issue creates a replacement, which must
+                    # still pass the normal create title verification.
+                    check_title=(update_kind != "updated"
+                                 or not getattr(backend, "preserves_remote_titles", False)),
                 )
-                _record_backend_ref(
-                    ticket, integration_name, new_verified_ref or new_ticket, new_id
-                )
-                console.print(f"  ✓ Created: {ticket_id} → {new_id}")
-                created.append(ticket_id)
-                succeeded.append(ticket_id)
-                new_reference = (ticket.get("sync") or {}).get(integration_name) or {}
+                if verified_ref:
+                    reference = verified_ref
+                    _record_backend_ref(ticket, integration_name, verified_ref, str(reference["id"]))
                 try:
-                    sync_state.save_sync({ticket_id: str(new_id)})
                     _save_sync_results(store, v1_source_file, v1_data, tickets=[(ticket_id, ticket)])
                 except OSError:
                     raise
+                (created if update_kind == "created" else updated).append(ticket_id)
+                succeeded.append(ticket_id)
                 record_receipt(
                     Path(store.base_dir),
                     intent,
                     operation=operation,
                     outcome="succeeded",
-                    remote_id=str(new_reference.get("id") or new_id or "") or None,
-                    remote_url=new_reference.get("url"),
-                    remote_key=new_reference.get("key"),
+                    remote_id=str(reference.get("id") or external_id or "") or None,
+                    remote_url=reference.get("url"),
+                    remote_key=reference.get("key"),
                     error_type=None,
                 )
-                continue
-            reference = (ticket.get("sync") or {}).get(integration_name) or {}
-            verified_ref = _verify_remote_readback(
-                backend,
-                ticket,
-                ticket_id,
-                integration_name,
-                str(reference.get("id") or external_id or ""),
-                # Only an actual update may preserve a tracker-owned title.
-                # A missing mapped issue creates a replacement, which must
-                # still pass the normal create title verification.
-                check_title=(update_kind != "updated"
-                             or not getattr(backend, "preserves_remote_titles", False)),
-            )
-            if verified_ref:
-                reference = verified_ref
-                _record_backend_ref(ticket, integration_name, verified_ref, str(reference["id"]))
-            try:
-                _save_sync_results(store, v1_source_file, v1_data, tickets=[(ticket_id, ticket)])
-            except OSError:
-                raise
-            (created if update_kind == "created" else updated).append(ticket_id)
-            succeeded.append(ticket_id)
-            record_receipt(
-                Path(store.base_dir),
-                intent,
-                operation=operation,
-                outcome="succeeded",
-                remote_id=str(reference.get("id") or external_id or "") or None,
-                remote_url=reference.get("url"),
-                remote_key=reference.get("key"),
-                error_type=None,
-            )
-        except Exception as error:
-            if isinstance(error, OSError):
-                raise
-            failed.append(ticket_id)
-            # A create or recovery attempt may have set ticket_map[ticket_id]
-            # before a later readback check rejected the result (e.g. the
-            # resolved id turned out to be a pull request, not the issue it
-            # was supposed to be). Drop it so the unverified id is neither
-            # persisted to sync_state nor reported on the failure receipt.
-            rejected_id = ticket_map.pop(ticket_id, None)
-            console.print(f"  ✗ Failed to sync {ticket_id}: {error}")
-            record_receipt(
-                Path(store.base_dir),
-                intent,
-                operation=operation,
-                outcome="failed",
-                remote_id=external_id or rejected_id,
-                remote_url=None,
-                remote_key=None,
-                error_type=type(error).__name__,
-            )
-            if _is_rate_limit_error(error):
-                rate_limited = True
-                rate_limit_retry_after = _retry_after_seconds(error)
-                console.print("    GitHub rate/abuse limit reached; stopping batch for safe retry.")
-                if rate_limit_retry_after is not None:
-                    console.print(f"    Retry after approximately {rate_limit_retry_after}s.")
-                break
-            if "403" not in str(error) and "Forbidden" not in str(error):
-                console.print(f"    [dim]Error details: {traceback.format_exc()}[/dim]")
+            except Exception as error:
+                if isinstance(error, SyncDeadlineExceededError):
+                    ticket_map.pop(ticket_id, None)
+                    if not dry_run and succeeded and idx > 0:
+                        _save_sync_results(store, v1_source_file, v1_data, tickets=tickets[:idx])
+                    _raise_outbound_deadline(error, active_deadline, succeeded, pending_ids)
+                if isinstance(error, OSError):
+                    raise
+                failed.append(ticket_id)
+                # A create or recovery attempt may have set ticket_map[ticket_id]
+                # before a later readback check rejected the result (e.g. the
+                # resolved id turned out to be a pull request, not the issue it
+                # was supposed to be). Drop it so the unverified id is neither
+                # persisted to sync_state nor reported on the failure receipt.
+                rejected_id = ticket_map.pop(ticket_id, None)
+                console.print(f"  ✗ Failed to sync {ticket_id}: {error}")
+                record_receipt(
+                    Path(store.base_dir),
+                    intent,
+                    operation=operation,
+                    outcome="failed",
+                    remote_id=external_id or rejected_id,
+                    remote_url=None,
+                    remote_key=None,
+                    error_type=type(error).__name__,
+                )
+                if _is_rate_limit_error(error):
+                    rate_limited = True
+                    rate_limit_retry_after = _retry_after_seconds(error)
+                    console.print("    GitHub rate/abuse limit reached; stopping batch for safe retry.")
+                    if rate_limit_retry_after is not None:
+                        console.print(f"    Retry after approximately {rate_limit_retry_after}s.")
+                    break
+                if "403" not in str(error) and "Forbidden" not in str(error):
+                    console.print(f"    [dim]Error details: {traceback.format_exc()}[/dim]")
 
-    if not dry_run:
-        _save_sync_results(store, v1_source_file, v1_data, tickets=tickets)
+        if not dry_run:
+            _save_sync_results(store, v1_source_file, v1_data, tickets=tickets)
 
     result = OutboundSyncResult(
         succeeded=tuple(succeeded),

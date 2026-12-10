@@ -36,8 +36,9 @@ class SyncDeadlineExceededError(RuntimeError, TimeoutError):
         self.elapsed_seconds = max(0.0, float(elapsed_seconds))
         self.completed_tickets = tuple(str(item) for item in completed_tickets)
         self.pending_tickets = tuple(str(item) for item in pending_tickets)
+        kind = "outbound" if self.stage.startswith("outbound_") else "inbound"
         super().__init__(
-            f"GitHub inbound sync exceeded deadline of {self.timeout_seconds:.2f}s "
+            f"GitHub {kind} sync exceeded deadline of {self.timeout_seconds:.2f}s "
             f"during '{self.stage}' after {self.elapsed_seconds:.2f}s "
             f"(completed={len(self.completed_tickets)}, pending={len(self.pending_tickets)})"
         )
@@ -182,19 +183,33 @@ def _is_scalar_or_none_timeout(value: Any) -> bool:
     )
 
 
+def _backend_targets(backend: Any) -> list[Any]:
+    """Return unique backend objects, unwrapping adapters such as _InboundObservation."""
+    if backend is None:
+        return []
+    targets: list[Any] = []
+    seen: set[int] = set()
+    cur: Any = backend
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        targets.append(cur)
+        obj_dict = getattr(cur, "__dict__", None)
+        cur = obj_dict.get("backend") if isinstance(obj_dict, dict) else None
+    return targets
+
+
 def _collect_requesters(backend: Any) -> list[tuple[Any, Any]]:
     """Collect real requester objects owning _Requester__timeout without touching Mocks."""
     candidates: list[Any] = []
-    if backend is None:
-        return []
-    for obj in (
-        getattr(backend, "_identity_requester", None),
-        getattr(getattr(backend, "github", None), "_Github__requester", None),
-        getattr(getattr(backend, "github", None), "requester", None),
-        getattr(getattr(backend, "repo", None), "_requester", None),
-    ):
-        if obj is not None:
-            candidates.append(obj)
+    for target in _backend_targets(backend):
+        for obj in (
+            getattr(target, "_identity_requester", None),
+            getattr(getattr(target, "github", None), "_Github__requester", None),
+            getattr(getattr(target, "github", None), "requester", None),
+            getattr(getattr(target, "repo", None), "_requester", None),
+        ):
+            if obj is not None:
+                candidates.append(obj)
 
     seen_ids: set[int] = set()
     requesters: list[tuple[Any, Any]] = []
@@ -281,19 +296,29 @@ def bind_backend_deadline(backend: Any, deadline: SyncDeadline) -> Iterator[Sync
 
     try:
         _sync_requester_timeouts(deadline.current_stage)
-        _patch_attr(
-            backend,
-            "resolve_repository_identity",
-            lambda fn: _wrap_call(fn, fixed_stage="repository_identity"),
-            patches,
-        )
-        _patch_attr(backend, "list_tickets", lambda fn: _wrap_call(fn), patches)
-        _patch_attr(backend, "list_selected_tickets", lambda fn: _wrap_call(fn), patches)
+        seen_repos: set[int] = set()
+        for target in _backend_targets(backend):
+            _patch_attr(
+                target,
+                "resolve_repository_identity",
+                lambda fn: _wrap_call(fn, fixed_stage="repository_identity"),
+                patches,
+            )
+            for attr_name in (
+                "list_tickets",
+                "list_selected_tickets",
+                "get_ticket",
+                "update_ticket",
+                "create_ticket",
+                "search_tickets",
+            ):
+                _patch_attr(target, attr_name, lambda fn: _wrap_call(fn), patches)
 
-        repo = getattr(backend, "repo", None)
-        if repo is not None:
-            _patch_attr(repo, "get_issue", lambda fn: _wrap_call(fn), patches)
-            _patch_attr(repo, "get_issues", lambda fn: _wrap_call(fn), patches)
+            repo = getattr(target, "repo", None)
+            if repo is not None and id(repo) not in seen_repos:
+                seen_repos.add(id(repo))
+                _patch_attr(repo, "get_issue", lambda fn: _wrap_call(fn), patches)
+                _patch_attr(repo, "get_issues", lambda fn: _wrap_call(fn), patches)
 
         for req, _ in requesters:
             _patch_attr(req, "requestJsonAndCheck", lambda fn: _wrap_call(fn), patches)

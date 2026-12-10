@@ -241,6 +241,7 @@ This file indexes governance tickets without taking ownership of
 | **ticket-344** | [`README.md`](./ticket-344/README.md) | - | - | - | - | - |
 | **ticket-345** | [`README.md`](./ticket-345/README.md) | - | - |  [`ai-antigravity.md`](./ticket-345/ai-antigravity.md) | - | - |
 | **ticket-346** | [`README.md`](./ticket-346/README.md) | - | - | - | - | - |
+| **ticket-347** | [`README.md`](./ticket-347/README.md) | - | - | - | - | - |
 | **ticket-349** | [`README.md`](./ticket-349/README.md) | - | - | - | - | - |
 | **ticket-350** | [`README.md`](./ticket-350/README.md) | - | - | - | - | - |
 | **ticket-351** | [`README.md`](./ticket-351/README.md) | - | - | - | - | - |
