@@ -15,7 +15,6 @@ from planfile.sync.deadline import (
     bind_backend_deadline,
     resolve_inbound_deadline,
 )
-
 from planfile.sync.operations import (
     _bind_sync_state,
     _create_new_ticket,
