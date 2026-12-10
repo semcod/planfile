@@ -86,7 +86,7 @@ def test_sync_to_external_stops_at_outbound_deadline_without_false_failure_recei
         def update_ticket(self, remote_id: str, **changes):
             self.updated_ids.append(str(remote_id))
             self.remote[str(remote_id)].description = changes["body"]
-            time.sleep(0.08 if str(remote_id) == "101" else 0.10)
+            time.sleep(0.32 if str(remote_id) == "101" else 0.40)
 
     backend = SlowUpdateBackend()
     tickets, _, source, data = sync_core._load_tickets_for_sync(
@@ -102,7 +102,7 @@ def test_sync_to_external_stops_at_outbound_deadline_without_false_failure_recei
             "github",
             source,
             data,
-            timeout_seconds=0.14,
+            timeout_seconds=0.56,
         )
 
     err = exc_info.value
@@ -176,7 +176,7 @@ def test_cli_bidirectional_sync_shares_monotonic_deadline_and_emits_json(tmp_pat
         def update_ticket(self, remote_id: str, **changes):
             self.updates.append(str(remote_id))
             self.remote[str(remote_id)].description = changes["body"]
-            time.sleep(0.08 if str(remote_id) == "101" else 0.15)
+            time.sleep(0.32 if str(remote_id) == "101" else 0.60)
 
     backend = SlowOutboundBackend()
     monkeypatch.setattr(sync_core, "_initialize_backend", lambda *args, **kwargs: backend)
@@ -195,7 +195,7 @@ def test_cli_bidirectional_sync_shares_monotonic_deadline_and_emits_json(tmp_pat
             "--repo",
             "fixture/repo",
             "--timeout",
-            "0.25",
+            "0.64",
         ],
     )
 
