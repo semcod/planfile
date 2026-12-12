@@ -172,4 +172,71 @@ def create_storage_app() -> typer.Typer:
             f"[green]✓ SQLite index disabled[/green] ({status['tickets']} cached ticket(s) retained)"
         )
 
+    @app.command("history-audit")
+    def history_audit(
+        project_path: str = typer.Option(".", "--project", "-p"),
+        as_json: bool = typer.Option(False, "--json"),
+    ) -> None:
+        """Read-only audit of canonical history-locations ownership against sprint files."""
+        from planfile import Planfile
+        from planfile.core.history_reconcile import HistoryReconcileError, audit_history_ownership
+
+        try:
+            pf = Planfile.auto_discover(project_path)
+            report = audit_history_ownership(pf.store)
+        except (HistoryReconcileError, ValueError, RuntimeError) as exc:
+            console.print(f"[red]History audit failed:[/red] {exc}")
+            raise typer.Exit(1) from exc
+        if as_json:
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            return
+        console.print(
+            f"[bold]History ownership audit:[/bold] {report['total_locator_entries']} locator(s), "
+            f"{report['inconsistent_count']} inconsistent "
+            f"({report['repairable_count']} repairable, {report['blocked_count']} blocked)"
+        )
+        console.print(f"  state_digest: {report['state_digest']}")
+        for finding in report["findings"]:
+            detail = finding["proposed_action"] or finding["blocker"]
+            console.print(f"  - {finding['ticket_id']}: {finding['classification']} ({detail})")
+
+    @app.command("history-reconcile")
+    def history_reconcile(
+        project_path: str = typer.Option(".", "--project", "-p"),
+        ticket: list[str] | None = typer.Option(None, "--ticket", help="Limit reconciliation to specific ticket ID(s)"),
+        expect_digest: str | None = typer.Option(None, "--expect-digest", help="CAS state_digest from history-audit"),
+        actor: str = typer.Option("", "--actor", help="Explicit actor authorizing apply"),
+        reason: str = typer.Option("", "--reason", help="Explicit reason for applying repair"),
+        apply: bool = typer.Option(False, "--apply", help="Apply unambiguous locator repairs under lock/CAS"),
+        as_json: bool = typer.Option(False, "--json"),
+    ) -> None:
+        """Plan or apply CAS-fenced history locator reconciliation."""
+        from planfile import Planfile
+        from planfile.core.history_reconcile import (
+            HistoryReconcileError,
+            reconcile_history_ownership,
+        )
+
+        try:
+            pf = Planfile.auto_discover(project_path)
+            result = reconcile_history_ownership(
+                pf.store,
+                expect_digest=expect_digest,
+                actor=actor,
+                reason=reason,
+                ticket_ids=ticket or None,
+                apply=apply,
+            )
+        except (HistoryReconcileError, ValueError, RuntimeError) as exc:
+            console.print(f"[red]History reconcile refused:[/red] {exc}")
+            raise typer.Exit(1) from exc
+        if as_json:
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return
+        mode = "Applied" if result["applied"] else "Planned"
+        console.print(
+            f"[bold]{mode}:[/bold] {len(result['planned_changes'])} change(s), "
+            f"{len(result['blocked'])} blocked (state_digest={result['state_digest']})"
+        )
+
     return app
