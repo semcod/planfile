@@ -1,0 +1,26 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-362",
+  "summary": "Prioritize new unmapped tickets in incremental sync and skip inbound on no-sync",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "regression"
+  },
+  "allowedPaths": [
+    "project/ticket-362/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/sync/incremental.py",
+    "planfile/sync/retry.py",
+    "tests/test_sync_incremental.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}

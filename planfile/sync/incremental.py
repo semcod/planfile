@@ -12,6 +12,11 @@ from planfile.sync.retry import RetryQueue, drain_retries
 from planfile.sync.state import normalize_repository
 
 
+def _has_github_issue_id(payload: dict) -> bool:
+    reference = (payload.get('sync') or {}).get('github') or {}
+    return bool(str(reference.get('id') or '').strip() or str(payload.get('external_id') or '').strip())
+
+
 def _acknowledged(payload: dict, digest: str, receipt: dict | None, repository: str) -> bool:
     if not receipt or receipt.get('outcome') != 'succeeded' or receipt.get('payload_digest') != digest:
         return False
@@ -50,7 +55,8 @@ def sync_incremental(pf, *, ticket_ids: list[str] | None = None, repository: str
     jobs = {j['ticket_id']: j for j in queue.entries() if j['repository'] == repository}
     selected = ticket_ids if ticket_ids is not None else [t.id for t in pf.list_tickets(sprint='all')]
     selected = list(dict.fromkeys(selected))
-    dirty, unchanged, ready = [], [], []
+    dirty_new, dirty_existing, unchanged = [], [], []
+    ready_new, ready_existing = [], []
     pauses = queue.cooldowns()
     for ident in selected:
         with nullcontext() if dry_run else pf.store.mutation_lock():
@@ -68,7 +74,8 @@ def sync_incremental(pf, *, ticket_ids: list[str] | None = None, repository: str
                     or job is None and acknowledged):
                 unchanged.append(ident)
                 continue
-            dirty.append(ident)
+            is_new = not _has_github_issue_id(payload)
+            (dirty_new if is_new else dirty_existing).append(ident)
             eligible = not job or job['state'] == 'succeeded' or (
                 job['state'] == 'running' and (not same_job or job['lease_until'] <= clock)
             ) or (
@@ -77,15 +84,18 @@ def sync_incremental(pf, *, ticket_ids: list[str] | None = None, repository: str
                 )
             )
             if eligible and pauses.get(repository, 0) <= clock:
-                ready.append(ident)
+                (ready_new if is_new else ready_existing).append(ident)
             if not dry_run:
                 queue.enqueue(repository, ident, payload, now=now,
                               force=bool(same_job and job['state'] == 'succeeded'))
+    dirty = dirty_new + dirty_existing
+    ready = ready_new + ready_existing
     if dry_run:
         result = {'planned': ready[:max_tickets], 'succeeded': [], 'failed': [], 'refreshed': []}
     elif dirty:
         result = drain_retries(pf, max_tickets=max_tickets, now=now, deliver=deliver,
-                               ticket_ids=dirty, repository_override=repository,
+                               ticket_ids=dirty, priority_ticket_ids=dirty_new,
+                               repository_override=repository,
                                recover_completions=False)
     else:
         result = {'planned': [], 'succeeded': [], 'failed': [], 'refreshed': []}

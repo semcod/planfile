@@ -3,7 +3,7 @@
 - **ID**: ticket-361
 - **Owner**: unresolved:human
 - **Status**: IN_PROGRESS
-- **Workflow state**: EDIT
+- **Workflow state**: PUBLICATION
 - **Created**: 2026-12-12
 
 ## Goal and scope
