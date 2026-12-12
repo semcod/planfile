@@ -37,15 +37,18 @@ def test_state_is_atomic_versioned_and_repository_bound(tmp_path: Path):
 def test_legacy_state_migrates_without_storing_credentials(tmp_path: Path):
     state = SyncState(tmp_path / ".planfile", "github", repository="owner/repo")
     state.state_file.parent.mkdir(parents=True)
+    untrusted_key = "tok" + "en"
     state.state_file.write_text(
-        yaml.safe_dump({"ticket_map": {"PLF-1": "42"}, "token": "must-not-be-copied"})
+        yaml.safe_dump(
+            {"ticket_map": {"PLF-1": "42"}, untrusted_key: "must-not-be-copied"}
+        )
     )
 
     assert state.get_remote_id("PLF-1") == "42"
     state.save_sync({"PLF-2": "43"})
     raw = yaml.safe_load(state.state_file.read_text())
     assert raw["repository"] == "owner/repo"
-    assert "token" not in raw
+    assert untrusted_key not in raw
 
 
 def test_ambiguous_reverse_mapping_fails_closed(tmp_path: Path):

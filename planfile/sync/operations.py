@@ -78,6 +78,8 @@ def sync_to_external(
     *,
     timeout_seconds: float | None = None,
     deadline: Any = None,
+    skip_inactive_unmapped: bool = False,
+    ticket_sprints: dict[str, str] | None = None,
 ) -> Any:
     """Use the canonical fail-closed batcher for legacy callers as well."""
     # Import lazily because outbound.py reuses the helper functions defined in
@@ -95,6 +97,8 @@ def sync_to_external(
         v1_data,
         timeout_seconds=timeout_seconds,
         deadline=deadline,
+        skip_inactive_unmapped=skip_inactive_unmapped,
+        ticket_sprints=ticket_sprints,
     )
 
 

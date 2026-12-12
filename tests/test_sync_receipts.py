@@ -43,14 +43,22 @@ def _store(tmp_path):
     return store
 
 
-def _ticket(name: str = "publish me") -> dict:
+def _ticket(
+    name: str = "publish me",
+    *,
+    status: str = "open",
+    sprint: str = "current",
+    sync: dict | None = None,
+) -> dict:
     return {
         "id": "PLF-1",
         "name": name,
         "description": "safe body",
-        "status": "open",
+        "status": status,
+        "sprint": sprint,
         "labels": ["planfile"],
         "integration": ["github"],
+        "sync": sync or {},
     }
 
 
@@ -200,3 +208,114 @@ def test_later_failure_and_recovery_preserve_history_and_remote_identity(tmp_pat
     with pytest.raises(SyncReceiptConflict):
         record("succeeded", remote_id="8")
     assert success["remote_id"] == recovered["remote_id"] == "7"
+
+
+def test_unmapped_terminal_current_ticket_still_creates(tmp_path):
+    store = _store(tmp_path)
+    ticket = _ticket(status="done", sprint="current")
+    backend = Backend()
+
+    result = sync_to_external(backend, [(ticket["id"], ticket)], False, store, "github")
+
+    assert result.created == ("PLF-1",)
+    assert result.skipped == ()
+    assert backend.created and len(backend.created) == 1
+
+
+def test_unmapped_history_blocked_ticket_is_not_created(tmp_path):
+    store = _store(tmp_path)
+    ticket = _ticket(status="blocked", sprint="history-2026-11-17")
+    backend = Backend()
+
+    result = sync_to_external(
+        backend, [(ticket["id"], ticket)], False, store, "github",
+        skip_inactive_unmapped=True,
+    )
+
+    assert result.skipped == ("PLF-1",)
+    assert backend.created == []
+
+
+def test_mapped_terminal_ticket_still_updates_its_issue(tmp_path):
+    store = _store(tmp_path)
+    ticket = _ticket(
+        status="done",
+        sprint="history-2026-11-17",
+        sync={
+            "github": {
+                "id": "42",
+                "repository": "owner/repo",
+                "url": "https://github.com/owner/repo/issues/42",
+            }
+        },
+    )
+    backend = Backend()
+
+    result = sync_to_external(backend, [(ticket["id"], ticket)], False, store, "github")
+
+    assert result.updated == ("PLF-1",)
+    assert result.skipped == ()
+    assert backend.created == []
+    assert backend.updated == ["42"]
+
+
+def test_dry_run_skips_unmapped_inactive_ticket(tmp_path):
+    store = _store(tmp_path)
+    ticket = _ticket(status="done", sprint="history-2026-11-17")
+    backend = Backend()
+
+    result = sync_to_external(
+        backend, [(ticket["id"], ticket)], True, store, "github",
+        skip_inactive_unmapped=True,
+    )
+
+    assert result.skipped == ("PLF-1",)
+    assert result.planned == ()
+    assert backend.created == []
+
+
+def test_bulk_guard_skips_koru_scan_history_but_keeps_vallm(tmp_path):
+    store = _store(tmp_path)
+    code = _ticket(
+        "code2llm refactor: split methods",
+        status="blocked",
+        sprint="history-2026-11-17",
+    )
+    code["source"] = {
+        "tool": "koru-scan",
+        "context": {"evidence": {"schema": "koru.ticket_evidence.v1"}},
+    }
+    backend = Backend()
+
+    result = sync_to_external(
+        backend,
+        [(code["id"], code)],
+        False,
+        store,
+        "github",
+        skip_inactive_unmapped=True,
+    )
+
+    assert result.skipped == ("PLF-1",)
+    assert backend.created == []
+
+    vallm = _ticket(
+        "Repair VALLM validation findings",
+        status="blocked",
+        sprint="history-2026-11-17",
+    )
+    vallm["source"] = {"tool": "koru-scan", "context": {}}
+    backend = Backend()
+
+    result = sync_to_external(
+        backend,
+        [(vallm["id"], vallm)],
+        False,
+        store,
+        "github",
+        skip_inactive_unmapped=True,
+    )
+
+    assert result.created == ("PLF-1",)
+    assert result.skipped == ()
+    assert backend.created

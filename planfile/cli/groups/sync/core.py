@@ -535,6 +535,7 @@ def _execute_sync_with_progress(
     exclude_incident_noise: bool = False,
     timeout_seconds: float | None = None,
     isolate_ticket_conflicts: bool = False,
+    skip_inactive_unmapped: bool = False,
 ) -> None:
     """Execute sync; GitHub both observes inbound before outbound mutation."""
     inbound_first = integration_name == "github" and direction == "both"
@@ -611,6 +612,20 @@ def _execute_sync_with_progress(
         ):
             all_tickets = _without_archived_vallm_replays(backend, store, all_tickets)
 
+        ticket_sprints: dict[str, str] = {}
+        for ticket_id, ticket in all_tickets:
+            sprint = ticket.get("sprint")
+            locator = getattr(store, "_locate_ticket_source", None)
+            if callable(locator):
+                try:
+                    located = locator(ticket_id)
+                except Exception:
+                    located = None
+                if located:
+                    sprint = located[0]
+            if sprint:
+                ticket_sprints[ticket_id] = str(sprint)
+
         outbound_store = store
         if inbound_first and not v1_source_file:
             all_tickets = deepcopy(all_tickets)
@@ -629,11 +644,15 @@ def _execute_sync_with_progress(
                     v1_source_file,
                     v1_data,
                     deadline=shared_deadline,
+                    skip_inactive_unmapped=skip_inactive_unmapped,
+                    ticket_sprints=ticket_sprints or None,
                 )
             else:
                 sync_to_external(
                     outbound_target, all_tickets, dry_run, outbound_store,
-                    integration_name, v1_source_file, v1_data
+                    integration_name, v1_source_file, v1_data,
+                    skip_inactive_unmapped=skip_inactive_unmapped,
+                    ticket_sprints=ticket_sprints or None,
                 )
             if inbound_first and not v1_source_file:
                 outbound_store.check_all()
@@ -764,6 +783,7 @@ def sync_integration(
             exclude_incident_noise=exclude_incident_noise,
             **({"timeout_seconds": timeout_seconds} if timeout_seconds is not None else {}),
             **({"isolate_ticket_conflicts": True} if isolate_ticket_conflicts else {}),
+            skip_inactive_unmapped=not ticket_ids and not sprint_ids,
         )
         delivered_comments = []
         if integration_name == "github" and direction in {"to", "both"} and not dry_run:
