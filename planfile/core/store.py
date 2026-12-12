@@ -677,6 +677,15 @@ class Store(StoreFileMixin, TicketStoreMixin):
 
     def _apply_ticket_evidence_events(self, ticket_data: dict, events: list[dict]) -> dict:
         projected = dict(ticket_data)
+        from planfile.core.models.ticket import RUN_EVENT_COLLECTION
+
+        run_events = [
+            event["evidence"] for event in events
+            if event.get("collection") == RUN_EVENT_COLLECTION and isinstance(event.get("evidence"), dict)
+        ]
+        if run_events:
+            projected[RUN_EVENT_COLLECTION] = [*(projected.get(RUN_EVENT_COLLECTION) or []), *run_events]
+            events = [event for event in events if event.get("collection") != RUN_EVENT_COLLECTION]
         # outputs.result is Any-valued; object coercion belongs only to event projection.
         if not events:
             return projected
@@ -3093,27 +3102,38 @@ class Store(StoreFileMixin, TicketStoreMixin):
             current = self.get_ticket(ticket_id, repair_index=False)
             if current is None:
                 return None, False
-            outputs = (
-                current.outputs.model_dump(mode="python", exclude_none=True)
-                if current.outputs
-                else {}
-            )
-            result = outputs.get("result")
-            if result is None:
-                result = {}
-            if not isinstance(result, dict):
-                raise ValueError("ticket_output_result_not_object")
-            existing = result.get(collection) or []
+            from planfile.core.models.ticket import RUN_EVENT_COLLECTION, TicketRunEvent
+
+            run_event = collection == RUN_EVENT_COLLECTION
+            if run_event:
+                observation = TicketRunEvent.model_validate(evidence)
+                if key != observation.event_id or actor != observation.actor or notes or artifacts:
+                    raise ValueError("execution_event_evidence_mismatch")
+                evidence = observation.model_dump(mode="json", exclude_none=True)
+                existing = [
+                    item.model_dump(mode="json", exclude_none=True)
+                    for item in current.execution_events or []
+                ]
+            else:
+                result = current.outputs.result if current.outputs else None
+                if result is None:
+                    result = {}
+                if not isinstance(result, dict):
+                    raise ValueError("ticket_output_result_not_object")
+                existing = result.get(collection) or []
             if not isinstance(existing, list):
                 raise ValueError("evidence_collection_not_list")
 
             serialized_evidence = self._serialize_update_value(evidence)
-            serialized_evidence.setdefault("idempotency_key", key)
+            if not run_event:
+                serialized_evidence.setdefault("idempotency_key", key)
             for item in existing:
-                if self._evidence_item_key(item) != key:
+                existing_key = item.get("event_id") if run_event else self._evidence_item_key(item)
+                if existing_key != key:
                     continue
                 normalized_existing = self._serialize_update_value(item)
-                normalized_existing.setdefault("idempotency_key", key)
+                if not run_event:
+                    normalized_existing.setdefault("idempotency_key", key)
                 if normalized_existing != serialized_evidence:
                     raise ValueError("evidence_idempotency_conflict")
                 return current, False

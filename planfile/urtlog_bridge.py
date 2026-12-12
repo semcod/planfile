@@ -13,24 +13,129 @@ decision models can observe completed, blocked, and queued work.
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 import json
 import os
 import sqlite3
 from collections.abc import Sequence
 from datetime import datetime, timezone
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
+from ipaddress import ip_address
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from planfile.project_paths import RepositoryRoutingError, project_repository
 from planfile.utils.repository import normalize_repository
 
 if TYPE_CHECKING:
+    from planfile import Planfile
     from planfile.core.models import Ticket
+    from planfile.core.models.ticket import TicketRunEvent
 
 DEFAULT_MAX_DECISION_SLICE_BYTES = 600
 MIN_DECISION_SLICE_BYTES = 128
 MAX_DECISION_SLICE_BYTES = 1024
+MAX_URIBUS_RESPONSE_BYTES = 1_048_576
+
+
+def record_execution_observation(pf: Planfile, ticket_id: str, event: TicketRunEvent) -> dict[str, Any] | None:
+    """Record a run observation and return its separate UriBus delivery receipt."""
+    from planfile.core.claim_receipts import authoritative_repository
+    from planfile.core.models.ticket import RUN_EVENT_COLLECTION
+
+    ticket, recorded = pf.append_ticket_evidence(
+        ticket_id,
+        idempotency_key=event.event_id,
+        collection=RUN_EVENT_COLLECTION,
+        evidence=event.model_dump(mode="json", exclude_none=True),
+        actor=event.actor,
+        reason=f"agent_run_{event.kind}",
+    )
+    if ticket is None:
+        return None
+
+    repository = authoritative_repository(pf.store, ticket)
+    if repository:
+        bus = publish_execution_observation(repository, ticket.id, event)
+    else:
+        bus = {"status": "pending", "reason": "repository_unresolved"}
+    return {"event_id": event.event_id, "recorded": recorded, "uribus": bus}
+
+
+def publish_execution_observation(repository: str, ticket_id: str, event: TicketRunEvent) -> dict[str, Any]:
+    """Project a committed audit record through the configured UriBus transport."""
+    url = os.environ.get("PLANFILE_URIBUS_URL", "").strip()
+    if not url:
+        return {"status": "pending", "reason": "uribus_not_configured"}
+    try:
+        endpoint = urlsplit(url)
+        hostname = endpoint.hostname
+        is_loopback = hostname == "localhost" or ip_address(hostname or "").is_loopback
+        if (
+            not is_loopback or endpoint.scheme not in {"http", "https"} or endpoint.username is not None
+            or endpoint.query or endpoint.fragment or endpoint.path not in {"", "/"}
+        ):
+            raise ValueError("invalid loopback UriBus URL")
+        connection_type = HTTPSConnection if endpoint.scheme == "https" else HTTPConnection
+        connection = connection_type(hostname, endpoint.port, timeout=3)
+    except ValueError:
+        return {"status": "pending", "reason": "uribus_invalid_endpoint"}
+
+    ticket_urn = _ticket_urn(ticket_id, repository)
+    identity = hashlib.sha256(f"{ticket_urn}\n{event.event_id}".encode()).hexdigest()
+    event_urn = f"urn:planfile:execution-event:{identity}"
+    inputs = [ticket_urn]
+    if event.caused_by:
+        parent = hashlib.sha256(f"{ticket_urn}\n{event.caused_by}".encode()).hexdigest()
+        inputs.append(f"urn:planfile:execution-event:{parent}")
+    if event.artifact:
+        inputs.append(event.artifact.urn)
+    body = {
+        "uri": "proc://uribus/sensor/publish",
+        "idempotency_key": f"planfile-execution-{identity}",
+        "arguments": {
+            "uri": "proc://planfile/ticket/observe-execution",
+            "summary": f"Planfile execution: {event.kind}",
+            "readings": {
+                "schema": "planfile.execution-observation/v1",
+                "ticket_urn": ticket_urn,
+                **event.model_dump(mode="json", exclude_none=True),
+            },
+            "inputs": inputs,
+            "outputs": [event_urn],
+            "evaluate_triggers": False,
+        },
+    }
+    try:
+        connection.request(
+            "POST", "/v1/uribus/call", json.dumps(body).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "X-Urtlog-Principal": "planfile",
+                "X-Urtlog-Roles": "assistant",
+                "X-Urtlog-Clearance": "internal",
+            },
+        )
+        response = connection.getresponse()
+        if response.status != 200:
+            return {"status": "pending", "reason": "uribus_delivery_failed"}
+        payload = response.read(MAX_URIBUS_RESPONSE_BYTES + 1)
+        if len(payload) > MAX_URIBUS_RESPONSE_BYTES:
+            return {"status": "pending", "reason": "uribus_receipt_incomplete"}
+        reply = json.loads(payload)
+    except (HTTPException, OSError, ValueError):
+        return {"status": "pending", "reason": "uribus_delivery_failed"}
+    finally:
+        connection.close()
+    if not isinstance(reply, dict) or not reply.get("ok") or not reply.get("plan_event_id") or not reply.get("log_event_id"):
+        return {"status": "pending", "reason": "uribus_receipt_incomplete"}
+    return {
+        "status": "delivered",
+        "plan_event_id": reply["plan_event_id"],
+        "log_event_id": reply["log_event_id"],
+    }
 
 
 def resolve_state_dir(explicit: Path | str | None = None) -> Path | None:

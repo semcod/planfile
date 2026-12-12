@@ -3,14 +3,92 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, StrictBool, field_validator, model_serializer
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, field_validator, model_serializer, model_validator
 
 from .base import TicketStatus
 from .strategy import ModelHints
 
 TICKET_CONTRACT_VERSION = "planfile.ticket/v1"
+TicketHardness = Literal["XS", "S", "M", "L"]
+RunIdentifier = Annotated[str, Field(strict=True, max_length=160, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$")]
+RUN_EVENT_COLLECTION = "execution_events"
+
+
+class AgentRuntime(BaseModel):
+    """Observed harness and model metadata supplied by the executing adapter."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    harness: RunIdentifier
+    harness_version: RunIdentifier | None = None
+    provider: RunIdentifier | None = None
+    requested_model: RunIdentifier | None = None
+    model: RunIdentifier | None = None
+    reasoning_effort: RunIdentifier | None = None
+
+
+class RunArtifact(BaseModel):
+    """Reference to a retained plan, log or independent observation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    urn: Annotated[str, Field(strict=True, max_length=256, pattern=r"^urn:[A-Za-z0-9][A-Za-z0-9._:/@+-]*$")]
+    sha256: Annotated[str, Field(strict=True, pattern=r"^[0-9a-f]{64}$")]
+
+
+class RunTicketLink(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    repository: Annotated[str, Field(strict=True, max_length=200, pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
+    ticket_id: RunIdentifier
+    system: Literal["planfile", "github"] = "planfile"
+    relation: Literal["spawned_dependency", "existing_dependency", "follow_up", "escalation"]
+
+
+class TicketRunOrigin(RunTicketLink):
+    """Source ticket and run that requested creation of this ticket."""
+
+    relation: Literal["spawned_dependency", "follow_up", "escalation"]
+    run_id: RunIdentifier
+    session_id: RunIdentifier
+    caused_by: RunIdentifier | None = None
+
+
+class TicketRunEvent(BaseModel):
+    """One append-only observation from an agent run. Reports confer no authority."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: RunIdentifier
+    run_id: RunIdentifier
+    session_id: RunIdentifier
+    claim_run_id: RunIdentifier | None = None
+    actor: RunIdentifier
+    kind: Literal["plan", "started", "model_observed", "decision", "log", "ticket_linked", "finished"]
+    occurred_at: AwareDatetime
+    hardness: TicketHardness | None = None
+    runtime: AgentRuntime | None = None
+    caused_by: RunIdentifier | None = None
+    artifact: RunArtifact | None = None
+    related_ticket: RunTicketLink | None = None
+    outcome: Literal["succeeded", "failed", "blocked", "canceled"] | None = None
+    reason_code: RunIdentifier | None = None
+
+    @model_validator(mode="after")
+    def validate_event(self) -> TicketRunEvent:
+        if self.caused_by == self.event_id:
+            raise ValueError("execution_event_cannot_cause_itself")
+        if self.kind in {"plan", "log", "decision"} and self.artifact is None:
+            raise ValueError("execution_event_requires_artifact")
+        if self.kind in {"started", "model_observed"} and self.runtime is None:
+            raise ValueError("execution_event_requires_runtime")
+        if (self.kind == "ticket_linked") != (self.related_ticket is not None):
+            raise ValueError("execution_event_ticket_link_mismatch")
+        if (self.kind == "finished") != (self.outcome is not None):
+            raise ValueError("execution_event_outcome_mismatch")
+        return self
 
 
 def _utcnow() -> datetime:
@@ -23,6 +101,7 @@ class TicketSource(BaseModel):
     version: str | None = None
     timestamp: datetime = Field(default_factory=_utcnow)
     context: dict = Field(default_factory=dict)
+    run_origin: TicketRunOrigin | None = None
 
 
 class TicketExecutor(BaseModel):
@@ -161,6 +240,7 @@ class Ticket(BaseModel):
         return value
 
     priority: str = "normal"           # critical | high | normal | low
+    hardness: TicketHardness | None = None
     sprint: str = "current"            # current | backlog | sprint-XXX
 
     source: TicketSource | None = None
@@ -190,6 +270,7 @@ class Ticket(BaseModel):
 
     sync: dict = Field(default_factory=dict)  # {"github": {"issue": 142}}
     history: list[dict] = Field(default_factory=list)
+    execution_events: list[TicketRunEvent] | None = None
     # Canonical, reversible creation event. Subsequent replay events live in
     # events/operations.jsonl; history retains compact audit metadata.
     dsl: str | None = None
