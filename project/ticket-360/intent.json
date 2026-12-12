@@ -1,0 +1,26 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-360",
+  "summary": "Add read-only history ownership audit and CAS-fenced locator reconciliation",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "regression"
+  },
+  "allowedPaths": [
+    "project/ticket-360/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/groups/storage/commands.py",
+    "planfile/core/history_reconcile.py",
+    "tests/test_history_reconcile.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}
