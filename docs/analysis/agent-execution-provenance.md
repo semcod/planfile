@@ -15,8 +15,11 @@
   "evidence": [
     "https://github.com/semcod/planfile/pull/517",
     "https://github.com/semcod/planfile/issues/518",
+    "https://github.com/semcod/planfile/issues/303",
+    "https://pypi.org/project/planfile/0.1.128/",
     "https://github.com/subactor/validator-agent/pull/989",
-    "https://github.com/subactor/onedev-agent/issues/1346"
+    "https://github.com/subactor/onedev-agent/issues/1346",
+    "https://github.com/subactor/onedev-agent/pull/1347"
   ]
 }
 ---
@@ -48,9 +51,9 @@ do dowodu, jego skrót oraz identyfikator obserwacji, która decyzję poprzedzi�
 
 | Zdarzenie | Weryfikacja |
 |---|---|
-| Usunięcie zależności wydania | Po `8da13c6` PR #517 przeszedł na `43f7c15` i nadal był zablokowany. Obie rewizje pozostawiają pięć modułów `planfile/sync` importujących `procache` bez zależności w metadanych. [PR #517](https://github.com/semcod/planfile/pull/517) |
-| Problem publikacji pakietu | Issue #518 dokumentuje odrzucenie bezpośredniego URL-a w metadanych. PyPI wykazywał Planfile 0.1.127 i dostępny `subactor-procache` 0.1.0. Zgodność paczki wymaga osobnego sprawdzenia. [Issue #518](https://github.com/semcod/planfile/issues/518) · [subactor-procache na PyPI](https://pypi.org/project/subactor-procache/0.1.0/) |
-| Odrzucenie przez OneDev i scalenie | #989 ma nieudaną kontrolę OneDev i merge właściciela `cc44072e`. #1346 wiąże błąd z zaufaniem do pakietu dokumentacji, obejmując również #985. [PR #989](https://github.com/subactor/validator-agent/pull/989) · [Issue #1346](https://github.com/subactor/onedev-agent/issues/1346) |
+| Usunięcie zależności wydania | Rewizje `8da13c6` i `43f7c15` w PR #517 pozostawiały pięć importujących modułów. Późniejsze `01c0655` dodaje `subactor-procache` do grupy deweloperskiej. [PR #517](https://github.com/semcod/planfile/pull/517) |
+| Skutek w opublikowanej paczce | Issue #518 dokumentuje wcześniejsze odrzucenie bezpośredniego URL-a. Opublikowane 0.1.128 nie deklaruje `subactor-procache`. Po czystej instalacji `planfile --help` kończy się `ModuleNotFoundError: No module named 'procache'`. Istniejące #303 śledzi kontrakt dystrybucji. [Issue #518](https://github.com/semcod/planfile/issues/518) · [Issue #303](https://github.com/semcod/planfile/issues/303) · [Planfile 0.1.128](https://pypi.org/project/planfile/0.1.128/) |
+| Odrzucenie przez OneDev i scalenie | #989 ma nieudaną kontrolę OneDev i merge właściciela `cc44072e`. #1346 wiąże błąd z zaufaniem do pakietu dokumentacji, obejmując również #985. Poprawkę scalono w #1347. Stan wdrożenia wymaga odczytu z wykonawcy. [PR #989](https://github.com/subactor/validator-agent/pull/989) · [Issue #1346](https://github.com/subactor/onedev-agent/issues/1346) · [PR #1347](https://github.com/subactor/onedev-agent/pull/1347) |
 | Korekta diagnozy | Raport po weryfikacji podaje 14 PR-ów Dependabota oraz błąd umiejscowienia dokumentacji w mcp #60. [Raport Validatora](https://github.com/subactor/validator-agent/blob/cc44072e3e48b2bb8818839c1fb1394bba7c5874/docs/analysis/publication-blocker-triage.md) |
 
 <!-- docs:section facts -->
@@ -71,6 +74,9 @@ do dowodu, jego skrót oraz identyfikator obserwacji, która decyzję poprzedzi�
 - Test z izolowanym serwerem URTLog `8e73cb0` potwierdził jeden wpis i tę samą
   parę `PLAN/LOG` przy ponowieniu. Wydanie PyPI 0.4.2 nie ma trasy
   `proc://uribus/sensor/publish`. Działający lokalnie UriBus ogłasza tę trasę.
+- Wynik czystej instalacji Planfile 0.1.128 zapisano w działającym UriBus.
+  Potwierdzenie wykonania ma identyfikator `uribus-log-f32d65ab3ff849f4`.
+  Obserwacja zawiera skróty SHA-256 paczki i logu oraz odnośnik do issue #303.
 - Pierwszy adapter rejestruje wykonania Coding Agent po ustawieniu
   `PLANFILE_EXECUTION_EVENTS=1`. Zapisuje żądany model Codex lub AGY oraz model
   zwrócony przez SubLLM, gdy dostępny. Kopie artefaktów i komunikaty do ponowienia
