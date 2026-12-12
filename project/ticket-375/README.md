@@ -32,7 +32,7 @@ deferred to PLF-34972 so this guard can land independently.
 - [x] Supported VALLM/evidence publications are excluded from the guard.
 - [x] The guard is opt-in (`skip_inactive_unmapped`) for direct callers; all
       existing sync behavior remains the default.
-- [x] 453 related tests pass; `ruff check` clean.
+- [x] 458 related tests pass; `ruff check` clean.
 - [ ] Fleet timer can return to `--direction both` after merge (currently
       inbound-only).
 - [ ] Repository-scoped sync state and central deploy/token remain tracked by

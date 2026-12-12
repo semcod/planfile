@@ -223,8 +223,6 @@ def _load_tickets_for_sync(
                     )
                     continue
                 seen_ids.add(ticket_id)
-                ticket = dict(ticket)
-                ticket["_planfile_sprint"] = sprint_id
                 all_tickets.append((ticket_id, ticket))
 
     # Try 2: Old format v1 (*.planfile.yaml files with sprint/backlog sections)
@@ -616,7 +614,15 @@ def _execute_sync_with_progress(
 
         ticket_sprints: dict[str, str] = {}
         for ticket_id, ticket in all_tickets:
-            sprint = ticket.pop("_planfile_sprint", None)
+            sprint = ticket.get("sprint")
+            locator = getattr(store, "_locate_ticket_source", None)
+            if callable(locator):
+                try:
+                    located = locator(ticket_id)
+                except Exception:
+                    located = None
+                if located:
+                    sprint = located[0]
             if sprint:
                 ticket_sprints[ticket_id] = str(sprint)
 
