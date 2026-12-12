@@ -395,6 +395,8 @@ class TicketCreate(BaseModel):
     description: StrictStr = ""
     acceptance_criteria: list[StrictStr] = Field(default_factory=list)
     labels: list[StrictStr] = Field(default_factory=list)
+    integration: list[StrictStr] | None = None
+    auto_sync: StrictBool = True
     blocked_by: list[_NonEmptyDepId] = Field(default_factory=list)
     blocks: list[_NonEmptyDepId] = Field(default_factory=list)
     parent: StrictStr | None = None
@@ -1696,9 +1698,29 @@ def _mark_ticket_index_degraded(store, stage: str, error: Exception) -> None:
     )
 
 
+def _resolved_create_integrations(pf, body: TicketCreate) -> list[str] | None:
+    """Apply the same default integration route as the CLI and the SDK."""
+    if body.integration is not None:
+        return list(body.integration)
+    from planfile.core.ticket_integrations import default_ticket_integrations
+
+    try:
+        defaults = default_ticket_integrations(pf.store.project_dir) or None
+    except Exception:
+        defaults = None
+    if defaults:
+        return defaults
+    from planfile.sync.auto import ticket_repository
+
+    if ticket_repository({"labels": body.labels, "sync": body.sync}):
+        return ["github"]
+    return None
+
+
 def _create_ticket_atomic(pf, body: TicketCreate) -> tuple[Ticket, bool, str]:
     """Serialize deduplication, DAG validation, and canonical ticket creation."""
     _validate_process_envelope(body.labels, body.inputs)
+    integrations = _resolved_create_integrations(pf, body)
     store = getattr(pf, "store", None)
     has_dag_fields = bool(body.blocked_by or body.blocks or body.parent or body.children)
 
@@ -1726,6 +1748,7 @@ def _create_ticket_atomic(pf, body: TicketCreate) -> tuple[Ticket, bool, str]:
             description=body.description,
             acceptance_criteria=body.acceptance_criteria,
             labels=body.labels,
+            integration=integrations,
             blocked_by=body.blocked_by,
             blocks=body.blocks,
             parent=body.parent,
@@ -1786,6 +1809,8 @@ def _create_ticket_atomic(pf, body: TicketCreate) -> tuple[Ticket, bool, str]:
             "sync": body.sync,
             "source": body.source or TicketSource(tool="planfile-api", version=__version__),
         }
+        if integrations is not None:
+            create_kwargs["integration"] = integrations
         for opt_key in ("executor", "execution", "inputs", "outputs"):
             opt_val = getattr(body, opt_key)
             if opt_val is not None:
@@ -1802,17 +1827,64 @@ def _create_ticket_atomic(pf, body: TicketCreate) -> tuple[Ticket, bool, str]:
             return persisted, True, "derived_index_degraded"
 
 
+def _run_ticket_auto_sync(project_dir: str, ticket_id: str) -> None:
+    """Publish one freshly created API ticket after the response has been sent."""
+    from planfile.sync.auto import run_auto_sync
+
+    try:
+        report = run_auto_sync(project_dir, ticket_id)
+        logging.getLogger("planfile.api").info(
+            "ticket auto-sync %s: %s", ticket_id, report
+        )
+    except Exception:
+        logging.getLogger("planfile.api").exception(
+            "ticket auto-sync failed for %s", ticket_id
+        )
+
+
+def _schedule_create_auto_sync(
+    pf,
+    ticket: Ticket,
+    body: TicketCreate,
+    background_tasks: BackgroundTasks,
+    response: Response,
+) -> None:
+    """Default API creation to the CLI's publish-on-create behavior."""
+    if not body.auto_sync:
+        response.headers["X-Planfile-Auto-Sync"] = "disabled"
+        return
+
+    from planfile.sync.auto import auto_sync_targets, is_ingested_ticket
+
+    if is_ingested_ticket(ticket):
+        response.headers["X-Planfile-Auto-Sync"] = "already-mapped"
+        return
+    targets = auto_sync_targets(pf.store.project_dir, ticket)
+    if not targets:
+        response.headers["X-Planfile-Auto-Sync"] = "local-only"
+        return
+
+    background_tasks.add_task(_run_ticket_auto_sync, str(pf.store.project_dir), ticket.id)
+    response.headers["X-Planfile-Auto-Sync"] = "scheduled"
+    response.headers["X-Planfile-Auto-Sync-Targets"] = ",".join(targets)
+
+
 @app.post("/tickets", status_code=201, tags=["tickets"])
-async def create_ticket(body: TicketCreate, response: Response):
+async def create_ticket(
+    body: TicketCreate,
+    response: Response,
+    background_tasks: BackgroundTasks,
+):
     pf = get_planfile()
     ticket, created, stage = await asyncio.to_thread(_create_ticket_atomic, pf, body)
     response.headers["X-Planfile-Mutation-Stage"] = stage
     if stage == "derived_index_degraded":
         response.headers["X-Planfile-Index-State"] = "degraded"
-    if not created:
+    if created:
+        await _broadcast_ticket_event("ticket.changed", "create", ticket)
+    else:
         response.status_code = 200
-        return ticket.model_dump(mode="json", exclude_none=True)
-    await _broadcast_ticket_event("ticket.changed", "create", ticket)
+    _schedule_create_auto_sync(pf, ticket, body, background_tasks, response)
     return ticket.model_dump(mode="json", exclude_none=True)
 
 
