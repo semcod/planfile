@@ -37,8 +37,8 @@
    "Do not touch the README version badge or goal.yaml; both are governance-owned.",
    "Publishing to PyPI and yanking 0.1.128 stay with the owner."
   ],
-  "complexity": "M",
-  "estimatedMinutes": 15,
+  "complexity": "L",
+  "estimatedMinutes": 20,
   "budgets": {
    "maxImplementationFiles": 12,
    "maxAffectedComponents": 3,
