@@ -20,6 +20,7 @@ import requests
 from procache import CachedReadCommand, is_rate_limit_error
 
 from planfile.sync._read_cache import ScopedReadCache, session_identity
+from planfile.sync.github_token import resolve_github_token
 
 GRAPHQL_URL = "https://api.github.com/graphql"
 
@@ -32,9 +33,7 @@ class GitHubProjectsBackend:
     """Add issues to an org Project v2 board and set single-select fields."""
 
     def __init__(self, token: str | None = None, *, session: Any | None = None, timeout: int = 30) -> None:
-        self.token = token or os.environ.get("GITHUB_TOKEN")
-        if not self.token:
-            raise ValueError("GitHub token is required (pass token= or set GITHUB_TOKEN)")
+        self.token = resolve_github_token(token, required=True)
         self._session = session or requests.Session()
         self._timeout = timeout
         cache_root = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))

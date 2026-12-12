@@ -16,6 +16,7 @@ from planfile.integrations.gitlab import GitLabBackend
 from planfile.integrations.jira import JiraBackend
 from planfile.loaders.yaml_loader import load_strategy_yaml
 from planfile.models import Strategy
+from planfile.sync.github_token import resolve_github_token
 from planfile.sync.mock import MockBackend
 
 BACKEND_REGISTRY = {
@@ -53,7 +54,7 @@ def load_and_validate_strategy(strategy_path: Path) -> Strategy:
         return strategy
     except Exception as e:
         print_error(f"Failed to load strategy: {e}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
 
 
 def load_backend_config(backend: str, config_file: Path | None) -> dict:
@@ -67,7 +68,7 @@ def load_backend_config(backend: str, config_file: Path | None) -> dict:
         if backend == "github":
             backend_config = {
                 "repo": os.environ.get("GITHUB_REPO"),
-                "token": os.environ.get("GITHUB_TOKEN")
+                "token": resolve_github_token(),
             }
         elif backend == "jira":
             backend_config = {
@@ -100,7 +101,7 @@ def parse_sprint_filter(sprint_filter: str | None) -> list[int] | None:
         return [int(s.strip()) for s in sprint_filter.split(",")]
     except ValueError:
         print_error("Invalid sprint filter format. Use comma-separated integers.")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
 
 def select_backend(backend: str, backend_config: dict) -> dict:
@@ -110,4 +111,4 @@ def select_backend(backend: str, backend_config: dict) -> dict:
         return {"default": backend_instance}
     except Exception as e:
         print_error(f"Failed to initialize backend: {e}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e

@@ -16,6 +16,7 @@ from procache import CachedPyGithubRequester, SQLiteResponseCache
 from rich.console import Console
 
 from planfile.sync.base import BasePMBackend, TicketRef, TicketState
+from planfile.sync.github_token import resolve_github_token
 from planfile.sync.state import normalize_repository
 
 try:
@@ -50,7 +51,7 @@ class GitHubReadCache:
         # Keep it isolated by the same principal and provider origin.
         identity = json.dumps([
             "github-metadata-v2", repository,
-            config.get("token") or os.environ.get("GITHUB_TOKEN"),
+            resolve_github_token(config.get("token")),
             config.get("base_url") or config.get("api_url") or "https://api.github.com",
         ], separators=(",", ":"))
         self.path = root / f"{hashlib.sha256(identity.encode()).hexdigest()[:24]}.sqlite3"
@@ -150,7 +151,8 @@ class GitHubBackend(BasePMBackend):
         if Github is None:
             raise ImportError("PyGithub is required. Install with: pip install PyGithub")
 
-        config = {"repo": repo, "token": token or os.environ.get("GITHUB_TOKEN"), **kwargs}
+        resolved_token = resolve_github_token(token, required=True)
+        config = {"repo": repo, "token": resolved_token, **kwargs}
         super().__init__(config)
 
         cache_path = self.config.get("cache_path") or os.environ.get("SUBACTOR_PROCACHE_PATH")
