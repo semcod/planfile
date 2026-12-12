@@ -162,6 +162,17 @@ class Planfile:
             labels.append(dedupe_label)
         if labels:
             kwargs["labels"] = labels
+        if kwargs.get("integration") is None:
+            # Without an integration a ticket is never published by sync (CLI tickets
+            # get one in `ticket create`); give SDK tickets the same default.
+            from planfile.core.ticket_integrations import default_ticket_integrations
+
+            try:
+                defaults = default_ticket_integrations(self.store.project_dir)
+            except Exception:  # an unreadable config must not block ticket creation
+                defaults = []
+            if defaults:
+                kwargs["integration"] = defaults
         with self.store.deduplication_lock(dedupe_label) as live:
             if dedupe_label:
                 if live:

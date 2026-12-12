@@ -1,0 +1,28 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-357",
+  "summary": "New tickets reach GitHub: CLI enables the origin GitHub integration, SDK tickets get default integrations",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-357/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/__init__.py",
+    "planfile/cli/groups/ticket/commands.py",
+    "planfile/core/ticket_integrations.py",
+    "tests/test_ticket_default_integrations.py",
+    "tests/test_ticket_local_only_notice.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}

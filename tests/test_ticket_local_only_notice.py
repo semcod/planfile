@@ -39,6 +39,9 @@ def test_ticket_create_warns_for_local_only_ticket_in_github_bound_checkout(
 ):
     _git_origin(tmp_path, "https://github.com/semcod/planfile.git")
     monkeypatch.chdir(tmp_path)
+    # ``warn`` keeps the ticket local; the default ``configure`` would enable GitHub
+    # (tests/test_ticket_default_integrations.py).
+    monkeypatch.setenv("PLANFILE_LOCAL_ONLY_POLICY", "warn")
     pf = _init_store(tmp_path)
 
     result = CliRunner().invoke(ticket_cli, ["ticket", "create", "Local only probe"])
