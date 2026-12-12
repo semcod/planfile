@@ -15,9 +15,7 @@
   "VERSION",
   "planfile/release-metadata.json",
   "pyproject.toml",
-  "uv.lock",
-  "planfile/version_identity.py",
-  "tests/test_release_availability.py"
+  "uv.lock"
  ],
  "forbiddenPaths": [
   "project/ticket-*/user-*.md"
