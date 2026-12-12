@@ -19,7 +19,7 @@
       "description": "Who holds which lease, and is ticket-365 active or idle-eligible.",
       "probe": {
         "type": "shell",
-        "command": "bash -lc 'cd /home/tom/github/semcod/planfile && python3 .governance/idle_takeover.py --root . observe 2>&1 | grep -i ticket-365 || true'",
+        "command": "bash -lc 'cd . && python3 .governance/idle_takeover.py --root . observe 2>&1 | grep -i ticket-365 || true'",
         "expect": {
           "exit": 0
         },
@@ -37,7 +37,7 @@
       ],
       "probe": {
         "type": "shell",
-        "command": "bash -lc 'cd /home/tom/github/semcod/planfile/.worktrees/ticket-365--ticket-done-pushes-the-status-change-to-github && git status --short && git log --oneline -1'",
+        "command": "bash -lc 'cd ./.worktrees/ticket-365--ticket-done-pushes-the-status-change-to-github && git status --short && git log --oneline -1'",
         "expect": {
           "exit": 0
         },
@@ -55,7 +55,7 @@
       ],
       "probe": {
         "type": "shell",
-        "command": "bash -lc 'cd /home/tom/github/semcod/planfile/.worktrees/ticket-365--ticket-done-pushes-the-status-change-to-github && /home/tom/.local/share/planfile/venv/bin/python -m pytest tests/test_ticket_done_auto_sync.py tests/test_ticket_create_auto_sync.py -q -p no:wellmanifest_governance'",
+        "command": "bash -lc 'cd ./.worktrees/ticket-365--ticket-done-pushes-the-status-change-to-github && python3 -m pytest tests/test_ticket_done_auto_sync.py tests/test_ticket_create_auto_sync.py -q -p no:wellmanifest_governance'",
         "expect": {
           "exit": 0
         },
@@ -85,8 +85,8 @@
       ],
       "requires_grant": true,
       "bang_commands": [
-        "bash -lc 'cd /home/tom/github/semcod/planfile/.worktrees/ticket-365--ticket-done-pushes-the-status-change-to-github && git add -A && git commit -m \"fix(ticket): done pushes the status change so the mapped GitHub issue closes (ticket-365)\"'",
-        "bash -lc 'cd /home/tom/github/semcod/planfile/.worktrees/ticket-365--ticket-done-pushes-the-status-change-to-github && git push -u origin HEAD'"
+        "bash -lc 'cd ./.worktrees/ticket-365--ticket-done-pushes-the-status-change-to-github && git add -A && git commit -m \"fix(ticket): done pushes the status change so the mapped GitHub issue closes (ticket-365)\"'",
+        "bash -lc 'cd ./.worktrees/ticket-365--ticket-done-pushes-the-status-change-to-github && git push -u origin HEAD'"
       ]
     }
   ]
