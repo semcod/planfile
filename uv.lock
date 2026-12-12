@@ -2257,7 +2257,6 @@ dependencies = [
     { name = "pyyaml" },
     { name = "requests" },
     { name = "rich" },
-    { name = "subactor-procache" },
     { name = "typer" },
 ]
 
@@ -2316,6 +2315,9 @@ openai = [
 automation = [
     { name = "goal", marker = "python_full_version >= '3.12'" },
 ]
+dev = [
+    { name = "subactor-procache" },
+]
 
 [package.group-requires-python]
 automation = ">=3.12"
@@ -2356,9 +2358,8 @@ requires-dist = [
     { name = "requests", specifier = ">=2.31" },
     { name = "rich", specifier = ">=13.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.5" },
-    { name = "subactor-procache", git = "https://github.com/dockuri/procache.git?rev=853441c623201517f293deb3f28a5195fc59de35" },
     { name = "typer", specifier = ">=0.12" },
-    { name = "uritime-urtlog", marker = "python_full_version >= '3.11' and extra == 'all'", git = "https://github.com/uritime/urtlog.git?rev=694c4bcf58781347e121747c7e87c1be61ae2261" },
+    { name = "uritime-urtlog", marker = "python_full_version >= '3.11' and extra == 'all'", specifier = ">=0.4.2" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'all'", specifier = ">=0.30" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'api'", specifier = ">=0.30" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'dev'", specifier = ">=0.30" },
@@ -2367,6 +2368,7 @@ provides-extras = ["github", "jira", "gitlab", "api", "litellm", "openai", "anth
 
 [package.metadata.requires-dev]
 automation = [{ name = "goal", marker = "python_full_version >= '3.12'", specifier = ">=2.2.0" }]
+dev = [{ name = "subactor-procache", git = "https://github.com/dockuri/procache.git?rev=853441c623201517f293deb3f28a5195fc59de35" }]
 
 [[package]]
 name = "platformdirs"
@@ -3753,7 +3755,11 @@ wheels = [
 [[package]]
 name = "uritime-urtlog"
 version = "0.4.2"
-source = { git = "https://github.com/uritime/urtlog.git?rev=694c4bcf58781347e121747c7e87c1be61ae2261#694c4bcf58781347e121747c7e87c1be61ae2261" }
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/d6/86/952712564fdd32b799bf907dbb6c296e9b0c529e66e92a7832e5a748b93f/uritime_urtlog-0.4.2.tar.gz", hash = "sha256:dff7ff0b7fd9352cebb087edf7e08f8ba07bb6834735dcef37813638174b7257", size = 431630, upload-time = "2026-12-03T19:22:13.166Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/90/c8/7ea889bd384daac1a49828388c324a5dc1caa7981171c3f6c2c9b77cb7a1/uritime_urtlog-0.4.2-py3-none-any.whl", hash = "sha256:6d8fc16478bdb4b80e5265d33c3689e4d3006432562ba06f4232c3370f110f24", size = 301652, upload-time = "2026-12-03T19:22:11.382Z" },
+]
 
 [[package]]
 name = "urllib3"

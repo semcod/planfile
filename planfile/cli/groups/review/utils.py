@@ -11,6 +11,7 @@ from planfile.integrations.gitlab import GitLabBackend
 from planfile.integrations.jira import JiraBackend
 from planfile.loaders.yaml_loader import load_strategy_yaml
 from planfile.models import Strategy
+from planfile.sync.github_token import resolve_github_token
 from planfile.sync.mock import MockBackend
 
 BACKEND_REGISTRY = {
@@ -50,7 +51,7 @@ def _load_backend_config(backend: str, config_file: Path | None) -> dict:
     if backend == "github":
         return {
             "repo": os.environ.get("GITHUB_REPO", ""),
-            "token": os.environ.get("GITHUB_TOKEN")
+            "token": resolve_github_token(),
         }
     elif backend == "jira":
         return {

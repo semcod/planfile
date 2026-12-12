@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from planfile.sync import GitHubProjectsBackend, GitHubProjectsError
+from planfile.sync import github_token as github_token_mod
 
 
 class _Resp:
@@ -50,7 +51,10 @@ def _backend():
 
 def test_requires_token(monkeypatch):
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    with pytest.raises(ValueError):
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    github_token_mod.clear_github_token_cache()
+    monkeypatch.setattr(github_token_mod, "_resolve_from_gh_cli", lambda: None)
+    with pytest.raises(ValueError, match="GITHUB_TOKEN"):
         GitHubProjectsBackend(token=None)
 
 

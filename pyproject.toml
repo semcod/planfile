@@ -31,7 +31,6 @@ dependencies = [
     "filelock>=3.0",
     "python-dotenv>=1.0",
     "PyGithub>=2.0",
-    "subactor-procache @ git+https://github.com/dockuri/procache.git@853441c623201517f293deb3f28a5195fc59de35",
 ]
 
 license = "Apache-2.0"
@@ -60,7 +59,7 @@ all = [
     # Optional, fail-open URTLog bridge (planfile/urtlog_bridge.py). The central
     # image installs --extra all, so the package must be importable there for
     # /health to report urtlog_bridge.urtlog_importable. Pinned to one commit.
-    "uritime-urtlog @ git+https://github.com/uritime/urtlog.git@694c4bcf58781347e121747c7e87c1be61ae2261 ; python_version >= '3.11'",
+    "uritime-urtlog>=0.4.2 ; python_version >= '3.11'",
 ]
 dev = [
     "pytest>=8.0",
@@ -171,3 +170,7 @@ requires-python = ">=3.12"
 
 [dependency-groups]
 automation = ["goal>=2.2.0"]
+# Test-only: tests/test_scoped_provider_cache.py imports procache. PyPI rejects direct
+# URLs in Requires-Dist, so the pinned fork lives in a dependency group, not in the
+# published extras; uv sync installs the dev group by default.
+dev = ["subactor-procache @ git+https://github.com/dockuri/procache.git@853441c623201517f293deb3f28a5195fc59de35"]
