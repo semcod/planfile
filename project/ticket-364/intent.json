@@ -1,25 +1,21 @@
 {
-  "schema": "new-project.intent/v3",
-  "ticket": "ticket-364",
-  "summary": "align runtime version constant and availability test with the published 0.1.128",
-  "workstream": "application",
-  "classification": {
-    "kind": "BUG",
-    "priority": "P2",
-    "origin": "requested"
-  },
-  "allowedPaths": [
-    "project/ticket-364/**",
-    "TODO.md",
-    "project/TICKETS.md",
-    "planfile/version_identity.py",
-    "tests/test_release_availability.py"
-  ],
-  "forbiddenPaths": [
-    "project/ticket-*/user-*.md"
-  ],
-  "stacks": [],
-  "dependsOn": [],
-  "conflictsWith": [],
-  "integrationTicket": null
+ "schema": "new-project.intent/v3",
+ "ticket": "ticket-364",
+ "summary": "Runtime identity and availability test for 0.1.129 (consumed by ticket-358 via #526)",
+ "workstream": "application",
+ "classification": {
+  "kind": "BUG",
+  "priority": "P2",
+  "origin": "requested"
+ },
+ "allowedPaths": [
+  "project/ticket-364/**"
+ ],
+ "forbiddenPaths": [
+  "project/ticket-*/user-*.md"
+ ],
+ "stacks": [],
+ "dependsOn": [],
+ "conflictsWith": [],
+ "integrationTicket": null
 }
