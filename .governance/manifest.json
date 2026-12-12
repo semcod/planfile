@@ -68,6 +68,7 @@
           ".gitignore",
           ".governance/**",
           ".planfile/**/*.fast.json",
+          ".planfile/*.planfile.yaml",
           ".subactor/**",
           "AGENTS.md",
           "CLAUDE.md",
