@@ -182,6 +182,7 @@ This file indexes governance tickets without taking ownership of
 | **ticket-283** | [`README.md`](./ticket-283/README.md) | - | - | - | - | - |
 | **ticket-284** | [`README.md`](./ticket-284/README.md) | - | - | - | - | - |
 | **ticket-285** | [`README.md`](./ticket-285/README.md) | - | - | - | - | - |
+| **ticket-286** | [`README.md`](./ticket-286/README.md) | - | - | - | - | - |
 | **ticket-287** | [`README.md`](./ticket-287/README.md) | - | - | - | - | - |
 | **ticket-288** | [`README.md`](./ticket-288/README.md) | - | - | - | - | - |
 | **ticket-289** | [`README.md`](./ticket-289/README.md) | - | - | - | - | - |
@@ -250,4 +251,5 @@ This file indexes governance tickets without taking ownership of
 | **ticket-353** | [`README.md`](./ticket-353/README.md) | - | - | - | - | - |
 | **ticket-354** | [`README.md`](./ticket-354/README.md) | - | - | - | - | - |
 | **ticket-357** | [`README.md`](./ticket-357/README.md) | - | - | - | - | - |
+| **ticket-358** | [`README.md`](./ticket-358/README.md) | - | - | - | - | - |
 <!-- AUTO:TICKET_INDEX:END -->

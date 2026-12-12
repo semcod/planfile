@@ -1,0 +1,77 @@
+{
+ "schema": "new-project.intent/v3",
+ "ticket": "ticket-358",
+ "summary": "release: publish planfile 0.1.128 with the ticket-357 sync changes",
+ "workstream": "integration",
+ "classification": {
+  "kind": "SERVICE",
+  "priority": "P1",
+  "origin": "requested"
+ },
+ "allowedPaths": [
+  "project/ticket-358/**",
+  "TODO.md",
+  "project/TICKETS.md",
+  "VERSION",
+  "planfile/release-metadata.json",
+  "pyproject.toml",
+  "uv.lock"
+ ],
+ "forbiddenPaths": [
+  "project/ticket-*/user-*.md"
+ ],
+ "stacks": [],
+ "dependsOn": [],
+ "conflictsWith": [],
+ "integrationTicket": null,
+ "delivery": {
+  "acceptedBaseSha": "4dfa0a692bff7a5b0130a2544040fd28595d7459",
+  "targetBranch": "main",
+  "outcome": "Synchronize VERSION, pyproject.toml, and uv.lock to 0.1.128 for the PyPI release of the ticket-357 GitHub sync changes.",
+  "nonGoals": [
+   "Do not modify runtime modules",
+   "Do not touch the README version badge or goal.yaml; both are governance-owned."
+  ],
+  "complexity": "S",
+  "estimatedMinutes": 5,
+  "budgets": {
+   "maxImplementationFiles": 3,
+   "maxAffectedComponents": 1,
+   "maxPublicInterfaceChanges": 0,
+   "maxRuntimeDependencies": 0
+  },
+  "architecture": {
+   "status": "accepted",
+   "decision": "Update the package version in VERSION, pyproject.toml and uv.lock to 0.1.128.",
+   "components": [
+    {
+     "name": "core-and-paths",
+     "paths": [
+      "VERSION",
+      "pyproject.toml",
+      "uv.lock"
+     ]
+    }
+   ],
+   "responsibilityChanges": false,
+   "interfaceChanges": [],
+   "dataChanges": [],
+   "ui": {
+    "impact": "none",
+    "states": [],
+    "evidence": []
+   },
+   "rollback": "Revert the ticket-358 release commit."
+  },
+  "runtimeDependencies": [],
+  "validation": [
+   {
+    "criterion": "AC-01",
+    "commands": [
+     "./project/governance-check.sh"
+    ],
+    "evidence": "project/ticket-358/README.md"
+   }
+  ]
+ }
+}
