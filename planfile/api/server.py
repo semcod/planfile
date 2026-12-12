@@ -74,6 +74,7 @@ from planfile.core.models import (
     TicketSource,
     TicketUriProcess,
 )
+from planfile.core.models.ticket import RUN_EVENT_COLLECTION, TicketHardness, TicketRunEvent
 from planfile.core.store import (
     ImmutableTerminalReopenError,
     StoreLockTimeoutError,
@@ -118,6 +119,7 @@ API_CAPABILITIES = [
     "ticket.complete.expected_updated_at",
     "ticket.create.dag_relationships",
     "ticket.update.dag_relationships",
+    "ticket.execution_events.append.v1",
     "findings.comparative.admit",
     "ticket.store_lock_timeout.retryable_503",
     "ticket.discovery.current_scoped_pages",
@@ -388,6 +390,7 @@ class TicketCreate(BaseModel):
     schema_version: StrictStr | None = Field(default=None, alias="schema")
     name: StrictStr
     priority: StrictStr = "normal"
+    hardness: TicketHardness | None = None
     sprint: StrictStr = Field("current", pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
     description: StrictStr = ""
     acceptance_criteria: list[StrictStr] = Field(default_factory=list)
@@ -432,6 +435,7 @@ class TicketUpdate(BaseModel):
     schema_version: StrictStr | None = Field(default=None, alias="schema")
     status: StrictStr | None = None
     priority: StrictStr | None = None
+    hardness: TicketHardness | None = None
     name: StrictStr | None = None
     description: StrictStr | None = None
     acceptance_criteria: list[StrictStr] | None = None
@@ -1717,6 +1721,7 @@ def _create_ticket_atomic(pf, body: TicketCreate) -> tuple[Ticket, bool, str]:
         ticket, created = pf.create_ticket_deduplicated(
             name=body.name,
             priority=body.priority,
+            hardness=body.hardness,
             sprint=body.sprint,
             description=body.description,
             acceptance_criteria=body.acceptance_criteria,
@@ -1767,6 +1772,7 @@ def _create_ticket_atomic(pf, body: TicketCreate) -> tuple[Ticket, bool, str]:
             "id": ticket_id,
             "name": body.name,
             "priority": body.priority,
+            "hardness": body.hardness,
             "sprint": body.sprint,
             "description": body.description,
             "acceptance_criteria": body.acceptance_criteria,
@@ -2148,6 +2154,8 @@ def append_ticket_evidence(
     cannot make a committed evidence write look like a failed operation.
     """
 
+    if body.collection == RUN_EVENT_COLLECTION:
+        raise HTTPException(422, "use_execution_events_endpoint")
     pf = get_planfile()
     try:
         ticket, recorded = pf.append_ticket_evidence(
@@ -2180,6 +2188,21 @@ def append_ticket_evidence(
         "deduplicated": not recorded,
         "updated_at": ticket.updated_at,
     }
+
+
+@app.post("/tickets/{ticket_id}/execution-events", tags=["tickets"])
+def append_execution_observation(ticket_id: str, body: TicketRunEvent):
+    """Commit an observation, then project it to UriBus. Resubmission retries delivery."""
+    from planfile.urtlog_bridge import record_execution_observation
+
+    try:
+        receipt = record_execution_observation(get_planfile(), ticket_id, body)
+    except ValueError as exc:
+        status_code = 409 if str(exc) == "evidence_idempotency_conflict" else 422
+        raise HTTPException(status_code, str(exc)) from exc
+    if receipt is None:
+        raise HTTPException(404, f"Ticket {ticket_id} not found")
+    return receipt
 
 
 @app.delete("/tickets/{ticket_id}", status_code=204, tags=["tickets"])
