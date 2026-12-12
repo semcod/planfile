@@ -2,8 +2,8 @@
 
 - **ID**: ticket-364
 - **Owner**: agent:claude
-- **Status**: IN_PROGRESS
-- **Workflow state**: EDIT
+- **Status**: DONE
+- **Workflow state**: DONE
 - **Created**: 2026-12-12
 
 ## Goal and scope
