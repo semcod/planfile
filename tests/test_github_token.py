@@ -46,7 +46,7 @@ def test_resolution_order_explicit_then_env_then_gh_cli(monkeypatch: pytest.Monk
     assert calls == [["gh", "auth", "token"]]
 
 
-def test_gh_cli_failure_is_cached_and_required_raises_actionable_error(
+def test_gh_cli_failure_is_cached_briefly_and_required_raises_actionable_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls = 0
@@ -123,3 +123,40 @@ def test_read_cache_and_projects_and_cli_utils_use_shared_token_resolution(
 
     assert load_review_backend_config("github", None)["token"] == "placeholder_shared"
     assert load_apply_backend_config("github", None)["token"] == "placeholder_shared"
+
+
+def _fake_clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    now = [1000.0]
+    monkeypatch.setattr(token_mod.time, "monotonic", lambda: now[0])
+    return now
+
+
+def test_gh_cli_failure_is_retried_after_the_failure_ttl(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A long-lived process must recover once `gh` works (e.g. keyring unlocked after boot)."""
+    now = _fake_clock(monkeypatch)
+    answers = [subprocess.CompletedProcess(["gh"], 1, stdout="", stderr="not logged in"),
+               subprocess.CompletedProcess(["gh"], 0, stdout="placeholder_later\n", stderr="")]
+    monkeypatch.setattr(token_mod.subprocess, "run", lambda cmd, **kw: answers.pop(0))
+
+    assert token_mod.resolve_github_token() is None
+    now[0] += token_mod._GH_CLI_FAILURE_TTL_SECONDS - 1
+    assert token_mod.resolve_github_token() is None  # still cached: no second call yet
+    assert len(answers) == 1
+    now[0] += 2
+    assert token_mod.resolve_github_token() == "placeholder_later"
+
+
+def test_gh_cli_token_is_refreshed_after_the_success_ttl(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A token rotated by `gh auth refresh` is picked up without restarting the process."""
+    now = _fake_clock(monkeypatch)
+    tokens = iter(["placeholder_old\n", "placeholder_new\n"])
+    monkeypatch.setattr(
+        token_mod.subprocess, "run",
+        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout=next(tokens), stderr=""),
+    )
+
+    assert token_mod.resolve_github_token() == "placeholder_old"
+    now[0] += token_mod._GH_CLI_SUCCESS_TTL_SECONDS - 1
+    assert token_mod.resolve_github_token() == "placeholder_old"
+    now[0] += 2
+    assert token_mod.resolve_github_token() == "placeholder_new"

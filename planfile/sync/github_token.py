@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import time
 from collections.abc import Callable
 from typing import Literal, overload
 
@@ -14,8 +15,14 @@ MISSING_GITHUB_AUTH_MESSAGE = (
 )
 
 _GH_CLI_TIMEOUT_SECONDS = 5
-_UNSET = object()
-_gh_cli_token_cache: str | None | object = _UNSET
+# `gh auth token` is cached per process, but only for a bounded time: planfile also
+# runs inside long-lived services (daemons, the API, watchers). A token cached
+# forever survives `gh auth refresh`/`gh auth login`, and a cached failure (gh still
+# locked at boot, a 5 s timeout under load) would disable GitHub sync until restart.
+_GH_CLI_SUCCESS_TTL_SECONDS = 600.0
+_GH_CLI_FAILURE_TTL_SECONDS = 60.0
+# (token or None, monotonic expiry); None = nothing cached.
+_gh_cli_token_cache: tuple[str | None, float] | None = None
 
 
 def _normalize_token(value: str | None) -> str | None:
@@ -30,13 +37,14 @@ def _normalize_token(value: str | None) -> str | None:
 def clear_github_token_cache() -> None:
     """Reset the in-process `gh auth token` cache (primarily for tests)."""
     global _gh_cli_token_cache
-    _gh_cli_token_cache = _UNSET
+    _gh_cli_token_cache = None
 
 
 def _resolve_from_gh_cli() -> str | None:
     global _gh_cli_token_cache
-    if _gh_cli_token_cache is not _UNSET:
-        return _gh_cli_token_cache if isinstance(_gh_cli_token_cache, str) else None
+    now = time.monotonic()
+    if _gh_cli_token_cache is not None and now < _gh_cli_token_cache[1]:
+        return _gh_cli_token_cache[0]
 
     resolved: str | None = None
     try:
@@ -52,7 +60,8 @@ def _resolve_from_gh_cli() -> str | None:
     except (OSError, subprocess.SubprocessError):
         resolved = None
 
-    _gh_cli_token_cache = resolved
+    ttl = _GH_CLI_SUCCESS_TTL_SECONDS if resolved is not None else _GH_CLI_FAILURE_TTL_SECONDS
+    _gh_cli_token_cache = (resolved, now + ttl)
     return resolved
 
 

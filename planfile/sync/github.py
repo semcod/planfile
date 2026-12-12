@@ -146,7 +146,8 @@ class GitHubBackend(BasePMBackend):
 
         Args:
             repo: Repository in format "owner/repo"
-            token: GitHub token (defaults to GITHUB_TOKEN env var)
+            token: GitHub token (defaults to GITHUB_TOKEN, then GH_TOKEN, then
+                ``gh auth token``; see ``planfile.sync.github_token``)
         """
         if Github is None:
             raise ImportError("PyGithub is required. Install with: pip install PyGithub")
