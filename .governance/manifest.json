@@ -76,6 +76,7 @@
           "README.md",
           "TODO.md",
           "CHANGELOG.md",
+          "errors/**",
           "deployment.json",
           ".env.example",
           "goal.yaml",
