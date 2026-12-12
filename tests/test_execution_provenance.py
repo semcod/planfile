@@ -115,3 +115,27 @@ def test_uribus_projection_uses_stable_id_and_returned_plan_log_ids(monkeypatch)
     assert (method, path, request["uri"]) == ("POST", "/v1/uribus/call", "proc://uribus/sensor/publish")
     assert request["arguments"]["evaluate_triggers"] is False
     assert request["arguments"]["readings"]["ticket_urn"] == "urn:planfile:ticket:semcod:planfile:PLF-1"
+
+
+def test_execution_state_aliases_are_canonical():
+    from planfile.core.models.ticket import TicketExecution
+
+    cases = {
+        "in_progress": "running",
+        "in-progress": "running",
+        "active": "running",
+        "working": "running",
+        "assigned": "claimed",
+        "queued": "ready",
+        "completed": "done",
+        "succeeded": "done",
+        "cancelled": "canceled",
+        "error": "failed",
+        "waiting-for-input": "waiting_input",
+        "waiting_for_dependency": "waiting_dependency",
+        "mystery_state": "mystery_state",
+        "": "pending",
+        "running": "running",
+    }
+    for raw, expected in cases.items():
+        assert TicketExecution(state=raw).state == expected
