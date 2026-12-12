@@ -223,6 +223,7 @@ def _load_tickets_for_sync(
                     )
                     continue
                 seen_ids.add(ticket_id)
+                ticket.setdefault("sprint", sprint_id)
                 all_tickets.append((ticket_id, ticket))
 
     # Try 2: Old format v1 (*.planfile.yaml files with sprint/backlog sections)

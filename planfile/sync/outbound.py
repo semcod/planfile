@@ -171,6 +171,19 @@ def _verify_remote_readback(
     return reference
 
 
+_TERMINAL_TICKET_STATUSES = frozenset(
+    {"done", "canceled", "cancelled", "skipped", "completed"}
+)
+_HISTORICAL_SPRINT_PREFIXES = ("history-", "archive-")
+
+
+def _skip_unmapped_inactive(ticket: dict) -> bool:
+    """Do not create a tracker issue for historical or terminal local-only work."""
+    status = str(ticket.get("status") or "").strip().lower()
+    sprint = str(ticket.get("sprint") or "").strip().lower()
+    return status in _TERMINAL_TICKET_STATUSES or sprint.startswith(_HISTORICAL_SPRINT_PREFIXES)
+
+
 @dataclass(frozen=True)
 class OutboundSyncResult:
     """Stable machine-readable outcome categories for one outbound batch."""
@@ -181,6 +194,7 @@ class OutboundSyncResult:
     created: tuple[str, ...] = ()
     reused: tuple[str, ...] = ()
     updated: tuple[str, ...] = ()
+    skipped: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, object]:
         """Return a JSON-safe result without provider responses or secrets."""
@@ -191,6 +205,7 @@ class OutboundSyncResult:
             "failed": list(self.failed),
             "planned": list(self.planned),
             "succeeded": list(self.succeeded),
+            "skipped": list(self.skipped),
         }
 
 
@@ -274,6 +289,7 @@ def sync_to_external(
             updated = []
             failed = []
             planned = []
+            skipped = []
             rate_limit_retry_after = None
             rate_limited = False
             latest = (
@@ -293,6 +309,19 @@ def sync_to_external(
             _raise_outbound_deadline(error, active_deadline, [], all_ids)
 
         for idx, (ticket_id, ticket) in enumerate(tickets):
+            intent = publish_intent(ticket_id, ticket, integration_name, sync_state.repository)
+            external_id = _ticket_external_id(ticket, ticket_id, integration_name, sync_state)
+            operation = "update" if external_id else "create"
+            prior = successful_receipt(Path(store.base_dir), integration_name, intent["idempotency_key"])
+            if (
+                operation == "create"
+                and external_id is None
+                and prior is None
+                and _skip_unmapped_inactive(ticket)
+            ):
+                skipped.append(ticket_id)
+                console.print(f"  ↷ Skipped unmapped inactive ticket: {ticket_id}")
+                continue
             if dry_run:
                 planned.append(ticket_id)
                 ticket_name = ticket.get("name") or ticket.get("title", "No title")
@@ -306,10 +335,6 @@ def sync_to_external(
                     completed_tickets=succeeded,
                     pending_tickets=pending_ids,
                 )
-            intent = publish_intent(ticket_id, ticket, integration_name, sync_state.repository)
-            external_id = _ticket_external_id(ticket, ticket_id, integration_name, sync_state)
-            operation = "update" if external_id else "create"
-            prior = successful_receipt(Path(store.base_dir), integration_name, intent["idempotency_key"])
             # Create is the dangerous non-idempotent operation. Native stores have
             # a durable receipt projection for updates too; retain legacy v1's
             # historical replay behaviour until its source file is migrated.
@@ -517,6 +542,7 @@ def sync_to_external(
         updated=tuple(updated),
         failed=tuple(failed),
         planned=tuple(planned),
+        skipped=tuple(skipped),
     )
     if failed:
         raise OutboundSyncError(integration_name, result, rate_limit_retry_after,
