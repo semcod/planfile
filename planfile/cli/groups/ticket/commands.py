@@ -80,7 +80,9 @@ _GITHUB_ORIGIN_PREFIXES = (
     "git@github.com:",
     "ssh://git@github.com/",
 )
-LOCAL_ONLY_POLICIES = ("warn", "error", "off")
+# configure (default): enable GitHub for the origin; warn: keep the ticket local and say so;
+# error: refuse the local-only ticket; off: keep it local silently.
+LOCAL_ONLY_POLICIES = ("configure", "warn", "error", "off")
 LOCAL_ONLY_POLICY_ENV = "PLANFILE_LOCAL_ONLY_POLICY"
 LOCAL_ONLY_POLICY_SETTING = "local_only_policy"
 
@@ -109,7 +111,7 @@ def _github_origin_repository(project_dir: Path) -> str | None:
 
 
 def _local_only_policy(store: Any) -> str:
-    """Resolve the local-only ticket policy: ``warn`` (default), ``error`` or ``off``."""
+    """Resolve the local-only ticket policy: ``configure`` (default), ``warn``, ``error`` or ``off``."""
     raw = (os.environ.get(LOCAL_ONLY_POLICY_ENV) or "").strip().lower()
     if not raw:
         try:
@@ -122,7 +124,7 @@ def _local_only_policy(store: Any) -> str:
                 raw = str(sync.get(LOCAL_ONLY_POLICY_SETTING) or "").strip().lower()
         except Exception:
             raw = ""
-    return raw if raw in LOCAL_ONLY_POLICIES else "warn"
+    return raw if raw in LOCAL_ONLY_POLICIES else "configure"
 
 
 def _local_only_notice(repository: str, subject: str) -> str:
@@ -617,6 +619,24 @@ def ticket_create(
     if files:
         ticket_data["files"] = list(files)
 
+    # A GitHub-bound checkout without any integration: under the default
+    # ``configure`` policy, enable GitHub for its origin first, so this ticket and
+    # every later one reaches the issue tracker. Not when the caller names
+    # integrations or asks for no sync.
+    if not integration and sync is not False:
+        origin_repository = _github_origin_repository(Path(pf.store.project_dir))
+        if origin_repository and _local_only_policy(pf.store) == "configure":
+            from planfile.core.ticket_integrations import configure_github_integration
+
+            try:
+                if configure_github_integration(pf.store.project_dir, origin_repository):
+                    console.print(
+                        f"[blue]ℹ️ Configured the GitHub integration from origin: {origin_repository} "
+                        f"(set {LOCAL_ONLY_POLICY_ENV}=warn to keep tickets local)[/blue]"
+                    )
+            except Exception as exc:  # the ticket must still be created
+                console.print(f"[yellow]⚠️ GitHub integration from origin not configured: {exc}[/yellow]")
+
     # Discover configured integrations
     integration_config = IntegrationConfig(str(pf.store.project_dir))
     integration_config.load_configs()
@@ -681,7 +701,9 @@ def ticket_create(
     )
     action = "Created" if created else "Reused"
     console.print(f"[green]✓[/green] {action} {ticket.id}: {ticket.name}")
-    if local_only_repository and local_only_policy == "warn":
+    # Still local-only after ``configure`` (it could not or would not change an
+    # existing integration choice): say so, as under ``warn``.
+    if local_only_repository and local_only_policy in ("warn", "configure"):
         subject = f"Local-only ticket {ticket.id}"
         console.print(f"[yellow]⚠️[/yellow] {_local_only_notice(local_only_repository, subject)}")
     if sync_dry_run:
