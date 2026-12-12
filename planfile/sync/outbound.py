@@ -175,18 +175,14 @@ _HISTORICAL_SPRINT_PREFIXES = ("history-", "archive-")
 
 
 def _is_supported_publication(ticket: dict) -> bool:
-    """Keep explicit VALLM/report publication and evidence portals alive."""
+    """Keep explicit VALLM publications alive in archived history."""
     source = ticket.get("source")
     if isinstance(source, dict):
-        tool = str(source.get("tool") or "").lower()
-        if tool == "koru-scan" or "vallm" in tool:
+        if "vallm" in str(source.get("tool") or "").lower():
             return True
-        context = source.get("context")
-        if isinstance(context, dict) and (
-            "evidence" in context
-            or context.get("schema") == "koru.ticket_evidence.v1"
-        ):
-            return True
+    name = str(ticket.get("name") or ticket.get("title") or "").lower()
+    if "vallm" in name:
+        return True
     for label in ticket.get("labels") or []:
         if "vallm" in str(label).lower():
             return True

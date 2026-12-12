@@ -272,3 +272,50 @@ def test_dry_run_skips_unmapped_inactive_ticket(tmp_path):
     assert result.skipped == ("PLF-1",)
     assert result.planned == ()
     assert backend.created == []
+
+
+def test_bulk_guard_skips_koru_scan_history_but_keeps_vallm(tmp_path):
+    store = _store(tmp_path)
+    code = _ticket(
+        "code2llm refactor: split methods",
+        status="blocked",
+        sprint="history-2026-11-17",
+    )
+    code["source"] = {
+        "tool": "koru-scan",
+        "context": {"evidence": {"schema": "koru.ticket_evidence.v1"}},
+    }
+    backend = Backend()
+
+    result = sync_to_external(
+        backend,
+        [(code["id"], code)],
+        False,
+        store,
+        "github",
+        skip_inactive_unmapped=True,
+    )
+
+    assert result.skipped == ("PLF-1",)
+    assert backend.created == []
+
+    vallm = _ticket(
+        "Repair VALLM validation findings",
+        status="blocked",
+        sprint="history-2026-11-17",
+    )
+    vallm["source"] = {"tool": "koru-scan", "context": {}}
+    backend = Backend()
+
+    result = sync_to_external(
+        backend,
+        [(vallm["id"], vallm)],
+        False,
+        store,
+        "github",
+        skip_inactive_unmapped=True,
+    )
+
+    assert result.created == ("PLF-1",)
+    assert result.skipped == ()
+    assert backend.created
