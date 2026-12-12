@@ -216,27 +216,15 @@ class IntegrationConfig:
         # Import and initialize the appropriate backend
         if integration_name == "github":
             from planfile.integrations.github import GitHubBackend
+            from planfile.sync.github_token import resolve_github_token
 
             config = {**config, "project_dir": str(self.directory)}
-
-            # Resolve token from config, project-local .env, or gh CLI fallback
-            token = config.get("token", "")
-            if not token or "${" in token:
-                env_token = self._lookup_env("GITHUB_TOKEN") or ""
-                if env_token:
-                    config = {**config, "token": env_token}
-                    token = env_token
-            if not token or "${" in token:
-                import subprocess
-
-                try:
-                    result = subprocess.run(
-                        ["gh", "auth", "token"], capture_output=True, text=True, timeout=5
-                    )
-                    if result.returncode == 0:
-                        config = {**config, "token": result.stdout.strip()}
-                except (subprocess.SubprocessError, FileNotFoundError):
-                    pass  # gh not installed or not authenticated
+            resolved_token = resolve_github_token(
+                config.get("token"),
+                env_lookup=self._lookup_env,
+            )
+            if resolved_token is not None:
+                config = {**config, "token": resolved_token}
             return GitHubBackend(**config)
         elif integration_name == "onedev":
             from planfile.sync.onedev import OneDevBackend

@@ -16,6 +16,7 @@ from planfile.cli.core import console
 from planfile.integrations.github import GitHubBackend
 from planfile.integrations.gitlab import GitLabBackend
 from planfile.integrations.jira import JiraBackend
+from planfile.sync.github_token import resolve_github_token
 
 
 def get_backend(backend_type: str) -> Any:
@@ -23,7 +24,7 @@ def get_backend(backend_type: str) -> Any:
     if backend_type == "github":
         return GitHubBackend(
             repo=os.environ.get("GITHUB_REPO"),
-            token=os.environ.get("GITHUB_TOKEN")
+            token=resolve_github_token(),
         )
     elif backend_type == "jira":
         return JiraBackend(

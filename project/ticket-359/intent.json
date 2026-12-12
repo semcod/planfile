@@ -1,0 +1,32 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-359",
+  "summary": "Resolve GitHub token automatically via config, env, and gh CLI",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "regression"
+  },
+  "allowedPaths": [
+    "project/ticket-359/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/groups/apply/utils.py",
+    "planfile/cli/groups/auto/commands.py",
+    "planfile/cli/groups/review/utils.py",
+    "planfile/integrations/config.py",
+    "planfile/sync/github.py",
+    "planfile/sync/github_projects.py",
+    "planfile/sync/github_token.py",
+    "tests/test_github_projects.py",
+    "tests/test_github_token.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}

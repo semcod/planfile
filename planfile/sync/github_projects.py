@@ -2,8 +2,9 @@
 
 Complements :class:`planfile.sync.github.GitHubBackend` (which handles Issues):
 this backend adds an issue to an organization Project v2 board and sets a
-single-select field (e.g. ``Status`` / ``Agent Status``). Token comes from the
-``GITHUB_TOKEN`` environment variable by default, so it runs headless in CI.
+single-select field (e.g. ``Status`` / ``Agent Status``). The token comes from
+``token=``, then ``GITHUB_TOKEN``, ``GH_TOKEN`` or ``gh auth token``
+(:func:`planfile.sync.github_token.resolve_github_token`), so it runs headless in CI.
 
 Requires a token with the ``project`` scope (and ``repo`` for the issue). The
 default GitHub Actions ``GITHUB_TOKEN`` cannot write org Projects — use a PAT or
@@ -20,6 +21,7 @@ import requests
 from procache import CachedReadCommand, is_rate_limit_error
 
 from planfile.sync._read_cache import ScopedReadCache, session_identity
+from planfile.sync.github_token import resolve_github_token
 
 GRAPHQL_URL = "https://api.github.com/graphql"
 
@@ -32,9 +34,7 @@ class GitHubProjectsBackend:
     """Add issues to an org Project v2 board and set single-select fields."""
 
     def __init__(self, token: str | None = None, *, session: Any | None = None, timeout: int = 30) -> None:
-        self.token = token or os.environ.get("GITHUB_TOKEN")
-        if not self.token:
-            raise ValueError("GitHub token is required (pass token= or set GITHUB_TOKEN)")
+        self.token = resolve_github_token(token, required=True)
         self._session = session or requests.Session()
         self._timeout = timeout
         cache_root = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
