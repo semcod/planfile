@@ -1086,8 +1086,15 @@ def load_import_tickets(from_file: str | None, source: str) -> list:
         tickets = data if isinstance(data, list) else [data]
     return tickets
 
-def ticket_done(ticket_id: str=typer.Argument(..., help='Ticket ID to mark as done')) -> None:
-    """Mark ticket as done (shortcut for update --status done)."""
+def ticket_done(
+    ticket_id: str=typer.Argument(..., help='Ticket ID to mark as done'),
+    sync: bool=typer.Option(True, '--sync/--no-sync', help='Push the status change to configured integrations'),
+) -> None:
+    """Mark ticket as done (shortcut for update --status done).
+
+    Creation already auto-syncs; closing must too, or the mapped GitHub issue
+    stays open after the work is finished and the board lies.
+    """
     from planfile import Planfile
     pf = Planfile.auto_discover()
     ticket = pf.complete_ticket(ticket_id)
@@ -1096,6 +1103,8 @@ def ticket_done(ticket_id: str=typer.Argument(..., help='Ticket ID to mark as do
         raise typer.Exit(1)
     console.print(f'[green]✓[/green] Marked {ticket.id} as [green]done[/green]')
     _emit_transition(pf, 'done', ticket)
+    if sync:
+        _auto_sync(str(pf.store.project_dir), None, False, ticket_ids=[ticket.id])
 
 def ticket_claim(
     ticket_id: str=typer.Argument(..., help='Ticket ID to claim'),

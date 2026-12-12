@@ -1,0 +1,67 @@
+{
+  "actor": {
+    "identity": null,
+    "source": "unset"
+  },
+  "digest": "sha256:9cdf87ad5f42a23d4659bb4475f671297225beed982d44d8c02aab688ee7b7e4",
+  "generatedAt": "2026-12-12T12:38:41Z",
+  "overallStatus": "awaiting_human",
+  "planSha256": "edeb110b5404fbd60bbbf8e61a0698e33ff8a04039dc9a9c63302d9de0b895bc",
+  "runId": "run_finish-ticket-365_da6b5fe5",
+  "schema": "cotutorial.run-receipt/v1",
+  "signature": null,
+  "signatureNote": "unsigned receipt: evidence only, never approval",
+  "steps": [
+    {
+      "actor": "machine",
+      "commands": null,
+      "id": "step-1-lease-board",
+      "kind": "read",
+      "message": "shell probe exited 0 (729 B stdout).",
+      "outcome": "passed",
+      "probe": "shell",
+      "probeStatus": null
+    },
+    {
+      "actor": "machine",
+      "commands": null,
+      "id": "step-2-worktree-state",
+      "kind": "read",
+      "message": "shell probe exited 0 (252 B stdout).",
+      "outcome": "passed",
+      "probe": "shell",
+      "probeStatus": null
+    },
+    {
+      "actor": "machine",
+      "commands": null,
+      "id": "step-3-tests",
+      "kind": "read",
+      "message": "shell probe exited 0 (1833 B stdout).",
+      "outcome": "passed",
+      "probe": "shell",
+      "probeStatus": null
+    },
+    {
+      "actor": "human",
+      "commands": null,
+      "id": "step-4-approve-handoff",
+      "kind": "manual",
+      "message": "Only the owner may hand a lease to another writer. After this the write step may commit and push; merging remains a separate owner decision.",
+      "outcome": "awaiting_human",
+      "probe": null,
+      "probeStatus": null
+    },
+    {
+      "actor": "machine",
+      "commands": null,
+      "id": "step-5-commit-and-push",
+      "kind": "write",
+      "message": null,
+      "outcome": "pending",
+      "probe": null,
+      "probeStatus": null
+    }
+  ],
+  "tutorialId": "finish-ticket-365"
+}
