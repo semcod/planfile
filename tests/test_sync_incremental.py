@@ -263,3 +263,31 @@ def test_mapping_conflict_stays_dirty_without_mutating_either_issue(context, mon
     assert result['failed'] == [ticket.id]
     assert pf.get_ticket(ticket.id).sync['github']['id'] == '43'
     assert remote.repo.reads == reads
+
+
+def test_incremental_prioritizes_unmapped_new_tickets_ahead_of_existing_updates(context):
+    pf, queue = context
+    existing = pf.create_ticket(
+        'Existing mapped issue',
+        ticket_id='GITHUB-64',
+        integration=['github'],
+        sync={'github': {'id': '64', 'repository': 'owner/repo'}},
+    )
+    new_ticket = pf.create_ticket(
+        'New unmapped local ticket',
+        ticket_id='TWIN-011',
+        integration=['github'],
+    )
+
+    preview = run(pf, max_tickets=1, dry_run=True, now=100)
+    assert preview['planned'] == [new_ticket.id]
+    assert set(preview['dirty']) == {existing.id, new_ticket.id}
+
+    calls = []
+    first_batch = run(pf, max_tickets=1, now=100, deliver=success(calls))
+    assert first_batch['succeeded'] == [new_ticket.id]
+    assert calls == [new_ticket.id]
+
+    second_batch = run(pf, max_tickets=1, now=101, deliver=success(calls))
+    assert second_batch['succeeded'] == [existing.id]
+    assert calls == [new_ticket.id, existing.id]

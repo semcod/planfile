@@ -190,7 +190,9 @@ def rate_limited(error: Exception) -> bool:
 
 def drain_retries(pf, *, max_tickets: int = 2, dry_run: bool = False,
                   now: float | None = None, deliver=None,
-                  ticket_ids: list[str] | None = None, repository_override: str | None = None,
+                  ticket_ids: list[str] | None = None,
+                  priority_ticket_ids: list[str] | None = None,
+                  repository_override: str | None = None,
                   recover_completions: bool = True) -> dict:
     """Drain a bounded batch only when explicitly invoked by an authorized worker."""
     if not 1 <= max_tickets <= 100:
@@ -224,9 +226,14 @@ def drain_retries(pf, *, max_tickets: int = 2, dry_run: bool = False,
                 'succeeded': [], 'failed': [], 'refreshed': []}
     result = {'planned': [], 'succeeded': [], 'failed': [], 'refreshed': []}
     backend = None
+    priority_scope = list(dict.fromkeys(priority_ticket_ids)) if priority_ticket_ids else None
+    claim_repo = repository if ticket_ids is not None else None
     for _ in range(max_tickets):
-        job = queue.claim(now=now, ticket_ids=ticket_ids,
-                          repository=repository if ticket_ids is not None else None)
+        job = None
+        if priority_scope:
+            job = queue.claim(now=now, ticket_ids=priority_scope, repository=claim_repo)
+        if job is None:
+            job = queue.claim(now=now, ticket_ids=ticket_ids, repository=claim_repo)
         if job is None:
             break
         ident = job['ticket_id']
