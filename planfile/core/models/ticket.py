@@ -116,7 +116,7 @@ class TicketExecution(BaseModel):
     """Runtime execution state for queue-oriented workflows."""
 
     queue: str = "default"
-    state: str = "pending"  # pending | ready | running | waiting_input | done | failed | skipped
+    state: str = "pending"  # pending | ready | claimed | running | waiting_input | waiting_dependency | done | failed | canceled | blocked | skipped
     assigned_to: str | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
@@ -124,6 +124,31 @@ class TicketExecution(BaseModel):
     attempt: int = 0
     max_attempts: int = 1
     last_error: str | None = None
+
+    @field_validator("state", mode="before")
+    @classmethod
+    def _normalize_state(cls, value: Any) -> Any:
+        """Accept observed producer spellings and store one canonical execution state."""
+        if isinstance(value, str):
+            normalized = value.strip().lower().replace("-", "_")
+            aliases = {
+                "in_progress": "running",
+                "inprogress": "running",
+                "active": "running",
+                "working": "running",
+                "assigned": "claimed",
+                "queued": "ready",
+                "complete": "done",
+                "completed": "done",
+                "success": "done",
+                "succeeded": "done",
+                "cancelled": "canceled",
+                "error": "failed",
+                "waiting_for_input": "waiting_input",
+                "waiting_for_dependency": "waiting_dependency",
+            }
+            return aliases.get(normalized, normalized or "pending")
+        return value
 
 
 class TicketUriProcess(BaseModel):
