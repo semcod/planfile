@@ -2,7 +2,7 @@
 
 - **ID**: ticket-358
 - **Owner**: agent:claude
-- **Status**: IN_PROGRESS
+- **Status**: DONE
 - **Workflow state**: EDIT
 - **Created**: 2026-12-12
 
