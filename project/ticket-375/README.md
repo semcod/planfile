@@ -1,4 +1,4 @@
-# Ticket 375: Partition sync state per repository and guard historical outbound creates
+# Ticket 375: Guard historical outbound creates in bulk sync
 
 - **ID**: ticket-375
 - **Owner**: unresolved:human
@@ -8,45 +8,45 @@
 
 ## Goal and scope
 
-The fleet audit found two connected sync defects:
+The fleet audit found 2,839 tickets carrying GitHub integration but no
+ticket/state/receipt mapping. Only 15 are open/active; 2,824 are historical or
+blocked, including 2,811 in `semcod/nxdo`. A bulk outbound dry-run offered 2,984
+creations in that repository, so fleet `--direction both` would flood trackers
+with issues for archived code-smell history.
 
-- One Planfile store can hold tickets for several GitHub repositories. The
-  central store's legacy state was bound to `paxlet-com/willmux`, so syncing
-  `PLF-34937`/`PLF-34938` to `subactor/platform` failed with
-  `SyncStateRepositoryMismatch` before any provider call.
-- Outbound sync selected every sprint and would create issues for every
-  integration ticket without a mapping. `semcod/nxdo` alone had 2,811 blocked
-  history tickets; a dry-run offered to create 2,984 issues.
+This ticket adds an opt-in bulk guard: when no ticket/sprint is explicitly
+selected, unmapped tickets in `history-*`/`archive-*` sprints are skipped.
+Mapped history tickets still update, explicit selections still publish, and
+supported VALLM/evidence publications remain publishable. The fleet timer is
+inbound-only until this lands; after the fix it can return to `--direction both`.
 
-This ticket partitions sync state by repository and refuses to create issues for
-unmapped historical or terminal tickets while preserving updates for tickets
-that already have a mapping.
+Repository-scoped sync state (the second audit finding) is intentionally
+deferred to PLF-34972 so this guard can land independently.
 
 ## Acceptance criteria
 
-- [x] Stores with two or more repositories use isolated state files; the legacy
-      binding is retained for its recorded repository.
-- [x] The central `paxlet-com/willmux` legacy state and `PLF-20821→566` mapping
-      remain readable while `subactor/platform` uses a separate state.
-- [x] Unmapped done/cancelled/skipped or `history-*`/`archive-*` tickets are
-      skipped; mapped terminal tickets still update.
-- [x] Dry-run follows the same guard and no longer lists historical creations.
-- [x] `semcod/nxdo` outbound dry-run: **175 would create/update, 2809 skipped**
-      (previously 2,984 would create).
-- [x] 215 related tests pass; `ruff check` clean.
+- [x] Bulk invocation skips unmapped `history-*`/`archive-*` tickets; no backend
+      call and no local write occur for them.
+- [x] Explicit `--ticket`/`--sprint` selections still publish archived tickets.
+- [x] Mapped historical tickets still update/close their existing issue.
+- [x] Supported VALLM/evidence publications are excluded from the guard.
+- [x] The guard is opt-in (`skip_inactive_unmapped`) for direct callers; all
+      existing sync behavior remains the default.
+- [x] 453 related tests pass; `ruff check` clean.
 - [ ] Fleet timer can return to `--direction both` after merge (currently
       inbound-only).
-- [ ] Central Planfile deployment/token and the six cross-repo tickets remain
-      tracked by PLF-34939 (blocked by PLF-34972).
+- [ ] Repository-scoped sync state and central deploy/token remain tracked by
+      PLF-34972 / PLF-34939.
 
 ## Evidence
 
-- `planfile/sync/state.py` — repository-scoped state path with legacy retention.
-- `planfile/sync/outbound.py` — inactive unmapped create guard and `skipped`
-  result.
-- `planfile/cli/groups/sync/core.py` — records the sprint on loaded tickets.
-- `tests/test_sync_state.py`, `tests/test_sync_receipts.py` — isolation,
-  migration, guard, mapped-terminal update and dry-run coverage.
+- `planfile/sync/outbound.py` — opt-in inactive-history create guard, skipped
+  result property, private sprint routing without persisting it.
+- `planfile/cli/groups/sync/core.py` — bulk selection detects explicit
+  ticket/sprint scope; loads a non-persisted sprint map.
+- `planfile/sync/operations.py` — forwards the opt-in guard and sprint map.
+- `tests/test_sync_receipts.py` — history skip, mapped-history update, current
+  terminal create, dry-run skip.
 
 ## Tracking boundary
 

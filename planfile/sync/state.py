@@ -114,49 +114,10 @@ class SyncState:
         self.store_identity = hashlib.sha256(
             str(_canonical_identity_path(self.planfile_dir)).encode("utf-8")
         ).hexdigest()[:16]
-        self.state_file = self._resolve_state_file()
+        self.state_file = self.planfile_dir / "sync" / f"{self.backend}.state.yaml"
         self.lock_file = self.state_file.with_suffix(self.state_file.suffix + ".lock")
         self.repository_id: str | None = None
         self._verified_aliases: set[str] = set()
-
-    def _legacy_state_repository(self) -> str | None:
-        legacy = self.planfile_dir / "sync" / f"{self.backend}.state.yaml"
-        if not legacy.is_file():
-            return None
-        try:
-            data = yaml.safe_load(legacy.read_text(encoding="utf-8")) or {}
-        except (OSError, yaml.YAMLError):
-            return None
-        recorded = data.get("repository") if isinstance(data, dict) else None
-        if not isinstance(recorded, str) or not recorded.strip():
-            return None
-        try:
-            return normalize_repository(recorded)
-        except ValueError:
-            return None
-
-    def _resolve_state_file(self) -> Path:
-        """Choose a repository-scoped state file without orphaning legacy mappings.
-
-        A store may hold tickets for several repositories (the central fleet
-        store does). The legacy path is retained when it is empty, version 1
-        (no repository recorded), or already bound to this repository. A
-        different repository gets its own file instead of conflicting with the
-        old binding.
-        """
-        legacy = self.planfile_dir / "sync" / f"{self.backend}.state.yaml"
-        if not self.repository:
-            return legacy
-        recorded = self._legacy_state_repository()
-        if recorded is None:
-            # Empty or version-1 state: retain the first repository's legacy
-            # path for backward compatibility. A later different repository
-            # gets its own file instead of conflicting with that binding.
-            return legacy
-        if recorded == self.repository:
-            return legacy
-        slug = self.repository.replace("/", "--")
-        return self.planfile_dir / "sync" / self.backend / f"{slug}.state.yaml"
 
     @staticmethod
     def _safe_state(state: dict) -> dict:

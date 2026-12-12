@@ -210,16 +210,16 @@ def test_later_failure_and_recovery_preserve_history_and_remote_identity(tmp_pat
     assert success["remote_id"] == recovered["remote_id"] == "7"
 
 
-def test_unmapped_terminal_ticket_is_not_created(tmp_path):
+def test_unmapped_terminal_current_ticket_still_creates(tmp_path):
     store = _store(tmp_path)
     ticket = _ticket(status="done", sprint="current")
     backend = Backend()
 
     result = sync_to_external(backend, [(ticket["id"], ticket)], False, store, "github")
 
-    assert result.skipped == ("PLF-1",)
-    assert result.created == ()
-    assert backend.created == []
+    assert result.created == ("PLF-1",)
+    assert result.skipped == ()
+    assert backend.created and len(backend.created) == 1
 
 
 def test_unmapped_history_blocked_ticket_is_not_created(tmp_path):
@@ -227,7 +227,10 @@ def test_unmapped_history_blocked_ticket_is_not_created(tmp_path):
     ticket = _ticket(status="blocked", sprint="history-2026-11-17")
     backend = Backend()
 
-    result = sync_to_external(backend, [(ticket["id"], ticket)], False, store, "github")
+    result = sync_to_external(
+        backend, [(ticket["id"], ticket)], False, store, "github",
+        skip_inactive_unmapped=True,
+    )
 
     assert result.skipped == ("PLF-1",)
     assert backend.created == []
@@ -261,7 +264,10 @@ def test_dry_run_skips_unmapped_inactive_ticket(tmp_path):
     ticket = _ticket(status="done", sprint="history-2026-11-17")
     backend = Backend()
 
-    result = sync_to_external(backend, [(ticket["id"], ticket)], True, store, "github")
+    result = sync_to_external(
+        backend, [(ticket["id"], ticket)], True, store, "github",
+        skip_inactive_unmapped=True,
+    )
 
     assert result.skipped == ("PLF-1",)
     assert result.planned == ()
