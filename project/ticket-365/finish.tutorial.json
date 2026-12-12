@@ -1,0 +1,93 @@
+{
+  "schema": "cotutorial.tutorial/v1",
+  "id": "finish-ticket-365",
+  "title": "Finish ticket-365: lease handoff, tests, commit and push (merge stays with the owner)",
+  "summary": "The change is ready in the governed worktree but the change lease belongs to another writer. Reads prove the state, the handoff is the only human gate, the write runs only with a grant.",
+  "generator": "operator",
+  "tags": [
+    "governance",
+    "change-lease",
+    "handoff",
+    "planfile"
+  ],
+  "steps": [
+    {
+      "id": "step-1-lease-board",
+      "title": "Read the lease board for semcod/planfile",
+      "actor": "machine",
+      "kind": "read",
+      "description": "Who holds which lease, and is ticket-365 active or idle-eligible.",
+      "probe": {
+        "type": "shell",
+        "command": "bash -lc 'cd /home/tom/github/semcod/planfile && python3 .governance/idle_takeover.py --root . observe 2>&1 | grep -i ticket-365 || true'",
+        "expect": {
+          "exit": 0
+        },
+        "timeout": 120
+      }
+    },
+    {
+      "id": "step-2-worktree-state",
+      "title": "Prove the change is staged in the governed worktree",
+      "actor": "machine",
+      "kind": "read",
+      "description": "The two files and the ticket record must be present and uncommitted, because the lease blocked the commit.",
+      "depends_on": [
+        "step-1-lease-board"
+      ],
+      "probe": {
+        "type": "shell",
+        "command": "bash -lc 'cd /home/tom/github/semcod/planfile/.worktrees/ticket-365--ticket-done-pushes-the-status-change-to-github && git status --short && git log --oneline -1'",
+        "expect": {
+          "exit": 0
+        },
+        "timeout": 60
+      }
+    },
+    {
+      "id": "step-3-tests",
+      "title": "Run the tests the change must keep green",
+      "actor": "machine",
+      "kind": "read",
+      "description": "done-sync and create-sync suites against the worktree checkout.",
+      "depends_on": [
+        "step-2-worktree-state"
+      ],
+      "probe": {
+        "type": "shell",
+        "command": "bash -lc 'cd /home/tom/github/semcod/planfile/.worktrees/ticket-365--ticket-done-pushes-the-status-change-to-github && /home/tom/.local/share/planfile/venv/bin/python -m pytest tests/test_ticket_done_auto_sync.py tests/test_ticket_create_auto_sync.py -q -p no:wellmanifest_governance'",
+        "expect": {
+          "exit": 0
+        },
+        "timeout": 180
+      }
+    },
+    {
+      "id": "step-4-approve-handoff",
+      "title": "Approve the change-lease handoff from agent:antigravity to the finishing writer",
+      "actor": "human",
+      "kind": "manual",
+      "description": "Only the owner may hand a lease to another writer. After this the write step may commit and push; merging remains a separate owner decision.",
+      "depends_on": [
+        "step-3-tests"
+      ],
+      "requires_grant": true,
+      "boundary_code": "change_lease_handoff_approval"
+    },
+    {
+      "id": "step-5-commit-and-push",
+      "title": "Commit and push the ticket branch under the granted lease",
+      "actor": "machine",
+      "kind": "write",
+      "description": "One commit on ticket/365-..., then push so a pull request can be opened.",
+      "depends_on": [
+        "step-4-approve-handoff"
+      ],
+      "requires_grant": true,
+      "bang_commands": [
+        "bash -lc 'cd /home/tom/github/semcod/planfile/.worktrees/ticket-365--ticket-done-pushes-the-status-change-to-github && git add -A && git commit -m \"fix(ticket): done pushes the status change so the mapped GitHub issue closes (ticket-365)\"'",
+        "bash -lc 'cd /home/tom/github/semcod/planfile/.worktrees/ticket-365--ticket-done-pushes-the-status-change-to-github && git push -u origin HEAD'"
+      ]
+    }
+  ]
+}
