@@ -1,0 +1,74 @@
+{
+  "schema": "wellmanifest.poa/v1",
+  "process_id": "planfile.change-delivery",
+  "version": "1.0.0",
+  "summary": "The one deterministic path a change takes through this repository: allocate, implement in the leased worktree, validate, publish the exact head, integrate, release. Every step has a single writer and a falsifiable outcome; no step is skipped because the order is the contract.",
+  "owner": "semcod/planfile",
+  "source_of_truth": "AGENTS.md",
+  "steps": [
+    {
+      "id": "allocate",
+      "action": "Allocate one ticket ID, linked worktree and change lease through the managed allocator",
+      "command": "./project/new-ticket.sh -t <title> -w <workstream> --path <owned pattern>",
+      "outcome": "ticket-NNN with worktreePath, branch, leasePath and fencing tokens returned as JSON",
+      "depends_on": []
+    },
+    {
+      "id": "implement",
+      "action": "Change only files inside the ticket's allowedPaths, inside the leased worktree",
+      "outcome": "a working tree whose diff stays within intent.json allowedPaths",
+      "depends_on": [
+        "allocate"
+      ]
+    },
+    {
+      "id": "validate",
+      "action": "Run the repository gate and the affected tests before any publication",
+      "command": "wellman check && python -m pytest -q",
+      "outcome": "a gate report with no finding introduced by the change",
+      "depends_on": [
+        "implement"
+      ]
+    },
+    {
+      "id": "publish",
+      "action": "Commit under the lease identity and push the exact head, then open a pull request naming the ticket",
+      "command": "git commit && git push -u origin HEAD && gh pr create --base main",
+      "outcome": "an open pull request whose body starts with 'Ticket: ticket-NNN'",
+      "depends_on": [
+        "validate"
+      ]
+    },
+    {
+      "id": "integrate",
+      "action": "Merge through the protected delivery path once every required check reports success",
+      "outcome": "the merge commit on main with the required status checks green",
+      "depends_on": [
+        "publish"
+      ]
+    },
+    {
+      "id": "release",
+      "action": "Remove the linked worktree and its branch, and let the controller mark the lease integrated",
+      "command": "git worktree remove <path> && git branch -D <branch> && git worktree prune",
+      "outcome": "no temporary checkout left behind and the ticket no longer reserves its workstream",
+      "depends_on": [
+        "integrate"
+      ]
+    },
+    {
+      "id": "record",
+      "action": "Record the bounded evidence in the ticket directory: what changed, what proved it, what stays open",
+      "outcome": "project/ticket-NNN/README.md that a reader can falsify",
+      "depends_on": [
+        "validate"
+      ]
+    }
+  ],
+  "invariants": [
+    "A step never runs before every step it depends on.",
+    "The lease identity, not the chat session, authorizes a write.",
+    "A failed validation stops the process; it never advances to publish.",
+    "No step deletes unknown work to make the process look complete."
+  ]
+}
