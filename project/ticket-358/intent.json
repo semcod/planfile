@@ -1,0 +1,90 @@
+{
+ "schema": "new-project.intent/v3",
+ "ticket": "ticket-358",
+ "summary": "release: publish planfile 0.1.128 with the ticket-357 sync changes",
+ "workstream": "integration",
+ "classification": {
+  "kind": "SERVICE",
+  "priority": "P1",
+  "origin": "requested"
+ },
+ "allowedPaths": [
+  "project/ticket-358/**",
+  "TODO.md",
+  "project/TICKETS.md",
+  "VERSION",
+  "planfile/release-metadata.json",
+  "pyproject.toml",
+  "uv.lock",
+  "planfile/version_identity.py",
+  "tests/test_release_availability.py"
+ ],
+ "forbiddenPaths": [
+  "project/ticket-*/user-*.md"
+ ],
+ "stacks": [],
+ "dependsOn": [],
+ "conflictsWith": [
+  "ticket-364"
+ ],
+ "integrationTicket": null,
+ "delivery": {
+  "acceptedBaseSha": "4dfa0a692bff7a5b0130a2544040fd28595d7459",
+  "targetBranch": "main",
+  "outcome": "planfile 0.1.129 installs from PyPI and starts: subactor-procache is a normal PyPI requirement again. It replaces 0.1.128, which was published without it.",
+  "nonGoals": [
+   "Do not change runtime behaviour",
+   "Do not touch the README version badge or goal.yaml; both are governance-owned.",
+   "Publishing to PyPI and yanking 0.1.128 stay with the owner."
+  ],
+  "complexity": "L",
+  "estimatedMinutes": 20,
+  "budgets": {
+   "maxImplementationFiles": 12,
+   "maxAffectedComponents": 3,
+   "maxPublicInterfaceChanges": 0,
+   "maxRuntimeDependencies": 1
+  },
+  "architecture": {
+   "status": "accepted",
+   "decision": "Five modules under planfile/sync import procache at module level, so it stays a runtime dependency. PyPI refuses direct references, so the requirement becomes subactor-procache>=0.1.0 (the release equals dockuri/procache main 3d71bc5, newer than the previous commit pin). uritime-urtlog>=0.4.2 keeps its locked commit through tool.uv.sources, which is not published.",
+   "components": [
+    {
+     "name": "core-and-paths",
+     "paths": [
+      "VERSION",
+      "pyproject.toml",
+      "uv.lock",
+      "planfile/release-metadata.json"
+     ]
+    },
+    {
+     "name": "runtime-identity",
+     "paths": [
+      "planfile/version_identity.py",
+      "tests/test_release_availability.py"
+     ]
+    }
+   ],
+   "responsibilityChanges": false,
+   "interfaceChanges": [],
+   "dataChanges": [],
+   "ui": {
+    "impact": "none",
+    "states": [],
+    "evidence": []
+   },
+   "rollback": "Revert the ticket-358 release commits."
+  },
+  "runtimeDependencies": [],
+  "validation": [
+   {
+    "criterion": "AC-01",
+    "commands": [
+     "./project/governance-check.sh"
+    ],
+    "evidence": "project/ticket-358/README.md"
+   }
+  ]
+ }
+}

@@ -105,6 +105,7 @@
       "integration": {
         "ownedPaths": [
           "VERSION",
+          "planfile/version_identity.py",
           "package.json",
           "package-lock.json",
           "pnpm-lock.yaml",

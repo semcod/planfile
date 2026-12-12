@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "planfile"
-version = "0.1.127"
+version = "0.1.129"
 description = "SDLC automation platform - strategic project management with CI/CD integration and automated bug-fix loops"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -31,7 +31,8 @@ dependencies = [
     "filelock>=3.0",
     "python-dotenv>=1.0",
     "PyGithub>=2.0",
-    "subactor-procache @ git+https://github.com/dockuri/procache.git@853441c623201517f293deb3f28a5195fc59de35",
+    # Imported by planfile/sync at module level; without it the CLI does not start.
+    "subactor-procache>=0.1.0",
 ]
 
 license = "Apache-2.0"
@@ -59,8 +60,8 @@ all = [
     "uvicorn[standard]>=0.30",
     # Optional, fail-open URTLog bridge (planfile/urtlog_bridge.py). The central
     # image installs --extra all, so the package must be importable there for
-    # /health to report urtlog_bridge.urtlog_importable. Pinned to one commit.
-    "uritime-urtlog @ git+https://github.com/uritime/urtlog.git@694c4bcf58781347e121747c7e87c1be61ae2261 ; python_version >= '3.11'",
+    # /health to report urtlog_bridge.urtlog_importable. [tool.uv.sources] pins the locked commit.
+    "uritime-urtlog>=0.4.2 ; python_version >= '3.11'",
 ]
 dev = [
     "pytest>=8.0",
@@ -171,3 +172,8 @@ requires-python = ">=3.12"
 
 [dependency-groups]
 automation = ["goal>=2.2.0"]
+
+# PyPI rejects direct URLs in Requires-Dist, so the commit pin for locked installs
+# lives here. uv uses it for uv.lock; built packages carry only the version range.
+[tool.uv.sources]
+uritime-urtlog = { git = "https://github.com/uritime/urtlog.git", rev = "694c4bcf58781347e121747c7e87c1be61ae2261" }

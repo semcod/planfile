@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 try:
@@ -72,15 +73,23 @@ def test_stale_version_identity_constant_is_detected(tmp_path):
     assert any("does not match pyproject" in err for err in result["errors"])
 
 
-def test_distribution_qualification_reports_procache_blocker_and_clean_env(tmp_path):
+def test_distribution_qualification_has_no_vcs_blocker_and_needs_clean_env_proof(tmp_path):
     root = Path(__file__).parents[1]
     repo_result = CHECKER.check(root, offline=True)
     qual = repo_result["distribution_qualification"]
     assert qual["minimal_sdk_import_is_full_qualification"] is False
     assert qual["qualified_full_offline_install"] is False
-    assert qual["status"] == "blocked"
-    assert qual["blockers"]
-    assert any("procache" in b["dependency"] and b["tracking_issues"] == ["#303", "#329"] for b in qual["blockers"])
+    assert qual["status"] == "unverified"
+    assert qual["blockers"] == []
+
+    # A direct reference still blocks: PyPI refuses it in Requires-Dist.
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "planfile"\nversion = "0.1.127"\nrequires-python = ">=3.10"\n'
+        'dependencies = ["subactor-procache @ git+https://github.com/dockuri/procache.git@853441c"]\n'
+    )
+    blocked = CHECKER.qualify_distribution_install(tmp_path)
+    assert blocked["status"] == "blocked"
+    assert [b["tracking_issues"] for b in blocked["blockers"]] == [["#303", "#329"]]
 
     # Clean dependency graph still requires an explicit clean offline install proof.
     (tmp_path / "pyproject.toml").write_text(
@@ -102,3 +111,22 @@ def test_distribution_qualification_reports_procache_blocker_and_clean_env(tmp_p
     assert qualified["status"] == "qualified"
     assert qualified["qualified_full_offline_install"] is True
     assert qualified["minimal_sdk_import_is_full_qualification"] is False
+
+
+def _requirement_name(requirement):
+    return re.split(r"[\s<>=!~;@\[(]", requirement.strip(), maxsplit=1)[0].lower().replace("_", "-")
+
+
+def test_published_requirements_are_accepted_by_pypi_and_cover_procache():
+    """0.1.128 was published without procache, so a clean install could not start the CLI."""
+    root = Path(__file__).parents[1]
+    project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
+    optional = project["optional-dependencies"]
+    direct = [req for reqs in (project["dependencies"], *optional.values()) for req in reqs if " @ " in req]
+    assert direct == []
+    imports_procache = any(
+        re.search(r"^\s*(?:from|import) procache\b", path.read_text(), re.MULTILINE)
+        for path in (root / "planfile").rglob("*.py")
+    )
+    if imports_procache:
+        assert "subactor-procache" in {_requirement_name(req) for req in project["dependencies"]}
