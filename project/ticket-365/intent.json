@@ -13,8 +13,7 @@
     "TODO.md",
     "project/TICKETS.md",
     "planfile/cli/groups/ticket/**",
-    "tests/test_ticket_done_auto_sync.py",
-    ".planfile/github.planfile.yaml"
+    "tests/test_ticket_done_auto_sync.py"
   ],
   "forbiddenPaths": [
     "project/ticket-*/user-*.md"

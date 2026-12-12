@@ -5,11 +5,6 @@ integrations:
     repo: semcod/planfile
     token: ${GITHUB_TOKEN}
 
-    # A completed ticket must reach the issue tracker: 'ticket done' enqueues the
-    # status change instead of leaving the mapped issue open forever.
-    sync:
-      enqueue_on_done: true
-
     # Optional: default labels for new issues
     default_labels:
       - planfile

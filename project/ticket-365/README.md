@@ -49,3 +49,14 @@ shortcut, and a default `direction=both` sync defers a status change it has not 
 
 - `pytest tests/test_ticket_done_auto_sync.py tests/test_ticket_create_auto_sync.py`: 10 passed
 - live: `planfile ticket done PLF-005` → `Updated: PLF-005 → 5`, issue semcod/retire#5 CLOSED
+
+## Follow-up (out of this ticket's scope)
+
+`GOV-PLANFILE-SYNC-002` also expects `.planfile/github.planfile.yaml` to declare
+`integrations.github.sync.enqueue_on_done: true`. That file is owned by no
+workstream in `.governance/manifest.json` (`.planfile/**` is only partially
+listed under `governance`), so changing it from an `application` ticket fails
+`GOV-WORKSTREAM-003`. The declaration therefore needs a governance ticket that
+first adds `.planfile/**` to the `governance` workstream — this ticket keeps the
+behavioural fix and leaves the declarative flag to that ticket.
+
