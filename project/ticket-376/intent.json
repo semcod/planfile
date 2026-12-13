@@ -1,0 +1,81 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-376",
+  "summary": "Align the locked Goal dependency with released 2.2.11 (GITHUB-745)",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-376/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "pyproject.toml",
+    "uv.lock"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "fd2d323a4f9763e1e8d1911c1b5e111a4bc9d59a",
+    "targetBranch": "main",
+    "outcome": "Align the locked Planfile automation dependency with the released Goal 2.2.11.",
+    "nonGoals": [
+      "Do not change the freshness workflow's exact checker pin in this integration slice."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 15,
+    "budgets": {
+      "maxImplementationFiles": 5,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Keep the Goal dependency inside the integration-owned auto group; move the range and its lock resolution together.",
+      "components": [
+        {
+          "name": "integration",
+          "paths": [
+            "pyproject.toml",
+            "uv.lock"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert pyproject.toml and uv.lock to the accepted base fd2d323a."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "uv lock --check"
+        ],
+        "evidence": "The lock resolves goal 2.2.11 from the published artifact."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "uv sync --locked --group automation",
+          ".venv/bin/python -c \"import importlib.metadata as m; assert m.version('goal') == '2.2.11'\""
+        ],
+        "evidence": "The locked automation environment installs the declared Goal version."
+      }
+    ]
+  }
+}

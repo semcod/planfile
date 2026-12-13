@@ -2366,7 +2366,7 @@ requires-dist = [
 provides-extras = ["github", "jira", "gitlab", "api", "litellm", "openai", "anthropic", "llx", "all", "dev"]
 
 [package.metadata.requires-dev]
-automation = [{ name = "goal", marker = "python_full_version >= '3.12'", specifier = ">=2.2.0" }]
+automation = [{ name = "goal", marker = "python_full_version >= '3.12'", specifier = ">=2.2.11" }]
 
 [[package]]
 name = "platformdirs"
