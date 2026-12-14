@@ -6,6 +6,7 @@ Production analysis: [#321 activation and the SQLite index](analysis/planfile-32
 GitHub sync policy: [Main store sync architecture and campaign opt-in policy](analysis/planfile-github-sync-policy.md).
 GitHub sync fleet audit: [Planfile to GitHub synchronization drift across ~/github/*/* (2026-11-21)](analysis/planfile-github-sync-fleet-audit-2026-11-21.md).
 Execution audit: [Pochodzenie wykonania i zależności zadań Planfile](analysis/agent-execution-provenance.md).
+Discovery recurrence analysis: [PLF-34929 — nawrót gotowości kolejki Coding Agenta (2026-12-13)](analysis/PLF-34929-planfile-discovery-recurrence-2026-12-13.md).
 
 For maintained documentation navigation, start with
 [`NAVIGATION.md`](information/navigation.md). The content below is a generated
