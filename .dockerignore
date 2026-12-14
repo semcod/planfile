@@ -7,5 +7,15 @@
 !uv.lock
 !planfile/
 !planfile/**
+!packages/
+!packages/planfile-native/
+!packages/planfile-native/Cargo.toml
+!packages/planfile-native/Cargo.lock
+!packages/planfile-native/pyproject.toml
+!packages/planfile-native/README.md
+!packages/planfile-native/src/
+!packages/planfile-native/src/**
+!packages/planfile-native/python/
+!packages/planfile-native/python/**
 !scripts/
 !scripts/docker-entrypoint.sh
