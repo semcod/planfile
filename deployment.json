@@ -2,19 +2,19 @@
   "$schema": "https://wellmanifest.dev/schemas/deployment/v1",
   "schema": "wellmanifest.deployment/v1",
   "id": "semcod-planfile-central",
-  "version": "0.1.127",
+  "version": "0.1.129",
   "description": "Central Planfile API and ticket store with Validator-attested auto-update.",
   "environment": "production",
   "source": {
     "ref": "planfile-main",
     "repository": "https://github.com/semcod/planfile",
-    "revision": "a24a17239effb933c4441bf1e002b5d0e59630ec",
-    "artifactDigest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "revision": "835ea1d6fd95a70429f3c723dc8b50c0a86bf85d",
+    "artifactDigest": "sha256:d2f82084487e7299a3856b51acfb06314224d4f8f99d2aebbf4ccb5d881478cd",
     "entrypoint": "planfile/api/server.py"
   },
   "target": {
     "bindingRef": "fleet:planfile-central-nvidia-212",
-    "bindingDigest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    "bindingDigest": "sha256:5c19e2224625a3f8294d85e28774f0ca924d197c0ee1aa97cd56c96a535c2498"
   },
   "strategy": {
     "type": "atomic",
