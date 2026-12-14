@@ -12,13 +12,21 @@ import json
 import os
 import re
 import tempfile
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .fastio import mirror_path, read_yaml_fast
+from .allocator_sprints import (
+    MAX_LOCKED_REBUILD_BYTES,
+    SourceChangedError,
+    record_highwater,
+    records,
+)
+from .fastio import load_yaml_text, mirror_path, read_yaml_fast
 
 SHARDED_YAML_SCHEMA = "planfile.sharded-yaml/v1"
+SHARDED_ALLOCATOR_EVIDENCE_SCHEMA = "planfile.sharded-allocator-evidence/v1"
 _NUMERIC_SUFFIX = re.compile(r"(\d+)$")
 
 YamlWriter = Callable[..., None]
@@ -82,6 +90,41 @@ class ShardedYamlStorage:
     def ticket_files(self, sprint: str) -> list[Path]:
         directory = self.sprint_dir(sprint)
         return sorted(directory.glob("tickets-*.yaml")) if directory.exists() else []
+
+    def iter_ticket_shard_signatures(self) -> list[tuple[str, Path, list[int]]]:
+        """Enumerate every shard YAML with its stat signature via os.scandir."""
+        if not self.sprints_dir.exists():
+            return []
+        sprint_entries: list[tuple[str, str]] = []
+        try:
+            with os.scandir(self.sprints_dir) as it:
+                for entry in it:
+                    if entry.name.endswith(".shards") and entry.is_dir():
+                        sprint_entries.append((entry.name[: -len(".shards")], entry.path))
+        except OSError:
+            return []
+        order = {"current": 0, "backlog": 1}
+        sprint_entries.sort(key=lambda item: (order.get(item[0], 2), item[0]))
+        result: list[tuple[str, Path, list[int]]] = []
+        for sprint_id, directory in sprint_entries:
+            shards: list[tuple[str, str, list[int]]] = []
+            try:
+                with os.scandir(directory) as it:
+                    for entry in it:
+                        if not (entry.name.startswith("tickets-") and entry.name.endswith(".yaml") and entry.is_file()):
+                            continue
+                        try:
+                            st = entry.stat()
+                        except FileNotFoundError:
+                            continue
+                        sig = [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
+                        shards.append((entry.name, entry.path, sig))
+            except FileNotFoundError:
+                continue
+            shards.sort(key=lambda item: item[0])
+            for filename, raw_path, sig in shards:
+                result.append((f"{sprint_id}/{filename}", Path(raw_path), sig))
+        return result
 
     def storage_files(self, sprint: str) -> list[Path]:
         paths = [self.metadata_path(sprint), *self.ticket_files(sprint)]
@@ -411,3 +454,236 @@ class ShardedYamlStorage:
             os.replace(tmp_path, path)
         finally:
             tmp_path.unlink(missing_ok=True)
+
+
+def _path_signature(path: Path) -> list[int]:
+    stat = path.stat()
+    return [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
+
+
+def _extract_shard_allocator_entry(
+    path: Path,
+    expected_sig: list[int],
+    prefixes: set[str],
+    *,
+    max_rebuild_bytes: int | None = None,
+) -> dict[str, Any]:
+    """Parse one shard YAML directly and extract live dedupe rows and prefix highwaters."""
+    if max_rebuild_bytes is not None and expected_sig[2] > max_rebuild_bytes:
+        raise RuntimeError("allocator_evidence_changed_retry: " + path.name)
+    if max_rebuild_bytes is None:
+        text = path.read_text(encoding="utf-8")
+    else:
+        with path.open("rb") as stream:
+            raw = stream.read(max_rebuild_bytes + 1)
+        if len(raw) > max_rebuild_bytes:
+            raise RuntimeError("allocator_evidence_changed_retry: " + path.name)
+        text = raw.decode("utf-8")
+
+    shard_records = list(records(load_yaml_text(text)))
+    live_dedupe: list[dict[str, Any]] = []
+    for row in shard_records:
+        if str(row.get("status") or "") in {"done", "canceled"}:
+            continue
+        labels = [
+            label
+            for label in (row.get("labels") or [])
+            if isinstance(label, str) and label.startswith("dedupe:")
+        ]
+        if labels:
+            live_dedupe.append(
+                {
+                    "id": str(row.get("id") or ""),
+                    "created_at": str(row.get("created_at") or ""),
+                    "labels": labels,
+                }
+            )
+    highwaters = {pfx: int(record_highwater(shard_records, pfx)) for pfx in sorted(prefixes)}
+    if _path_signature(path) != expected_sig:
+        raise SourceChangedError("Sharded sprint changed while rebuilding allocator evidence")
+    return {
+        "sig": list(expected_sig),
+        "live_dedupe": live_dedupe,
+        "highwaters": highwaters,
+    }
+
+
+class ShardedAllocatorEvidenceCache:
+    """Checksummed, per-shard allocator evidence cache for dedupe and ID highwater."""
+
+    def __init__(self, index_path: Path) -> None:
+        self.index_path = Path(index_path)
+        self._lock = threading.Lock()
+        self._entries: dict[str, dict[str, Any]] | None = None
+        self._disk_sig: list[int] | None = None
+
+    @staticmethod
+    def _digest(payload: dict[str, Any]) -> str:
+        raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return hashlib.sha256(raw).hexdigest()
+
+    @staticmethod
+    def _valid_entry(entry: Any) -> bool:
+        if not isinstance(entry, dict) or set(entry) != {"sig", "live_dedupe", "highwaters"}:
+            return False
+        sig = entry["sig"]
+        if not (isinstance(sig, list) and len(sig) == 5 and all(type(item) is int for item in sig)):
+            return False
+        live_dedupe = entry["live_dedupe"]
+        if not isinstance(live_dedupe, list):
+            return False
+        for row in live_dedupe:
+            if not (
+                isinstance(row, dict)
+                and set(row) == {"id", "created_at", "labels"}
+                and isinstance(row["id"], str)
+                and isinstance(row["created_at"], str)
+                and isinstance(row["labels"], list)
+                and all(isinstance(lbl, str) and lbl.startswith("dedupe:") for lbl in row["labels"])
+            ):
+                return False
+        highwaters = entry["highwaters"]
+        if not isinstance(highwaters, dict):
+            return False
+        return all(
+            isinstance(pfx, str) and type(val) is int and val >= 0
+            for pfx, val in highwaters.items()
+        )
+
+    def _load_entries_unlocked(self) -> dict[str, dict[str, Any]]:
+        try:
+            disk_sig = _path_signature(self.index_path)
+        except OSError:
+            disk_sig = None
+        if self._entries is not None and disk_sig == self._disk_sig:
+            return self._entries
+        loaded: dict[str, dict[str, Any]] = {}
+        if disk_sig is not None:
+            try:
+                raw = json.loads(self.index_path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    checksum = raw.pop("checksum", None)
+                    entries = raw.get("entries")
+                    if (
+                        raw.get("schema") == SHARDED_ALLOCATOR_EVIDENCE_SCHEMA
+                        and raw.get("version") == 1
+                        and isinstance(entries, dict)
+                        and checksum == self._digest(raw)
+                        and all(isinstance(k, str) and self._valid_entry(v) for k, v in entries.items())
+                    ):
+                        loaded = entries
+            except (OSError, ValueError, TypeError, AttributeError, KeyError):
+                loaded = {}
+        self._entries = loaded
+        self._disk_sig = disk_sig
+        return loaded
+
+    def _save_entries_unlocked(self, entries: dict[str, dict[str, Any]]) -> None:
+        payload: dict[str, Any] = {
+            "schema": SHARDED_ALLOCATOR_EVIDENCE_SCHEMA,
+            "version": 1,
+            "entries": entries,
+        }
+        payload["checksum"] = self._digest(payload)
+        temporary: Path | None = None
+        try:
+            self.index_path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                prefix=f".{self.index_path.name}.",
+                suffix=".tmp",
+                dir=self.index_path.parent,
+                delete=False,
+            ) as stream:
+                temporary = Path(stream.name)
+                json.dump(payload, stream, separators=(",", ":"))
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, self.index_path)
+            self._disk_sig = _path_signature(self.index_path)
+        except OSError:
+            pass  # Optional derived cache failure must not prevent allocation.
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+
+    def prepare(self, storage: ShardedYamlStorage, prefix: str) -> dict[str, dict[str, Any]]:
+        """Warm sharded allocator evidence outside the mutation lock."""
+        with self._lock:
+            base = dict(self._load_entries_unlocked())
+        shards = storage.iter_ticket_shard_signatures()
+        next_entries: dict[str, dict[str, Any]] = {}
+        dirty = False
+        seen: set[str] = set()
+        for rel_key, path, sig in shards:
+            seen.add(rel_key)
+            entry = base.get(rel_key)
+            if entry is not None and entry["sig"] == sig and prefix in entry["highwaters"]:
+                next_entries[rel_key] = entry
+                continue
+            prefixes = {prefix}
+            if entry is not None and entry["sig"] == sig:
+                prefixes |= set(entry["highwaters"])
+            try:
+                next_entries[rel_key] = _extract_shard_allocator_entry(path, sig, prefixes)
+                dirty = True
+            except (SourceChangedError, FileNotFoundError):
+                continue
+        if len(base) != len(seen) or set(base) != seen:
+            dirty = True
+        with self._lock:
+            self._entries = dict(next_entries)
+            if dirty:
+                self._save_entries_unlocked(self._entries)
+        return dict(next_entries)
+
+    def resolve_locked(
+        self,
+        storage: ShardedYamlStorage,
+        prefix: str,
+        *,
+        prepared: dict[str, dict[str, Any]] | None = None,
+        max_rebuild_bytes: int | None = MAX_LOCKED_REBUILD_BYTES,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Revalidate shard stat signatures under mutation lock and return (live_dedupe, highwater)."""
+        if prepared is not None:
+            base = dict(prepared)
+        else:
+            with self._lock:
+                base = dict(self._load_entries_unlocked())
+        shards = storage.iter_ticket_shard_signatures()
+        resolved: dict[str, dict[str, Any]] = {}
+        dirty = False
+        for rel_key, path, sig in shards:
+            entry = base.get(rel_key)
+            if entry is not None and entry["sig"] == sig and prefix in entry["highwaters"]:
+                resolved[rel_key] = entry
+                continue
+            prefixes = {prefix}
+            if entry is not None and entry["sig"] == sig:
+                prefixes |= set(entry["highwaters"])
+            resolved[rel_key] = _extract_shard_allocator_entry(
+                path,
+                sig,
+                prefixes,
+                max_rebuild_bytes=max_rebuild_bytes,
+            )
+            dirty = True
+        if set(base) != set(resolved):
+            dirty = True
+        live_rows = [
+            {
+                "id": row["id"],
+                "created_at": row["created_at"],
+                "labels": list(row["labels"]),
+            }
+            for entry in resolved.values()
+            for row in entry["live_dedupe"]
+        ]
+        highest = max((entry["highwaters"][prefix] for entry in resolved.values()), default=0)
+        with self._lock:
+            self._entries = resolved
+            if dirty:
+                self._save_entries_unlocked(resolved)
+        return live_rows, highest

@@ -372,3 +372,180 @@ def test_sharded_sprint_signature_reports_missing_sprint(tmp_path):
     assert pf.store.sprint_signature("history-2099-01-01") == (
         ("history-2099-01-01", "<missing>", -1, -1),
     )
+
+
+def test_sharded_dedupe_and_highwater_prepare_outside_lock_without_ticket_records(
+    tmp_path, monkeypatch,
+):
+    from contextlib import contextmanager
+    import os
+    from planfile.core import sharded_yaml
+
+    pf = Planfile(str(tmp_path))
+    _disable_archive(pf)
+    first = pf.create_ticket("Existing", dedupe_key="alpha")
+    archived = pf.create_ticket(
+        "Archived",
+        sprint="history-2026-08-01",
+        labels=["published:PLF-120"],
+        description="See PLF-130",
+    )
+    assert first.id == "PLF-001"
+    assert archived.id == "PLF-002"
+    pf.store.migrate_to_sharded_yaml(shard_size=10)
+
+    # Warm cache once before measuring locked work.
+    created_dup, was_created = pf.create_ticket_deduplicated("Duplicate", dedupe_key="alpha")
+    assert not was_created
+    assert created_dup.id == "PLF-001"
+
+    def unexpected_ticket_records(*args, **kwargs):
+        pytest.fail("sharded allocation must not scan ticket_records(sprint='all')")
+
+    monkeypatch.setattr(pf.store, "ticket_records", unexpected_ticket_records)
+
+    locked = False
+    locked_parses = []
+    orig_lock = pf.store.mutation_lock
+    orig_extract = sharded_yaml._extract_shard_allocator_entry
+
+    @contextmanager
+    def tracked_lock(**kwargs):
+        nonlocal locked
+        with orig_lock(**kwargs):
+            locked = True
+            try:
+                yield
+            finally:
+                locked = False
+
+    def tracked_extract(path, expected_sig, prefixes, **kwargs):
+        if locked:
+            locked_parses.append(path.name)
+        return orig_extract(path, expected_sig, prefixes, **kwargs)
+
+    monkeypatch.setattr(pf.store, "mutation_lock", tracked_lock)
+    monkeypatch.setattr(sharded_yaml, "_extract_shard_allocator_entry", tracked_extract)
+
+    # Dedupe hit on warm shards does zero locked YAML parses.
+    hit, hit_created = pf.create_ticket_deduplicated("Duplicate", dedupe_key="alpha")
+    assert not hit_created
+    assert hit.id == "PLF-001"
+    assert locked_parses == []
+
+    # New creation reserves ID above labels/description highwater (PLF-131) with zero locked parses.
+    fresh, fresh_created = pf.create_ticket_deduplicated("Fresh", dedupe_key="beta")
+    assert fresh_created
+    assert fresh.id == "PLF-131"
+    assert locked_parses == []
+    assert (tmp_path / ".planfile" / "index" / "sharded-allocator-evidence.json").is_file()
+
+
+def test_sharded_allocator_revalidates_concurrent_shard_change_and_rejects_oversized(
+    tmp_path, monkeypatch,
+):
+    from contextlib import contextmanager
+    import os
+    from planfile.core import allocator_sprints, sharded_yaml
+
+    pf = Planfile(str(tmp_path))
+    _disable_archive(pf)
+    pf.create_ticket("Seed", sprint="history-2026-08-01")
+    pf.store.migrate_to_sharded_yaml(shard_size=10)
+    assert pf.create_ticket("Warmup").id == "PLF-002"
+
+    # Same-mtime replacement on existing shard (size/inode change) AND new shard appearing at lock boundary
+    history_dir = tmp_path / ".planfile" / "sprints" / "history-2026-08-01.shards"
+    history_shard = next(history_dir.glob("tickets-*.yaml"))
+    orig_stat = history_shard.stat()
+    orig_lock = pf.store.mutation_lock
+    new_shard = history_dir / "tickets-000500-000509.yaml"
+
+    @contextmanager
+    def inject_concurrent_changes(**kwargs):
+        from planfile.core.fastio import mirror_path
+
+        text = history_shard.read_text(encoding="utf-8")
+        new_text = (
+            text
+            + "\n  PLF-009:\n    id: PLF-009\n    name: SameMtime\n"
+            + "    status: open\n    sprint: history-2026-08-01\n    labels:\n      - dedupe:same_mtime\n"
+        )
+        tmp = history_shard.with_suffix(".new")
+        tmp.write_text(new_text, encoding="utf-8")
+        os.utime(tmp, ns=(orig_stat.st_atime_ns, orig_stat.st_mtime_ns))
+        tmp.replace(history_shard)
+        mirror_path(history_shard).unlink(missing_ok=True)
+        new_shard.write_text(
+            "tickets:\n  PLF-500:\n    id: PLF-500\n    name: Concurrent\n"
+            "    status: open\n    sprint: history-2026-08-01\n    labels:\n      - dedupe:race\n",
+            encoding="utf-8",
+        )
+        with orig_lock(**kwargs):
+            yield
+
+    monkeypatch.setattr(pf.store, "mutation_lock", inject_concurrent_changes)
+    matched, created = pf.create_ticket_deduplicated("Race hit", dedupe_key="race")
+    assert not created
+    assert matched.id == "PLF-500"
+
+    monkeypatch.undo()
+    matched_same_mtime, created_sm = pf.create_ticket_deduplicated("Same mtime", dedupe_key="same_mtime")
+    assert not created_sm
+    assert matched_same_mtime.id == "PLF-009"
+
+    # Next allocation without mutation sees highwater PLF-500 and mints PLF-501.
+    assert pf.create_ticket("After race").id == "PLF-501"
+
+    # Oversized shard change at lock boundary fails closed.
+    monkeypatch.setattr(allocator_sprints, "MAX_LOCKED_REBUILD_BYTES", 50)
+    monkeypatch.setattr(sharded_yaml, "MAX_LOCKED_REBUILD_BYTES", 50)
+
+    @contextmanager
+    def inject_oversized_change(**kwargs):
+        history_shard.write_text(
+            history_shard.read_text(encoding="utf-8") + "\n# " + "x" * 80 + "\n",
+            encoding="utf-8",
+        )
+        with orig_lock(**kwargs):
+            yield
+
+    monkeypatch.setattr(pf.store, "mutation_lock", inject_oversized_change)
+    with pytest.raises(RuntimeError, match="allocator_evidence_changed_retry"):
+        pf.create_ticket("Blocked oversized")
+
+
+def test_sharded_allocator_cache_corruption_write_failure_and_multi_prefix(tmp_path, monkeypatch):
+    import json
+    from planfile.core import sharded_yaml
+
+    pf = Planfile(str(tmp_path))
+    _disable_archive(pf)
+    pf.create_ticket("First", description="ref ALT-40")
+    pf.store.migrate_to_sharded_yaml(shard_size=10)
+    assert pf.create_ticket("Second").id == "PLF-002"
+
+    cache_path = tmp_path / ".planfile" / "index" / "sharded-allocator-evidence.json"
+    for corrupt in ("{broken", json.dumps({"schema": "planfile.sharded-allocator-evidence/v1", "version": 1, "entries": {}, "checksum": "bad"})):
+        cache_path.write_text(corrupt, encoding="utf-8")
+        pf.store._sharded_allocator_evidence_cache = None
+        assert pf.create_ticket("Rebuilt").id.startswith("PLF-")
+
+    # Multi-prefix coexistence on the same cache entries
+    assert pf.store._known_ticket_highwater("ALT") == 40
+    assert pf.store._known_ticket_highwater("PLF") >= 3
+
+    # Cache write failure degrades gracefully
+    orig_replace = sharded_yaml.os.replace
+
+    def fail_cache_replace(src, dst):
+        if "sharded-allocator-evidence.json" in str(dst):
+            raise OSError("disk full")
+        return orig_replace(src, dst)
+
+    monkeypatch.setattr(sharded_yaml.os, "replace", fail_cache_replace)
+    pf.store._sharded_allocator_evidence_cache = None
+    cache_path.unlink(missing_ok=True)
+    nxt = pf.create_ticket("Without cache persist")
+    assert int(nxt.id.split("-")[1]) >= 4
+    assert not cache_path.exists()
