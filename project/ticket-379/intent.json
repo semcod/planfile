@@ -1,0 +1,85 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-379",
+  "summary": "Try bounded reconcile_index before full rebuild in ensure_ticket_index",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-379/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/core/store.py",
+    "tests/test_index_repair.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "a7db9414fd6a615776c1fb632852b533c608d1f4",
+    "targetBranch": "main",
+    "outcome": "Call bounded reconcile_index() inside ensure_ticket_index(force=False) before falling back to full 35k-ticket _rebuild_ticket_index_unlocked(), and persist captured locator snapshots on clean rebuilds so subsequent small sprint deltas reconcile incrementally instead of holding .rebuild.lock for 60-120s.",
+    "nonGoals": [
+      "Change SQLite schema version or bypass ticket_index_rebuild_lock / mutation_lock."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxAffectedComponents": 2,
+      "maxImplementationFiles": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Try reconcile_index(self, index) in ensure_ticket_index() when force=False, and call persist_locator_snapshot() when _rebuild_ticket_index_unlocked() finishes cleanly.",
+      "components": [
+        {
+          "name": "planfile-core-store",
+          "paths": [
+            "planfile/core/store.py"
+          ]
+        },
+        {
+          "name": "index-repair-tests",
+          "paths": [
+            "tests/test_index_repair.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this commit to restore unconditional _rebuild_ticket_index_unlocked() in ensure_ticket_index()."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest tests/test_index_repair.py tests/test_sqlite_ticket_index.py -q"
+        ],
+        "evidence": "Incremental-first ensure_ticket_index regression test and existing index tests pass."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "GOV-PASS (0 errors, 0 warnings)."
+      }
+    ]
+  }
+}

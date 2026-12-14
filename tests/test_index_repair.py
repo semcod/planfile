@@ -1299,3 +1299,44 @@ def test_stored_baseline_reconciles_five_changed_sprints_and_caps_above_limit(tm
     for idx, t in enumerate(extra_tickets):
         pf.update_ticket(t.id, name=f"After extra-{idx}")
     assert index_repair.reconcile_index(pf.store, pf.store._sqlite_ticket_index()) is None
+
+
+def test_ensure_ticket_index_reconciles_incrementally_before_full_rebuild(tmp_path, monkeypatch):
+    pf = setup_store(tmp_path)
+    cold = pf.create_ticket(name="Cold unchanged", sprint="history-2026-10-01")
+    active = pf.create_ticket(name="Before incremental ensure")
+    pf.store.configure_ticket_index(True)
+
+    # Mutate current externally (index stays stale while index metadata still holds baseline).
+    monkeypatch.setattr(pf.store, "_begin_index_mutation", lambda: False)
+    pf.update_ticket(active.id, name="After incremental ensure")
+
+    full_scans = 0
+    orig_records = pf.store._ticket_index_records
+    orig_read = index_repair.read_yaml_fast
+    loaded_paths = []
+
+    def guarded_records():
+        nonlocal full_scans
+        full_scans += 1
+        return orig_records()
+
+    def tracking_read(path):
+        loaded_paths.append(str(path))
+        return orig_read(path)
+
+    monkeypatch.setattr(pf.store, "_ticket_index_records", guarded_records)
+    monkeypatch.setattr(index_repair, "read_yaml_fast", tracking_read)
+
+    result = pf.store.ensure_ticket_index()
+    assert result["current"] is True
+    assert "reconciled" in result
+    assert full_scans == 0
+    assert not any("history-2026-10-01" in p for p in loaded_paths)
+    sqlite_idx = pf.store._sqlite_ticket_index()
+    assert sqlite_idx.get_ticket(active.id)["name"] == "After incremental ensure"
+    assert sqlite_idx.get_ticket(cold.id)["name"] == "Cold unchanged"
+
+    forced = pf.store.ensure_ticket_index(force=True)
+    assert forced["current"] is True
+    assert full_scans == 1
