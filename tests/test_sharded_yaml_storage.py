@@ -327,3 +327,48 @@ def test_migration_streams_sprints_and_cleans_up_on_verification_error(tmp_path,
     assert (tmp_path / ".planfile" / "sprints" / "backlog.yaml").is_file()
     assert not (tmp_path / ".planfile" / "sprints" / "current.shards").exists()
     assert not (tmp_path / ".planfile" / "sprints" / "backlog.shards").exists()
+
+
+def test_sharded_sprint_signature_matches_storage_files_and_reads_config_once(
+    tmp_path, monkeypatch,
+):
+    pf = Planfile(str(tmp_path))
+    _disable_archive(pf)
+    pf.create_ticket(name="Current ticket", sprint="current")
+    pf.create_ticket(name="Backlog ticket", sprint="backlog")
+    pf.create_ticket(name="Historic ticket", sprint="history-2026-08-01")
+    pf.store.migrate_to_sharded_yaml(shard_size=10)
+
+    storage = pf.store._sharded_storage()
+    storage.manifest_path("current").write_text('{"schema":"test"}\n', encoding="utf-8")
+
+    expected = []
+    for sprint_id in sorted(storage.sprint_ids(), key=pf.store._sprint_sort_key):
+        for path in storage.storage_files(sprint_id):
+            st = path.stat()
+            expected.append((sprint_id, str(path), st.st_mtime_ns, st.st_size))
+
+    orig_read_config = pf.store._read_config
+    config_reads = 0
+
+    def counted_read_config():
+        nonlocal config_reads
+        config_reads += 1
+        return orig_read_config()
+
+    monkeypatch.setattr(pf.store, "_read_config", counted_read_config)
+    actual = pf.store.sprint_signature("all")
+
+    assert actual == tuple(expected)
+    assert config_reads <= 2
+
+
+def test_sharded_sprint_signature_reports_missing_sprint(tmp_path):
+    pf = Planfile(str(tmp_path))
+    _disable_archive(pf)
+    pf.create_ticket(name="Current ticket", sprint="current")
+    pf.store.migrate_to_sharded_yaml(shard_size=10)
+
+    assert pf.store.sprint_signature("history-2099-01-01") == (
+        ("history-2099-01-01", "<missing>", -1, -1),
+    )
