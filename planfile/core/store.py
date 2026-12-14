@@ -1794,19 +1794,63 @@ class Store(StoreFileMixin, TicketStoreMixin):
 
     def sprint_signature(self, sprint: str) -> tuple:
         """Return a cache signature for one logical sprint or all sprints."""
-        sprint_ids = self._all_sprint_ids() if sprint == "all" else [sprint]
-        signature = []
-        for sprint_id in sprint_ids:
-            files = self._sprint_storage_files(sprint_id)
-            if not files:
-                signature.append((sprint_id, "<missing>", -1, -1))
-                continue
-            for path in files:
+        sharded = self._uses_sharded_storage()
+        if not sharded:
+            sprint_ids = self._all_sprint_ids() if sprint == "all" else [sprint]
+            signature = []
+            for sprint_id in sprint_ids:
+                path = self._sprint_file(sprint_id)
                 try:
                     stat = path.stat()
-                    signature.append((sprint_id, str(path), stat.st_mtime_ns, stat.st_size))
                 except FileNotFoundError:
-                    signature.append((sprint_id, str(path), -1, -1))
+                    signature.append((sprint_id, "<missing>", -1, -1))
+                else:
+                    signature.append((sprint_id, str(path), stat.st_mtime_ns, stat.st_size))
+            return tuple(signature)
+
+        storage = self._sharded_storage()
+        sprint_ids = (
+            sorted(storage.sprint_ids(), key=self._sprint_sort_key)
+            if sprint == "all"
+            else [sprint]
+        )
+        signature = []
+        for sprint_id in sprint_ids:
+            self._sprint_file(sprint_id)  # validate
+            sprint_dir = storage.sprint_dir(sprint_id)
+            try:
+                with os.scandir(sprint_dir) as entries:
+                    listed = list(entries)
+            except OSError:
+                listed = []
+            metadata_entry = None
+            manifest_entry = None
+            shard_entries = []
+            for entry in listed:
+                name = entry.name
+                if name == "metadata.yaml":
+                    metadata_entry = entry
+                elif name == "manifest.json":
+                    manifest_entry = entry
+                elif name.startswith("tickets-") and name.endswith(".yaml"):
+                    shard_entries.append(entry)
+            shard_entries.sort(key=lambda item: item.name)
+            ordered = (
+                ([metadata_entry] if metadata_entry is not None else [])
+                + shard_entries
+                + ([manifest_entry] if manifest_entry is not None else [])
+            )
+            sprint_rows = []
+            for entry in ordered:
+                try:
+                    stat = entry.stat()
+                except FileNotFoundError:
+                    continue
+                sprint_rows.append((sprint_id, entry.path, stat.st_mtime_ns, stat.st_size))
+            if not sprint_rows:
+                signature.append((sprint_id, "<missing>", -1, -1))
+            else:
+                signature.extend(sprint_rows)
         return tuple(signature)
 
     def list_sprint_summaries(self) -> list[dict]:
