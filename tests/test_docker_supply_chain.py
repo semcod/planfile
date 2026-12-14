@@ -39,6 +39,25 @@ def test_docker_context_is_an_explicit_allowlist() -> None:
         "!uv.lock",
         "!planfile/",
         "!planfile/**",
+        "!packages/",
+        "!packages/planfile-native/",
+        "!packages/planfile-native/Cargo.toml",
+        "!packages/planfile-native/Cargo.lock",
+        "!packages/planfile-native/pyproject.toml",
+        "!packages/planfile-native/README.md",
+        "!packages/planfile-native/src/",
+        "!packages/planfile-native/src/**",
+        "!packages/planfile-native/python/",
+        "!packages/planfile-native/python/**",
         "!scripts/",
         "!scripts/docker-entrypoint.sh",
     }
+
+
+def test_runner_bundles_planfile_native_extension() -> None:
+    text = DOCKERFILE.read_text(encoding="utf-8")
+
+    assert "AS native-builder" in text
+    assert "maturin build --release --locked" in text
+    assert "/src/packages/planfile-native/Cargo.toml" in text
+    assert "planfile_native-*.whl" in text
