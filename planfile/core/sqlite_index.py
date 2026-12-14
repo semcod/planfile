@@ -76,6 +76,7 @@ class SQLiteTicketIndex:
             self._ensure_status_index(connection)
             self._ensure_routes(connection)
             self._ensure_operational(connection)
+            self._ensure_labels(connection)
         except BaseException:
             connection.close()
             raise
@@ -364,8 +365,66 @@ class SQLiteTicketIndex:
             connection.close()
             raise
 
+    @staticmethod
+    def _extract_labels(ticket_json: str) -> list[str]:
+        payload = json.loads(ticket_json)
+        raw_labels = payload.get("labels")
+        if not isinstance(raw_labels, list):
+            return []
+        seen: set[str] = set()
+        labels: list[str] = []
+        for item in raw_labels:
+            if isinstance(item, str):
+                label = item.strip()
+                if label and label not in seen:
+                    seen.add(label)
+                    labels.append(label)
+        return labels
+
+    @classmethod
+    def _write_labels(cls, connection: sqlite3.Connection, rows) -> None:
+        pairs: list[tuple[str, str]] = []
+        for row in rows:
+            ticket_id = row["id"]
+            for label in cls._extract_labels(row["ticket_json"]):
+                pairs.append((label, ticket_id))
+        if pairs:
+            connection.executemany(
+                "INSERT OR IGNORE INTO ticket_labels(label, ticket_id) VALUES (?, ?)",
+                pairs,
+            )
+
+    @classmethod
+    def _ensure_labels(cls, connection: sqlite3.Connection) -> None:
+        if connection.execute("SELECT 1 FROM meta WHERE key='labels_version' AND value='1'").fetchone():
+            return
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            if connection.execute("SELECT 1 FROM meta WHERE key='labels_version' AND value='1'").fetchone():
+                connection.commit()
+                return
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS ticket_labels (
+                    label TEXT NOT NULL,
+                    ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+                    PRIMARY KEY(label, ticket_id)
+                )"""
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS ticket_labels_ticket_id ON ticket_labels(ticket_id)"
+            )
+            cursor = connection.execute("SELECT id, ticket_json FROM tickets")
+            while batch := cursor.fetchmany(_REBUILD_BATCH_SIZE):
+                cls._write_labels(connection, batch)
+            connection.execute("INSERT OR REPLACE INTO meta VALUES ('labels_version', '1')")
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            connection.close()
+            raise
+
     @contextmanager
-    def _operational_read_connection(self) -> Iterator[sqlite3.Connection]:
+    def _operational_read_connection(self, *, require_labels: bool = False) -> Iterator[sqlite3.Connection]:
         """Open a consistent read-only WAL snapshot of ticket_operational when ready."""
         if self.path.exists():
             connection: sqlite3.Connection | None = None
@@ -380,7 +439,16 @@ class SQLiteTicketIndex:
                 has_table = connection.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ticket_operational'"
                 ).fetchone()
-                use_ro = bool(has_meta and has_table)
+                labels_ready = True
+                if require_labels:
+                    has_labels_meta = connection.execute(
+                        "SELECT 1 FROM meta WHERE key='labels_version' AND value='1'"
+                    ).fetchone()
+                    has_labels_table = connection.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ticket_labels'"
+                    ).fetchone()
+                    labels_ready = bool(has_labels_meta and has_labels_table)
+                use_ro = bool(has_meta and has_table and labels_ready)
             except sqlite3.DatabaseError:
                 if connection is not None:
                     connection.close()
@@ -516,6 +584,7 @@ class SQLiteTicketIndex:
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             connection.execute("DELETE FROM dependencies")
+            connection.execute("DELETE FROM ticket_labels")
             connection.execute("DELETE FROM ticket_operational")
             connection.execute("DELETE FROM tickets")
             while True:
@@ -525,6 +594,7 @@ class SQLiteTicketIndex:
                 self._insert_rebuild_batch(connection, batch)
                 self._write_routes(connection, batch)
                 self._write_operational(connection, batch)
+                self._write_labels(connection, batch)
                 count += len(batch)
                 # Release record graphs before constructing the next batch.
                 batch.clear()
@@ -692,6 +762,11 @@ class SQLiteTicketIndex:
                 self._write_routes(connection, upsert_values)
                 self._write_operational(connection, upsert_values)
                 connection.executemany(
+                    "DELETE FROM ticket_labels WHERE ticket_id=?",
+                    dep_delete_ids,
+                )
+                self._write_labels(connection, upsert_values)
+                connection.executemany(
                     "DELETE FROM dependencies WHERE ticket_id=?",
                     dep_delete_ids,
                 )
@@ -740,6 +815,33 @@ class SQLiteTicketIndex:
         except (KeyError, OSError, sqlite3.DatabaseError, TypeError, ValueError):
             return False
 
+    @staticmethod
+    def _build_filter_sql(
+        table: str,
+        *,
+        sprint: str,
+        filters: dict[str, Any],
+    ) -> tuple[str, str, list[Any]]:
+        from_clause = f"FROM {table} AS t"
+        conditions = []
+        parameters: list[Any] = []
+        label = filters.get("label")
+        if label is not None:
+            from_clause += " JOIN ticket_labels AS tl ON tl.ticket_id = t.id"
+            conditions.append("tl.label=?")
+            parameters.append(str(label))
+        if sprint != "all":
+            conditions.append("t.sprint=?")
+            parameters.append(sprint)
+        for key in ("status", "priority", "source"):
+            value = filters.get(key)
+            if value is None:
+                continue
+            conditions.append(f"t.{key}=?")
+            parameters.append(str(getattr(value, "value", value)))
+        where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+        return from_clause, where, parameters
+
     def list_summaries(
         self,
         *,
@@ -748,26 +850,17 @@ class SQLiteTicketIndex:
         offset: int,
         limit: int | None,
     ) -> tuple[list[dict[str, Any]], int]:
-        conditions = []
-        parameters: list[Any] = []
-        if sprint != "all":
-            conditions.append("sprint=?")
-            parameters.append(sprint)
-        for key in ("status", "priority", "source"):
-            value = filters.get(key)
-            if value is None:
-                continue
-            conditions.append(f"{key}=?")
-            parameters.append(str(getattr(value, "value", value)))
-        where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+        from_clause, where, parameters = self._build_filter_sql(
+            "tickets", sprint=sprint, filters=filters,
+        )
         with self._connection() as connection:
             total = int(
                 connection.execute(
-                    f"SELECT COUNT(*) AS count FROM tickets{where}",
+                    f"SELECT COUNT(*) AS count {from_clause}{where}",
                     parameters,
                 ).fetchone()["count"]
             )
-            sql = f"SELECT summary_json FROM tickets{where} ORDER BY position"
+            sql = f"SELECT t.summary_json {from_clause}{where} ORDER BY t.position"
             page_parameters = list(parameters)
             if limit is not None:
                 sql += " LIMIT ? OFFSET ?"
@@ -787,26 +880,17 @@ class SQLiteTicketIndex:
         limit: int | None,
     ) -> tuple[list[dict[str, Any]], int]:
         """Return full ticket payloads without materializing Pydantic models."""
-        conditions = []
-        parameters: list[Any] = []
-        if sprint != "all":
-            conditions.append("sprint=?")
-            parameters.append(sprint)
-        for key in ("status", "priority", "source"):
-            value = filters.get(key)
-            if value is None:
-                continue
-            conditions.append(f"{key}=?")
-            parameters.append(str(getattr(value, "value", value)))
-        where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+        from_clause, where, parameters = self._build_filter_sql(
+            "tickets", sprint=sprint, filters=filters,
+        )
         with self._connection() as connection:
             total = int(
                 connection.execute(
-                    f"SELECT COUNT(*) AS count FROM tickets{where}",
+                    f"SELECT COUNT(*) AS count {from_clause}{where}",
                     parameters,
                 ).fetchone()["count"]
             )
-            sql = f"SELECT ticket_json FROM tickets{where} ORDER BY position"
+            sql = f"SELECT t.ticket_json {from_clause}{where} ORDER BY t.position"
             page_parameters = list(parameters)
             if limit is not None:
                 sql += " LIMIT ? OFFSET ?"
@@ -826,26 +910,17 @@ class SQLiteTicketIndex:
         limit: int | None,
     ) -> tuple[bytes, int, int]:
         """Render a full JSON array directly from stored canonical ticket JSON."""
-        conditions = []
-        parameters: list[Any] = []
-        if sprint != "all":
-            conditions.append("sprint=?")
-            parameters.append(sprint)
-        for key in ("status", "priority", "source"):
-            value = filters.get(key)
-            if value is None:
-                continue
-            conditions.append(f"{key}=?")
-            parameters.append(str(getattr(value, "value", value)))
-        where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+        from_clause, where, parameters = self._build_filter_sql(
+            "tickets", sprint=sprint, filters=filters,
+        )
         with self._connection() as connection:
             total = int(
                 connection.execute(
-                    f"SELECT COUNT(*) AS count FROM tickets{where}",
+                    f"SELECT COUNT(*) AS count {from_clause}{where}",
                     parameters,
                 ).fetchone()["count"]
             )
-            sql = f"SELECT ticket_json FROM tickets{where} ORDER BY position"
+            sql = f"SELECT t.ticket_json {from_clause}{where} ORDER BY t.position"
             page_parameters = list(parameters)
             if limit is not None:
                 sql += " LIMIT ? OFFSET ?"
@@ -873,19 +948,10 @@ class SQLiteTicketIndex:
         limit: int | None,
     ) -> tuple[bytes, int, int]:
         """Serve pre-projected queue payloads without scanning ticket_json."""
-        conditions = []
-        parameters: list[Any] = []
-        if sprint != "all":
-            conditions.append("sprint=?")
-            parameters.append(sprint)
-        for key in ("status", "priority", "source"):
-            value = filters.get(key)
-            if value is None:
-                continue
-            conditions.append(f"{key}=?")
-            parameters.append(str(getattr(value, "value", value)))
-        where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
-        page_sql = f"SELECT operational_json FROM ticket_operational{where} ORDER BY position"
+        from_clause, where, parameters = self._build_filter_sql(
+            "ticket_operational", sprint=sprint, filters=filters,
+        )
+        page_sql = f"SELECT t.operational_json {from_clause}{where} ORDER BY t.position"
         page_parameters = list(parameters)
         if limit is not None:
             page_sql += " LIMIT ? OFFSET ?"
@@ -893,10 +959,11 @@ class SQLiteTicketIndex:
         elif offset:
             page_sql += " LIMIT -1 OFFSET ?"
             page_parameters.append(offset)
-        with self._operational_read_connection() as connection:
+        require_labels = filters.get("label") is not None
+        with self._operational_read_connection(require_labels=require_labels) as connection:
             total = int(
                 connection.execute(
-                    f"SELECT COUNT(*) AS count FROM ticket_operational{where}",
+                    f"SELECT COUNT(*) AS count {from_clause}{where}",
                     parameters,
                 ).fetchone()["count"]
             )
@@ -920,26 +987,17 @@ class SQLiteTicketIndex:
         limit: int | None,
     ) -> tuple[int, int, int]:
         """Return total rows, selected rows and exact JSON-array bytes."""
-        conditions = []
-        parameters: list[Any] = []
-        if sprint != "all":
-            conditions.append("sprint=?")
-            parameters.append(sprint)
-        for key in ("status", "priority", "source"):
-            value = filters.get(key)
-            if value is None:
-                continue
-            conditions.append(f"{key}=?")
-            parameters.append(str(getattr(value, "value", value)))
-        where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+        from_clause, where, parameters = self._build_filter_sql(
+            "tickets", sprint=sprint, filters=filters,
+        )
         with self._connection() as connection:
             total = int(
                 connection.execute(
-                    f"SELECT COUNT(*) AS count FROM tickets{where}",
+                    f"SELECT COUNT(*) AS count {from_clause}{where}",
                     parameters,
                 ).fetchone()["count"]
             )
-            sql = f"SELECT ticket_json FROM tickets{where} ORDER BY position"
+            sql = f"SELECT t.ticket_json {from_clause}{where} ORDER BY t.position"
             page_parameters = list(parameters)
             if limit is not None:
                 sql += " LIMIT ? OFFSET ?"

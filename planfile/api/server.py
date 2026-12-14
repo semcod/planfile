@@ -125,6 +125,7 @@ API_CAPABILITIES = [
     "findings.comparative.admit",
     "ticket.store_lock_timeout.retryable_503",
     "ticket.discovery.current_scoped_pages",
+    "ticket.list.label_filter",
     "autonomy.payload_validation.strict_v1",
     "delivery_plan.preflight.import_namespace_separation",
     "delivery_plan.placement.verified_targets_v2",
@@ -1049,6 +1050,20 @@ def _oversized_ticket_response(
     )
 
 
+def _durable_filters(filters: dict[str, Any]) -> dict[str, Any]:
+    durable = dict(filters)
+    if "label" in durable:
+        label_value = durable.pop("label")
+        existing = durable.get("labels")
+        if existing is None:
+            durable["labels"] = [label_value]
+        elif isinstance(existing, list):
+            durable["labels"] = [*existing, label_value]
+        else:
+            durable["labels"] = [existing, label_value]
+    return durable
+
+
 def _durable_ticket_page_payload(
     pf,
     *,
@@ -1059,6 +1074,7 @@ def _durable_ticket_page_payload(
     view: Literal["full", "operational", "summary"],
 ) -> tuple[list[dict[str, Any]], int, int]:
     """Stream durable ticket records without populating store._ticket_model_cache."""
+    durable_filters = _durable_filters(filters)
     store = getattr(pf, "store", None)
     default_list_tickets = getattr(type(pf), "list_tickets", None)
     instance_list_tickets = getattr(pf, "__dict__", {}).get("list_tickets")
@@ -1071,7 +1087,7 @@ def _durable_ticket_page_payload(
         or not callable(getattr(store, "ticket_records", None))
         or not callable(getattr(store, "_ticket_from_data", None))
     ):
-        tickets = pf.list_tickets(sprint=sprint, **filters)
+        tickets = pf.list_tickets(sprint=sprint, **durable_filters)
         total = len(tickets)
         tickets = tickets[offset:] if limit is None else tickets[offset : offset + limit]
         count = len(tickets)
@@ -1086,7 +1102,7 @@ def _durable_ticket_page_payload(
     page_models: list[Ticket] = []
     total = 0
     end = None if limit is None else offset + limit
-    if not filters:
+    if not durable_filters:
         for record in store.ticket_records(sprint=sprint):
             if "id" not in record:
                 continue
@@ -1100,7 +1116,7 @@ def _durable_ticket_page_payload(
     else:
         for record in store.ticket_records(sprint=sprint):
             ticket = store._ticket_from_data(record)
-            if ticket is None or not store._apply_filters([ticket], **filters):
+            if ticket is None or not store._apply_filters([ticket], **durable_filters):
                 continue
             index = total
             total += 1
@@ -1114,6 +1130,30 @@ def _durable_ticket_page_payload(
         for ticket in page_models
     ]
     return payload, total, count
+
+
+def _ticket_list_headers(
+    *,
+    view: str,
+    total: int,
+    count: int,
+    filters: dict[str, Any] | None = None,
+    identity: dict[str, str] | None = None,
+    stale: bool = False,
+) -> dict[str, str]:
+    headers = {
+        **NO_STORE_HEADERS,
+        **(identity or {}),
+        "X-Planfile-View": view,
+        "X-Total-Count": str(total),
+        "X-Result-Count": str(count),
+    }
+    if stale:
+        headers["X-Planfile-Index-State"] = "stale"
+    label_filter = (filters or {}).get("label")
+    if label_filter:
+        headers["X-Planfile-Label-Filter"] = str(label_filter)
+    return headers
 
 
 def _bounded_stale_index_response(
@@ -1191,13 +1231,9 @@ def _bounded_stale_index_response(
     return Response(
         content=body,
         media_type="application/json",
-        headers={
-            **NO_STORE_HEADERS,
-            "X-Planfile-View": view,
-            "X-Planfile-Index-State": "stale",
-            "X-Total-Count": str(total),
-            "X-Result-Count": str(result_count),
-        },
+        headers=_ticket_list_headers(
+            view=view, total=total, count=result_count, filters=filters, stale=True,
+        ),
     )
 
 
@@ -1233,19 +1269,17 @@ def _ticket_list_response(
             and time.monotonic() - latest[0] < _DASHBOARD_STALE_WINDOW_SECONDS
         ):
             _, body, total, count = latest
-            headers = {
-                **NO_STORE_HEADERS,
-                **_identity_headers(pf),
-                "X-Planfile-View": view,
-                "X-Total-Count": str(total),
-                "X-Result-Count": str(count),
-            }
-            if latest_is_stale:
-                headers["X-Planfile-Index-State"] = "stale"
             return Response(
                 content=body,
                 media_type="application/json",
-                headers=headers,
+                headers=_ticket_list_headers(
+                    view=view,
+                    total=total,
+                    count=count,
+                    filters=filters,
+                    identity=_identity_headers(pf),
+                    stale=latest_is_stale,
+                ),
             )
         signature = _ticket_snapshot_signature(pf, sprint)
         key = query_key + (signature,)
@@ -1337,14 +1371,14 @@ def _ticket_list_response(
                         return Response(
                             content=stale_body,
                             media_type="application/json",
-                            headers={
-                                **NO_STORE_HEADERS,
-                                **_identity_headers(pf),
-                                "X-Planfile-View": view,
-                                "X-Planfile-Index-State": "stale",
-                                "X-Total-Count": str(stale_total),
-                                "X-Result-Count": str(stale_count),
-                            },
+                            headers=_ticket_list_headers(
+                                view=view,
+                                total=stale_total,
+                                count=stale_count,
+                                filters=filters,
+                                identity=_identity_headers(pf),
+                                stale=True,
+                            ),
                         )
                     stale_index_response = _bounded_stale_index_response(
                         pf,
@@ -1416,13 +1450,13 @@ def _ticket_list_response(
     return Response(
         content=body,
         media_type="application/json",
-        headers={
-            **NO_STORE_HEADERS,
-            **_identity_headers(pf),
-            "X-Planfile-View": view,
-            "X-Total-Count": str(total),
-            "X-Result-Count": str(count),
-        },
+        headers=_ticket_list_headers(
+            view=view,
+            total=total,
+            count=count,
+            filters=filters,
+            identity=_identity_headers(pf),
+        ),
     )
 
 @app.get("/tickets", tags=["tickets"])
@@ -1433,6 +1467,7 @@ def list_tickets(
     status: str | None = Query(None),
     priority: str | None = Query(None),
     source: str | None = Query(None),
+    label: str | None = Query(None, min_length=1, max_length=240),
     offset: int = Query(0, ge=0),
     limit: int | None = Query(None, ge=1, le=5000),
     view: Literal["full", "operational", "summary"] = Query("full"),
@@ -1447,6 +1482,8 @@ def list_tickets(
         filters["priority"] = priority
     if source:
         filters["source"] = source
+    if label:
+        filters["label"] = label
     browser_client = "mozilla/" in request.headers.get("user-agent", "").lower()
     explicit_view = "view" in request.query_params
     legacy_unbounded_request = sprint == "all" and not explicit_view
