@@ -147,7 +147,7 @@ def evaluate_deep_readiness(
     environ: Mapping[str, str] | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """Return ``(http_status, payload)`` with storage backend and lock diagnostics."""
-    status_code, base_payload = evaluate_readiness(pf, environ=environ)
+    read_only = is_read_only_mode(environ)
     store = getattr(pf, "store", None)
     base_dir = getattr(store, "base_dir", None) if store is not None else None
     store_lock = (
@@ -160,10 +160,35 @@ def evaluate_deep_readiness(
         or getattr(store, "_rebuild_lock_path", None)
         or (Path(base_dir) / "index" / ".rebuild.lock" if base_dir else None)
     )
+    storage_backend = _storage_backend(store)
+    store_lock_busy = _is_lock_busy(store_lock)
+    rebuild_lock_busy = _is_lock_busy(rebuild_lock)
+    if (
+        store is not None
+        and callable(getattr(store, "ticket_index_enabled", None))
+        and store.ticket_index_enabled()
+        and rebuild_lock_busy
+    ):
+        return (
+            503,
+            {
+                "status": "not_ready",
+                "ready": False,
+                "reason": "ticket_index_rebuilding",
+                "retryable": True,
+                "ticket_index_enabled": True,
+                "ticket_index_current": False,
+                "read_only": read_only,
+                "storage_backend": storage_backend,
+                "store_lock_busy": store_lock_busy,
+                "rebuild_lock_busy": True,
+            },
+        )
+    status_code, base_payload = evaluate_readiness(pf, environ=environ)
     payload = {
         **base_payload,
-        "storage_backend": _storage_backend(store),
-        "store_lock_busy": _is_lock_busy(store_lock),
-        "rebuild_lock_busy": _is_lock_busy(rebuild_lock),
+        "storage_backend": storage_backend,
+        "store_lock_busy": store_lock_busy,
+        "rebuild_lock_busy": rebuild_lock_busy,
     }
     return status_code, payload

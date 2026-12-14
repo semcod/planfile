@@ -183,3 +183,53 @@ def test_ready_endpoint_reports_storage_backend_lock_state_and_stale_503(
     assert r_stale.headers.get("retry-after") == "2"
     assert r_stale.json()["reason"] == "ticket_index_stale"
     assert r_stale.json()["storage_backend"] == "single-yaml"
+
+
+def test_ready_short_circuits_on_rebuild_lock_without_touching_sqlite(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("PLANFILE_READ_ONLY", raising=False)
+    base_dir = tmp_path / ".planfile"
+    index_dir = base_dir / "index"
+    index_dir.mkdir(parents=True)
+    store_lock = base_dir / ".store.lock"
+    rebuild_lock = index_dir / ".rebuild.lock"
+    store_lock.write_text("", encoding="utf-8")
+    rebuild_lock.write_text("", encoding="utf-8")
+
+    # _fake_pf raises AssertionError if _sqlite_ticket_index().is_current() is called
+    class _ExplodingIndex:
+        def is_current(self, signature: object) -> bool:
+            raise AssertionError("SQLite is_current() must not be queried while .rebuild.lock is held")
+
+    pf_rebuilding = _fake_pf(enabled=True, current=True)
+    pf_rebuilding.store.base_dir = base_dir
+    pf_rebuilding.store._lock_path = store_lock
+    pf_rebuilding.store._ticket_index_rebuild_lock_path = rebuild_lock
+    pf_rebuilding.store._uses_sharded_storage = lambda: True
+    pf_rebuilding.store._sqlite_ticket_index = lambda: _ExplodingIndex()
+
+    client = TestClient(server.app)
+    monkeypatch.setattr(server, "get_planfile", lambda: pf_rebuilding)
+
+    with rebuild_lock.open("rb") as held:
+        fcntl.flock(held.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            r_busy = client.get("/ready")
+        finally:
+            fcntl.flock(held.fileno(), fcntl.LOCK_UN)
+
+    assert r_busy.status_code == 503
+    assert r_busy.headers.get("retry-after") == "2"
+    assert r_busy.json() == {
+        "status": "not_ready",
+        "ready": False,
+        "reason": "ticket_index_rebuilding",
+        "retryable": True,
+        "ticket_index_enabled": True,
+        "ticket_index_current": False,
+        "read_only": False,
+        "storage_backend": "sharded-yaml",
+        "store_lock_busy": False,
+        "rebuild_lock_busy": True,
+    }

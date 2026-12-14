@@ -14,6 +14,7 @@ import sqlite3
 import time
 from collections import deque
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
@@ -5492,16 +5493,25 @@ async def health() -> dict[str, Any]:
     }
 
 
+_READINESS_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="planfile-ready")
+
+
 @app.get("/readyz", tags=["system"])
-def readyz() -> JSONResponse:
-    status_code, payload = evaluate_readiness(get_planfile())
+async def readyz() -> JSONResponse:
+    loop = asyncio.get_running_loop()
+    status_code, payload = await loop.run_in_executor(
+        _READINESS_EXECUTOR, evaluate_readiness, get_planfile()
+    )
     headers = {**NO_STORE_HEADERS, **({"Retry-After": "2"} if status_code != 200 else {})}
     return JSONResponse(status_code=status_code, content=payload, headers=headers)
 
 
 @app.get("/ready", tags=["system"])
-def ready() -> JSONResponse:
-    status_code, payload = evaluate_deep_readiness(get_planfile())
+async def ready() -> JSONResponse:
+    loop = asyncio.get_running_loop()
+    status_code, payload = await loop.run_in_executor(
+        _READINESS_EXECUTOR, evaluate_deep_readiness, get_planfile()
+    )
     headers = {**NO_STORE_HEADERS, **({"Retry-After": "2"} if status_code != 200 else {})}
     return JSONResponse(status_code=status_code, content=payload, headers=headers)
 
