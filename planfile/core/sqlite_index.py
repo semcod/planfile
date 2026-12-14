@@ -107,11 +107,16 @@ class SQLiteTicketIndex:
 
     @contextmanager
     def _routing_connection(
-        self, signature: tuple, *, timeout: float = 0.25,
+        self, signature: tuple, *, timeout: float | None = None,
     ) -> Iterator[sqlite3.Connection]:
         """Open a current read-only snapshot without initialization or upgrades."""
         try:
-            with closing(self._connect_routing(timeout=timeout)) as connection:
+            connector = (
+                self._connect_routing()
+                if timeout is None
+                else self._connect_routing(timeout=timeout)
+            )
+            with closing(connector) as connection:
                 connection.row_factory = sqlite3.Row
                 connection.execute("BEGIN")
                 metadata = dict(connection.execute(
