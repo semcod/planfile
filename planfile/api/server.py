@@ -59,6 +59,7 @@ from planfile import __version__
 from planfile.api.standby import (
     MUTATING_HTTP_METHODS,
     READ_ONLY_RETRY_AFTER_SECONDS,
+    evaluate_deep_readiness,
     evaluate_readiness,
     is_read_only_mode,
     maintenance_disabled_for_standby,
@@ -5494,6 +5495,13 @@ async def health() -> dict[str, Any]:
 @app.get("/readyz", tags=["system"])
 def readyz() -> JSONResponse:
     status_code, payload = evaluate_readiness(get_planfile())
+    headers = {**NO_STORE_HEADERS, **({"Retry-After": "2"} if status_code != 200 else {})}
+    return JSONResponse(status_code=status_code, content=payload, headers=headers)
+
+
+@app.get("/ready", tags=["system"])
+def ready() -> JSONResponse:
+    status_code, payload = evaluate_deep_readiness(get_planfile())
     headers = {**NO_STORE_HEADERS, **({"Retry-After": "2"} if status_code != 200 else {})}
     return JSONResponse(status_code=status_code, content=payload, headers=headers)
 

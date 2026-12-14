@@ -1,9 +1,11 @@
 """Read-only standby mode and readiness probe helpers for Blue/Green & canary deployments."""
 from __future__ import annotations
 
+import fcntl
 import os
 import sqlite3
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from planfile.core.store import StoreLockTimeoutError, TicketIndexContentionError
@@ -105,3 +107,63 @@ def evaluate_readiness(
             "read_only": read_only,
         },
     )
+
+
+def _storage_backend(store: Any) -> str:
+    if store is None:
+        return "unavailable"
+    uses_sharded = getattr(store, "_uses_sharded_storage", None)
+    if callable(uses_sharded):
+        return "sharded-yaml" if uses_sharded() else "single-yaml"
+    return "unknown"
+
+
+def _is_lock_busy(path: Any) -> bool:
+    if path is None:
+        return False
+    target = Path(path)
+    if not target.exists():
+        return False
+    try:
+        fd = os.open(target, os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        except OSError:
+            return False
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    finally:
+        os.close(fd)
+
+
+def evaluate_deep_readiness(
+    pf: Any,
+    *,
+    environ: Mapping[str, str] | None = None,
+) -> tuple[int, dict[str, Any]]:
+    """Return ``(http_status, payload)`` with storage backend and lock diagnostics."""
+    status_code, base_payload = evaluate_readiness(pf, environ=environ)
+    store = getattr(pf, "store", None)
+    base_dir = getattr(store, "base_dir", None) if store is not None else None
+    store_lock = (
+        getattr(store, "_lock_path", None)
+        or getattr(store, "_store_lock_path", None)
+        or (Path(base_dir) / ".store.lock" if base_dir else None)
+    )
+    rebuild_lock = (
+        getattr(store, "_ticket_index_rebuild_lock_path", None)
+        or getattr(store, "_rebuild_lock_path", None)
+        or (Path(base_dir) / "index" / ".rebuild.lock" if base_dir else None)
+    )
+    payload = {
+        **base_payload,
+        "storage_backend": _storage_backend(store),
+        "store_lock_busy": _is_lock_busy(store_lock),
+        "rebuild_lock_busy": _is_lock_busy(rebuild_lock),
+    }
+    return status_code, payload
