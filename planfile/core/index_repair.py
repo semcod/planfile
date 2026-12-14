@@ -15,10 +15,10 @@ from yaml import YAMLError
 from planfile.core.fastio import load_yaml_text, read_yaml_fast
 
 # Never turn finalization into a second archive scan under the writer lock.
-MAX_REPAIR_BYTES = 32 * 1024 * 1024
+MAX_REPAIR_BYTES = 64 * 1024 * 1024
 MAX_REPAIR_TICKETS = 2048
 MAX_REPAIR_SECONDS = 8.0
-MAX_STORED_CHANGED_SPRINTS = 4
+MAX_STORED_CHANGED_SPRINTS = 8
 _LOCATOR_SNAPSHOT_KEY = "source_locator_snapshot_v1"
 
 
