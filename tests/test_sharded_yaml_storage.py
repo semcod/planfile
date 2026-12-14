@@ -299,3 +299,31 @@ def test_bulk_create_rejects_over_limit_instead_of_silently_truncating(tmp_path)
         pf.create_tickets_bulk([{"name": str(number)} for number in range(51)])
 
     assert pf.list_tickets(sprint="current") == []
+
+
+def test_migration_streams_sprints_and_cleans_up_on_verification_error(tmp_path, monkeypatch):
+    from planfile.core.sharded_yaml import ShardedYamlStorage
+
+    pf = Planfile(str(tmp_path))
+    _disable_archive(pf)
+    pf.create_ticket(name="First sprint item", sprint="current")
+    pf.create_ticket(name="Second sprint item", sprint="backlog")
+
+    calls = {"load": 0}
+    orig_load = ShardedYamlStorage.load_sprint
+
+    def failing_second_load(self, sprint: str):
+        calls["load"] += 1
+        if calls["load"] == 2:
+            raise RuntimeError("injected_verify_failure")
+        return orig_load(self, sprint)
+
+    monkeypatch.setattr(ShardedYamlStorage, "load_sprint", failing_second_load)
+    with pytest.raises(RuntimeError, match="injected_verify_failure"):
+        pf.store.migrate_to_sharded_yaml(shard_size=10)
+
+    assert pf.store.storage_backend() == "single-yaml"
+    assert (tmp_path / ".planfile" / "sprints" / "current.yaml").is_file()
+    assert (tmp_path / ".planfile" / "sprints" / "backlog.yaml").is_file()
+    assert not (tmp_path / ".planfile" / "sprints" / "current.shards").exists()
+    assert not (tmp_path / ".planfile" / "sprints" / "backlog.shards").exists()

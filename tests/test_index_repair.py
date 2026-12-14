@@ -1437,3 +1437,71 @@ def test_clean_rebuild_persists_locator_snapshot_in_store(tmp_path):
     payload = json.loads(row[0])
     assert archived.id in payload[2]
 
+
+def test_sharded_reconcile_index_reads_only_changed_shards(tmp_path, monkeypatch):
+    pf = setup_store(tmp_path)
+    cold = pf.create_ticket(name="Cold untouched archive", sprint="history-2026-10-01")
+    shard0_a = pf.create_ticket(name="Shard0 item A")
+    shard0_b = pf.create_ticket(name="Shard0 item B")
+    # Force IDs into a second numeric shard (tickets-000010-000019.yaml) with shard_size=10
+    extra = [pf.create_ticket(name=f"Filler {i}") for i in range(8)]
+    shard1_target = pf.create_ticket(name="Shard1 update target")
+    shard1_delete = pf.create_ticket(name="Shard1 delete target")
+    pf.store.migrate_to_sharded_yaml(shard_size=10)
+    storage = pf.store._sharded_storage()
+    untouched_shard = storage.shard_path("current", shard0_a.id)
+    touched_shard = storage.shard_path("current", shard1_target.id)
+    assert untouched_shard != touched_shard
+    pf.store.configure_ticket_index(True)
+
+    monkeypatch.setattr(pf.store, "_begin_index_mutation", lambda: False)
+    pf.update_ticket(shard1_target.id, name="Shard1 updated")
+    pf.delete_ticket(shard1_delete.id)
+
+    orig_read = index_repair.read_yaml_fast
+    read_paths: list[str] = []
+
+    def guarded_read(path):
+        p_str = str(path)
+        read_paths.append(p_str)
+        if p_str == str(untouched_shard) or "history-2026-10-01" in p_str:
+            pytest.fail(f"untouched shard or archive must not be read: {p_str}")
+        return orig_read(path)
+
+    monkeypatch.setattr(index_repair, "read_yaml_fast", guarded_read)
+    monkeypatch.setattr(pf.store, "_ticket_index_records", lambda: pytest.fail("full rebuild"))
+
+    result = pf.store.ensure_ticket_index()
+    assert result["current"] is True
+    assert "reconciled" in result
+    assert str(touched_shard) in read_paths
+    sqlite_idx = pf.store._sqlite_ticket_index()
+    assert sqlite_idx.get_ticket(shard1_target.id)["name"] == "Shard1 updated"
+    assert sqlite_idx.get_ticket(shard1_delete.id) is None
+    assert sqlite_idx.get_ticket(shard0_a.id)["name"] == "Shard0 item A"
+    assert sqlite_idx.get_ticket(shard0_b.id)["name"] == "Shard0 item B"
+    assert sqlite_idx.get_ticket(cold.id)["name"] == "Cold untouched archive"
+    assert len(extra) == 8
+
+
+def test_sharded_reconcile_index_stays_within_ticket_budget_for_changed_shard(
+    tmp_path, monkeypatch
+):
+    pf = setup_store(tmp_path)
+    pf.create_ticket(name="Cold archive ticket", sprint="history-2026-10-01")
+    items = [pf.create_ticket(name=f"Ticket {i}") for i in range(12)]
+    pf.store.migrate_to_sharded_yaml(shard_size=10)
+    storage = pf.store._sharded_storage()
+    target = items[-1]
+    assert storage.shard_path("current", items[0].id) != storage.shard_path("current", target.id)
+    pf.store.configure_ticket_index(True)
+
+    monkeypatch.setattr(pf.store, "_begin_index_mutation", lambda: False)
+    pf.update_ticket(target.id, name="Shard1 within budget")
+    monkeypatch.setattr(index_repair, "MAX_REPAIR_TICKETS", 4)
+    monkeypatch.setattr(pf.store, "_ticket_index_records", lambda: pytest.fail("full rebuild"))
+
+    result = pf.store.ensure_ticket_index()
+    assert result["current"] is True
+    assert "reconciled" in result
+    assert pf.store._sqlite_ticket_index().get_ticket(target.id)["name"] == "Shard1 within budget"
