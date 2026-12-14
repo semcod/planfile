@@ -1,0 +1,90 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-381",
+  "summary": "Scope sharded reconcile_index to changed shard files and stream sharded migration",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-381/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/core/index_repair.py",
+    "planfile/core/store.py",
+    "tests/test_index_repair.py",
+    "tests/test_sharded_yaml_storage.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "16ca13c72ac4e7a46e158fe91373b0b5ec621fa0",
+    "targetBranch": "main",
+    "outcome": "Scope sharded reconcile_index() reads and SQLite ID selection to changed shard files (tickets-*.yaml) instead of entire sprints, and stream migrate_to_sharded_yaml() one sprint file at a time.",
+    "nonGoals": [
+      "Change storage schema or SQLite table definitions."
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxAffectedComponents": 2,
+      "maxImplementationFiles": 5,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Read only changed shard YAML files in reconcile_index() when a sharded sprint changes only tickets-*.yaml shards, and stream each sprint sequentially in migrate_to_sharded_yaml().",
+      "components": [
+        {
+          "name": "planfile-sharded-index-repair",
+          "paths": [
+            "planfile/core/index_repair.py",
+            "planfile/core/store.py"
+          ]
+        },
+        {
+          "name": "planfile-sharded-index-tests",
+          "paths": [
+            "tests/test_index_repair.py",
+            "tests/test_sharded_yaml_storage.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit to restore full-sprint sharded reads and non-streaming migration."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          ".venv/bin/pytest tests/test_index_repair.py tests/test_sqlite_ticket_index.py tests/test_sharded_yaml_storage.py -q"
+        ],
+        "evidence": "All index repair, sqlite index, and sharded yaml tests pass including new regression tests."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh --base origin/main",
+          "wellman check --standard wellmanifest/new-project"
+        ],
+        "evidence": "GOV-PASS and wellman check succeed."
+      }
+    ]
+  }
+}

@@ -2539,13 +2539,9 @@ class Store(StoreFileMixin, TicketStoreMixin):
             from planfile.core.fastio import read_yaml_fast
             from planfile.core.sharded_yaml import ShardedYamlStorage
 
-            snapshots = {
-                path.stem: read_yaml_fast(path) or {}
-                for path in legacy_files
-            }
             target_dirs = [
-                self._sprints_dir / f"{sprint}.shards"
-                for sprint in snapshots
+                self._sprints_dir / f"{path.stem}.shards"
+                for path in legacy_files
             ]
             occupied = [path for path in target_dirs if path.exists() and any(path.iterdir())]
             if occupied:
@@ -2558,17 +2554,26 @@ class Store(StoreFileMixin, TicketStoreMixin):
                 custom_shards=custom_shards,
             )
             created_dirs: list[Path] = []
+            migrated_sprints = 0
+            migrated_tickets = 0
             try:
-                for sprint, snapshot in snapshots.items():
+                for path in legacy_files:
+                    sprint = path.stem
+                    snapshot = read_yaml_fast(path) or {}
                     directory = storage.sprint_dir(sprint)
                     if not directory.exists():
                         created_dirs.append(directory)
                     storage.write_sprint(sprint, snapshot)
-                    root = snapshot.get("sprint", snapshot)
+                    root = snapshot.get("sprint", snapshot) if isinstance(snapshot, dict) else {}
                     expected = root.get("tickets") or {} if isinstance(root, dict) else {}
                     actual = storage.load_sprint(sprint)["sprint"]["tickets"]
                     if expected != actual:
                         raise RuntimeError(f"sharded_migration_verification_failed:{sprint}")
+                    migrated_sprints += 1
+                    if isinstance(root, dict) and isinstance(root.get("tickets"), (dict, list)):
+                        migrated_tickets += len(root.get("tickets"))
+                    elif isinstance(snapshot, dict) and isinstance(snapshot.get("tasks"), list):
+                        migrated_tickets += len(snapshot.get("tasks"))
             except Exception:
                 for directory in created_dirs:
                     if directory.exists():
@@ -2609,22 +2614,8 @@ class Store(StoreFileMixin, TicketStoreMixin):
                 "backend": "sharded-yaml",
                 "shard_size": shard_size,
                 "custom_shards": custom_shards,
-                "sprints": len(snapshots),
-                "tickets": sum(
-                    len(
-
-                            s.get("tickets")
-                            if isinstance(s := (snapshot.get("sprint", snapshot) if isinstance(snapshot, dict) else {}), dict)
-                            and isinstance(s.get("tickets"), (dict, list))
-                            else (
-                                snapshot.get("tasks")
-                                if isinstance(snapshot, dict) and isinstance(snapshot.get("tasks"), list)
-                                else {}
-                            )
-
-                    )
-                    for snapshot in snapshots.values()
-                ),
+                "sprints": migrated_sprints,
+                "tickets": migrated_tickets,
                 "backup_dir": str(backup_dir),
                 "moved_files": moved,
             }
