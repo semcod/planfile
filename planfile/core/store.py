@@ -936,6 +936,17 @@ class Store(StoreFileMixin, TicketStoreMixin):
             pass
         return "unknown"
 
+    def _sharded_allocator_cache(self):
+        cache = getattr(self, "_sharded_allocator_evidence_cache", None)
+        if cache is None:
+            from planfile.core.sharded_yaml import ShardedAllocatorEvidenceCache
+
+            cache = ShardedAllocatorEvidenceCache(
+                self._ticket_index_path.parent / "sharded-allocator-evidence.json"
+            )
+            self._sharded_allocator_evidence_cache = cache
+        return cache
+
     @contextmanager
     def deduplication_lock(self, label: str | None):
         """Prepare live-key evidence, then select from revalidated sources under lock."""
@@ -943,7 +954,14 @@ class Store(StoreFileMixin, TicketStoreMixin):
         from planfile.core.allocator_sprints import MAX_LOCKED_REBUILD_BYTES, signature
 
         prepared = {}
-        if label and not self._uses_sharded_storage():
+        sharded = self._uses_sharded_storage()
+        prefix = self._read_config().get("prefix", "PLF") if sharded else None
+        prepared_sharded = (
+            self._sharded_allocator_cache().prepare(self._sharded_storage(), prefix)
+            if sharded
+            else None
+        )
+        if label and not sharded:
             for source in self._all_sprint_files():
                 try:
                     before = signature(source)
@@ -954,21 +972,31 @@ class Store(StoreFileMixin, TicketStoreMixin):
                     # An optimistic read may race a writer. Re-enumerate and
                     # rebuild with the byte limit after acquiring the lock.
                     continue
-        with self.allocation_lock():
-            live = []
-            if label:
-                if self._uses_sharded_storage():
-                    live = [row for row in self.ticket_records(sprint="all")
-                            if label in (row.get("labels") or [])
-                            and str(row.get("status") or "") not in {"done", "canceled"}]
-                else:
-                    # Enumerate again: newly created sources must participate too.
-                    for source in self._all_sprint_files():
-                        entry = prepared.get(str(source))
-                        rows = (entry[1] if entry is not None and signature(source) == entry[0]
-                                else live_records(source, max_rebuild_bytes=MAX_LOCKED_REBUILD_BYTES))
-                        live.extend(row for row in rows if label in row["labels"])
-            yield live
+        if prepared_sharded is not None:
+            self._pending_sharded_prepared = (prefix, prepared_sharded)
+        try:
+            with self.allocation_lock():
+                live = []
+                if label:
+                    if sharded:
+                        live_rows, sharded_highwater = self._sharded_allocator_cache().resolve_locked(
+                            self._sharded_storage(),
+                            prefix,
+                            prepared=getattr(self, "_prepared_sharded_allocator_evidence", None),
+                            max_rebuild_bytes=MAX_LOCKED_REBUILD_BYTES,
+                        )
+                        self._resolved_sharded_highwater = (prefix, sharded_highwater)
+                        live = [row for row in live_rows if label in row["labels"]]
+                    else:
+                        # Enumerate again: newly created sources must participate too.
+                        for source in self._all_sprint_files():
+                            entry = prepared.get(str(source))
+                            rows = (entry[1] if entry is not None and signature(source) == entry[0]
+                                    else live_records(source, max_rebuild_bytes=MAX_LOCKED_REBUILD_BYTES))
+                            live.extend(row for row in rows if label in row["labels"])
+                yield live
+        finally:
+            self._pending_sharded_prepared = None
 
     @contextmanager
     def allocation_lock(self):
@@ -985,7 +1013,17 @@ class Store(StoreFileMixin, TicketStoreMixin):
         )
 
         prepared = {}
-        if not self._uses_sharded_storage():
+        prepared_sharded = None
+        if self._uses_sharded_storage():
+            prefix = self._read_config().get("prefix", "PLF")
+            pending = getattr(self, "_pending_sharded_prepared", None)
+            if pending is not None and pending[0] == prefix:
+                prepared_sharded = pending[1]
+            else:
+                prepared_sharded = self._sharded_allocator_cache().prepare(
+                    self._sharded_storage(), prefix
+                )
+        else:
             prefix = self._read_config().get("prefix", "PLF")
             for source in self._all_sprint_files():
                 try:
@@ -1001,10 +1039,14 @@ class Store(StoreFileMixin, TicketStoreMixin):
             # Scalar summaries also allow safe allocation when the optional
             # persistent cache cannot be written. Publish only inside the lock.
             self._prepared_allocator_evidence = prepared
+            self._prepared_sharded_allocator_evidence = prepared_sharded
+            self._resolved_sharded_highwater = None
             try:
                 yield
             finally:
                 self._prepared_allocator_evidence = {}
+                self._prepared_sharded_allocator_evidence = None
+                self._resolved_sharded_highwater = None
 
     @contextmanager
     def mutation_lock(self, *, timeout_seconds: float | None = None):
@@ -1352,7 +1394,17 @@ class Store(StoreFileMixin, TicketStoreMixin):
         )
 
         if self._uses_sharded_storage():
-            highest = record_highwater(self.ticket_records(sprint="all"), prefix)
+            resolved_hw = getattr(self, "_resolved_sharded_highwater", None)
+            if resolved_hw is not None and resolved_hw[0] == prefix:
+                highest = resolved_hw[1]
+            else:
+                prepared_sharded = getattr(self, "_prepared_sharded_allocator_evidence", None)
+                _, highest = self._sharded_allocator_cache().resolve_locked(
+                    self._sharded_storage(),
+                    prefix,
+                    prepared=prepared_sharded,
+                    max_rebuild_bytes=(MAX_LOCKED_REBUILD_BYTES if prepared_sharded is not None else None),
+                )
         else:
             for source in self._all_sprint_files():
                 prepared = getattr(self, "_prepared_allocator_evidence", {}).get((str(source), prefix))
@@ -2828,6 +2880,8 @@ class Store(StoreFileMixin, TicketStoreMixin):
                 ticket.id,
                 ticket.model_dump(mode="json", exclude_none=True),
             )
+            self._resolved_sharded_highwater = None
+            self._prepared_sharded_allocator_evidence = None
             self._append_operational_line(ticket.dsl)
             self._invalidate_sharded_cache(sprint)
             archive_report = {"archived": 0}

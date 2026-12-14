@@ -1,0 +1,26 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-385",
+  "summary": "Cache sharded allocator dedupe and highwater evidence outside mutation lock",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-385/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/core/sharded_yaml.py",
+    "planfile/core/store.py",
+    "tests/test_sharded_yaml_storage.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}
