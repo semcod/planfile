@@ -1,0 +1,90 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-382",
+  "summary": "Add deep /ready readiness endpoint exposing storage_backend and lock status",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-382/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/api/server.py",
+    "planfile/api/standby.py",
+    "tests/test_api_read_only_standby.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "835ea1d6fd95a70429f3c723dc8b50c0a86bf85d",
+    "targetBranch": "main",
+    "outcome": "Expose GET /ready backed by evaluate_deep_readiness() so operators and host-doctor can observe storage_backend, store_lock_busy, and rebuild_lock_busy alongside SQLite index currency and 503 Retry-After status.",
+    "nonGoals": [
+      "Changing /readyz or /health response schemas."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxAffectedComponents": 2,
+      "maxImplementationFiles": 3,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Keep evaluate_readiness() unchanged for /readyz and wrap it in evaluate_deep_readiness() for GET /ready with non-blocking flock probes on .store.lock and .rebuild.lock.",
+      "components": [
+        {
+          "name": "planfile-api-readiness",
+          "paths": [
+            "planfile/api/server.py",
+            "planfile/api/standby.py"
+          ]
+        },
+        {
+          "name": "planfile-api-readiness-tests",
+          "paths": [
+            "tests/test_api_read_only_standby.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Add GET /ready endpoint returning readiness state plus storage_backend, store_lock_busy, and rebuild_lock_busy."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit to remove GET /ready and evaluate_deep_readiness()."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          ".venv/bin/pytest tests/test_api_read_only_standby.py -q"
+        ],
+        "evidence": "All standby and /ready readiness tests pass including non-blocking flock busy detection and 503 stale index response."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh --base origin/main",
+          "wellman check --standard wellmanifest/new-project"
+        ],
+        "evidence": "GOV-PASS and 0 wellman errors."
+      }
+    ]
+  }
+}

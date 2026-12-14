@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import sqlite3
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -123,3 +125,61 @@ def test_readyz_reports_current_stale_and_unavailable_states(monkeypatch: pytest
     r_nostore = client.get("/readyz")
     assert r_nostore.status_code == 503
     assert r_nostore.json()["reason"] == "store_unavailable"
+
+
+def test_ready_endpoint_reports_storage_backend_lock_state_and_stale_503(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("PLANFILE_READ_ONLY", raising=False)
+    base_dir = tmp_path / ".planfile"
+    index_dir = base_dir / "index"
+    index_dir.mkdir(parents=True)
+    store_lock = base_dir / ".store.lock"
+    rebuild_lock = index_dir / ".rebuild.lock"
+    store_lock.write_text("", encoding="utf-8")
+    rebuild_lock.write_text("", encoding="utf-8")
+
+    pf = _fake_pf(enabled=True, current=True)
+    pf.store.base_dir = base_dir
+    pf.store._lock_path = store_lock
+    pf.store._ticket_index_rebuild_lock_path = rebuild_lock
+    pf.store._uses_sharded_storage = lambda: True
+
+    client = TestClient(server.app)
+    monkeypatch.setattr(server, "get_planfile", lambda: pf)
+
+    r_ok = client.get("/ready")
+    assert r_ok.status_code == 200
+    assert r_ok.json() == {
+        "status": "ready",
+        "ready": True,
+        "ticket_index_enabled": True,
+        "ticket_index_current": True,
+        "read_only": False,
+        "storage_backend": "sharded-yaml",
+        "store_lock_busy": False,
+        "rebuild_lock_busy": False,
+    }
+
+    with store_lock.open("rb") as held:
+        fcntl.flock(held.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            r_locked = client.get("/ready")
+        finally:
+            fcntl.flock(held.fileno(), fcntl.LOCK_UN)
+    assert r_locked.status_code == 200
+    assert r_locked.json()["store_lock_busy"] is True
+    assert r_locked.json()["rebuild_lock_busy"] is False
+
+    pf_stale = _fake_pf(enabled=True, current=False)
+    pf_stale.store.base_dir = base_dir
+    pf_stale.store._lock_path = store_lock
+    pf_stale.store._ticket_index_rebuild_lock_path = rebuild_lock
+    pf_stale.store._uses_sharded_storage = lambda: False
+    monkeypatch.setattr(server, "get_planfile", lambda: pf_stale)
+
+    r_stale = client.get("/ready")
+    assert r_stale.status_code == 503
+    assert r_stale.headers.get("retry-after") == "2"
+    assert r_stale.json()["reason"] == "ticket_index_stale"
+    assert r_stale.json()["storage_backend"] == "single-yaml"
