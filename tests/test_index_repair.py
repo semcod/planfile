@@ -1269,3 +1269,33 @@ def test_reconcile_budget_still_aborts_when_in_lock_work_exceeds_limit(tmp_path,
 
     assert index_repair.reconcile_index(pf.store, pf.store._sqlite_ticket_index(), built) is None
     assert pf.store._sqlite_ticket_index().get_ticket(ticket.id)["name"] == "Before slow locked step"
+
+
+def test_stored_baseline_reconciles_five_changed_sprints_and_caps_above_limit(tmp_path, monkeypatch):
+    assert index_repair.MAX_REPAIR_BYTES >= 64 * 1024 * 1024
+    assert index_repair.MAX_STORED_CHANGED_SPRINTS >= 8
+
+    pf = setup_store(tmp_path)
+    cold = pf.create_ticket(name="Unchanged cold sprint", sprint="history-cold")
+    five_tickets = [pf.create_ticket(name=f"Before 5-{i}", sprint=f"history-2026-12-{10 + i:02d}") for i in range(5)]
+    extra_tickets = [
+        pf.create_ticket(name=f"Before extra-{i}", sprint=f"history-2026-11-{10 + i:02d}")
+        for i in range(index_repair.MAX_STORED_CHANGED_SPRINTS + 1)
+    ]
+    pf.store.configure_ticket_index(True)
+
+    monkeypatch.setattr(pf.store, "_begin_index_mutation", lambda: False)
+    for idx, t in enumerate(five_tickets):
+        pf.update_ticket(t.id, name=f"After 5-{idx}")
+
+    result = index_repair.reconcile_index(pf.store, pf.store._sqlite_ticket_index())
+    assert result is not None
+    assert result["current"] is True
+    sqlite_idx = pf.store._sqlite_ticket_index()
+    for idx, t in enumerate(five_tickets):
+        assert sqlite_idx.get_ticket(t.id)["name"] == f"After 5-{idx}"
+    assert sqlite_idx.get_ticket(cold.id)["name"] == "Unchanged cold sprint"
+
+    for idx, t in enumerate(extra_tickets):
+        pf.update_ticket(t.id, name=f"After extra-{idx}")
+    assert index_repair.reconcile_index(pf.store, pf.store._sqlite_ticket_index()) is None
