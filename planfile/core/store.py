@@ -2130,7 +2130,11 @@ class Store(StoreFileMixin, TicketStoreMixin):
 
     def _rebuild_ticket_index_unlocked(self, index, *, force: bool) -> dict:
         """Rebuild while the caller holds the cross-process index lock."""
-        from planfile.core.index_repair import capture_locator_snapshot, reconcile_index
+        from planfile.core.index_repair import (
+            capture_locator_snapshot,
+            persist_locator_snapshot,
+            reconcile_index,
+        )
 
         for _attempt in range(2):
             signature_before = self._ticket_index_signature()
@@ -2167,6 +2171,8 @@ class Store(StoreFileMixin, TicketStoreMixin):
                 force = True
                 continue
             self._ticket_index_rebuild_deferred_until = 0.0
+            if not force and locator_snapshot is not None:
+                persist_locator_snapshot(index, signature_after, locator_snapshot)
             return index.status(signature_after) | {
                 "rebuilt": True,
                 "tickets": count,
