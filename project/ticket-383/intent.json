@@ -1,0 +1,73 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-383",
+  "summary": "Refresh deployment.json version, revision, and non-placeholder digests",
+  "workstream": "governance",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-383/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "deployment.json"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "835ea1d6fd95a70429f3c723dc8b50c0a86bf85d",
+    "targetBranch": "main",
+    "outcome": "Update deployment.json version to 0.1.129, source.revision to 835ea1d6fd95a70429f3c723dc8b50c0a86bf85d, and replace zero-placeholder artifactDigest/bindingDigest with the verified central runtime digests so wellmanifest/deployment reports 0 drift warnings.",
+    "nonGoals": [
+      "Modifying runtime container configuration or deployment strategy."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Align deployment.json with VERSION (0.1.129), live qualified-586 merge commit 835ea1d6fd95a70429f3c723dc8b50c0a86bf85d, image digest sha256:d2f82084..., and deterministic fleet binding digest.",
+      "components": [
+        {
+          "name": "planfile-deployment-descriptor",
+          "paths": [
+            "deployment.json"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit to restore prior deployment.json metadata."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "wellman check --standard wellmanifest/deployment",
+          "./project/governance-check.sh --base origin/main",
+          "wellman check --standard wellmanifest/new-project"
+        ],
+        "evidence": "wellmanifest/deployment reports 0 errors and 0 warnings; governance-check returns GOV-PASS."
+      }
+    ]
+  }
+}
