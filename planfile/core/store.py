@@ -2100,6 +2100,16 @@ class Store(StoreFileMixin, TicketStoreMixin):
             signature = self._ticket_index_signature()
             if not force and index.is_current(signature):
                 return index.status(signature) | {"rebuilt": False}
+            if not force:
+                from planfile.core.index_repair import reconcile_index
+
+                try:
+                    repaired = reconcile_index(self, index)
+                except sqlite3.DatabaseError:
+                    repaired = None
+                if repaired is not None:
+                    self._ticket_index_rebuild_deferred_until = 0.0
+                    return repaired
             return self._rebuild_ticket_index_unlocked(index, force=force)
 
     def require_current_ticket_index(self, *, signature: tuple | None = None) -> dict:
