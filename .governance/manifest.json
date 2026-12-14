@@ -95,12 +95,14 @@
       "infrastructure": {
         "ownedPaths": [
           "Dockerfile*",
+          ".dockerignore",
           "compose*.yml",
           "compose*.yaml",
           "infra/**",
           ".github/**",
           ".planfile/sprints/backlog.yaml",
           ".planfile/sprints/current.yaml",
+          "tests/test_docker_supply_chain.py",
           "tests/test_scheduled_github_sync_workflow.py"
         ]
       },
