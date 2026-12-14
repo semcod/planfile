@@ -1,0 +1,89 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-380",
+  "summary": "Harden incremental index repair against SQLite contention and budget fallbacks",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-380/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/core/index_repair.py",
+    "planfile/core/sqlite_index.py",
+    "planfile/core/store.py",
+    "tests/test_index_repair.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "4f856489f4d9f272c4d4904bec04ebf6d8f92153",
+    "targetBranch": "main",
+    "outcome": "Prevent transient SQLite read contention or tight CPU budgets during reconcile_index() from silently triggering multi-minute 35k-ticket full rebuilds in ensure_ticket_index(), log structured fallback reasons, and persist source_locator_snapshot_v1 after automatic (force=False) clean Store._rebuild_ticket_index_unlocked() runs.",
+    "nonGoals": [
+      "Change SQLite schema version, relax lock invariants, or delete locks."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxAffectedComponents": 2,
+      "maxImplementationFiles": 5,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Give repair-path routing reads a bounded 2.0s SQLite timeout, propagate repair-path SQLite read contention as TicketIndexContentionError out of reconcile_index() and ensure_ticket_index(), raise MAX_REPAIR_SECONDS to 20.0, log structured fallback reasons in reconcile_index(), and persist source_locator_snapshot_v1 on automatic (force=False) clean store rebuilds.",
+      "components": [
+        {
+          "name": "planfile-core-index",
+          "paths": [
+            "planfile/core/sqlite_index.py",
+            "planfile/core/index_repair.py",
+            "planfile/core/store.py"
+          ]
+        },
+        {
+          "name": "index-repair-tests",
+          "paths": [
+            "tests/test_index_repair.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this commit to restore the 0.25s repair read timeout, 8.0s repair budget, and pre-patch fallback behavior."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest tests/test_index_repair.py tests/test_sqlite_ticket_index.py -q"
+        ],
+        "evidence": "Regression tests for SQLite contention propagation, structured fallback logging, and store locator snapshot persistence pass along with existing index tests."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "GOV-PASS (0 errors, 0 warnings)."
+      }
+    ]
+  }
+}

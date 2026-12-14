@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import inspect
 import json
+import logging
 import re
 import sqlite3
 import time
@@ -17,13 +19,57 @@ from planfile.core.fastio import load_yaml_text, read_yaml_fast
 # Never turn finalization into a second archive scan under the writer lock.
 MAX_REPAIR_BYTES = 64 * 1024 * 1024
 MAX_REPAIR_TICKETS = 2048
-MAX_REPAIR_SECONDS = 8.0
+MAX_REPAIR_SECONDS = 20.0
 MAX_STORED_CHANGED_SPRINTS = 8
+_REPAIR_SQLITE_READ_TIMEOUT_SECONDS = 2.0
 _LOCATOR_SNAPSHOT_KEY = "source_locator_snapshot_v1"
+_LOGGER = logging.getLogger("planfile.index_repair")
 
 
 class _RepairBudgetExceeded(Exception):
-    pass
+    def __init__(self, reason: str = "budget_exceeded") -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _fallback(reason: str, **fields) -> None:
+    suffix = "".join(f" {k}={v}" for k, v in fields.items())
+    _LOGGER.warning("ticket_index_reconcile_fallback reason=%s%s", reason, suffix)
+    return None
+
+
+def _accepts_timeout(fn) -> bool:
+    try:
+        params = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        p.name == "timeout" or p.kind == inspect.Parameter.VAR_KEYWORD
+        for p in params
+    )
+
+
+def _connect_repair_ro(index) -> sqlite3.Connection:
+    connect = index._connect_routing
+    if _accepts_timeout(connect):
+        return connect(timeout=_REPAIR_SQLITE_READ_TIMEOUT_SECONDS)
+    return connect()
+
+
+def _open_repair_routing(index, signature: tuple):
+    open_routing = index._routing_connection
+    if _accepts_timeout(open_routing):
+        return open_routing(signature, timeout=_REPAIR_SQLITE_READ_TIMEOUT_SECONDS)
+    return open_routing(signature)
+
+
+def _reraise_if_sqlite_contention(exc: BaseException) -> None:
+    from planfile.core.sqlite_index import _is_sqlite_contention
+    from planfile.core.store import TicketIndexContentionError
+
+    for candidate in (exc, exc.__cause__, exc.__context__):
+        if isinstance(candidate, sqlite3.DatabaseError) and _is_sqlite_contention(candidate):
+            raise TicketIndexContentionError("ticket_index_repair_busy") from exc
 
 
 def _budget_exceeded(started: float) -> bool:
@@ -132,7 +178,7 @@ def _restore_locator_snapshot(store, index, signature: tuple) -> _LocatorSnapsho
     if signature[2] is None:
         return None
     try:
-        with closing(index._connect_routing()) as connection:
+        with closing(_connect_repair_ro(index)) as connection:
             row = connection.execute(
                 """
                 SELECT value FROM meta WHERE key=? AND typeof(value)='text'
@@ -150,7 +196,8 @@ def _restore_locator_snapshot(store, index, signature: tuple) -> _LocatorSnapsho
             return None
         return _LocatorSnapshot(store._history_locations_path, signature[2],
                                 locations, len(payload.encode("utf-8")))
-    except (ValueError, TypeError, RecursionError, sqlite3.DatabaseError):
+    except (ValueError, TypeError, RecursionError, sqlite3.DatabaseError) as exc:
+        _reraise_if_sqlite_contention(exc)
         return None
 
 
@@ -179,7 +226,7 @@ def _has_other_tickets(connection: sqlite3.Connection, changed: set[str]) -> boo
 def _indexed_ticket_sprints(index) -> dict[str, str] | None:
     """Read (id, sprint) from the committed projection without scanning full payloads."""
     try:
-        with closing(index._connect_routing()) as connection:
+        with closing(_connect_repair_ro(index)) as connection:
             connection.row_factory = sqlite3.Row
             connection.execute("BEGIN")
             op_ready = connection.execute(
@@ -188,7 +235,8 @@ def _indexed_ticket_sprints(index) -> dict[str, str] | None:
             table = "ticket_operational" if op_ready else "tickets"
             rows = connection.execute(f"SELECT id, sprint FROM {table}").fetchall()
             return {row["id"]: row["sprint"] for row in rows}
-    except sqlite3.DatabaseError:
+    except sqlite3.DatabaseError as exc:
+        _reraise_if_sqlite_contention(exc)
         return None
 
 
@@ -199,7 +247,7 @@ def _indexed_sprints_for_ids(index, ids: set[str]) -> dict[str, str] | None:
     sorted_ids = sorted(ids)
     result: dict[str, str] = {}
     try:
-        with closing(index._connect_routing()) as connection:
+        with closing(_connect_repair_ro(index)) as connection:
             connection.row_factory = sqlite3.Row
             connection.execute("BEGIN")
             op_ready = connection.execute(
@@ -216,7 +264,8 @@ def _indexed_sprints_for_ids(index, ids: set[str]) -> dict[str, str] | None:
                 for row in rows:
                     result[row["id"]] = row["sprint"]
         return result
-    except sqlite3.DatabaseError:
+    except sqlite3.DatabaseError as exc:
+        _reraise_if_sqlite_contention(exc)
         return None
 
 
@@ -277,7 +326,7 @@ def _stored_baseline(index, target: tuple) -> tuple[tuple, int] | None:
                                       or not re.fullmatch("[0-9a-f]{32}", current_token)):
         return None
     try:
-        with closing(index._connect_routing()) as connection:
+        with closing(_connect_repair_ro(index)) as connection:
             row = connection.execute(
                 "SELECT value, length(CAST(value AS BLOB)) FROM meta WHERE key='source_signature' "
                 "AND typeof(value)='text' AND length(CAST(value AS BLOB)) BETWEEN 1 AND ? "
@@ -352,7 +401,7 @@ def _stored_baseline(index, target: tuple) -> tuple[tuple, int] | None:
                 return None
         # Verify the routing generation and its required objects on a
         # read-only connection. Never initialize metadata to qualify a delta.
-        with index._routing_connection(baseline) as connection:
+        with _open_repair_routing(index, baseline) as connection:
             # An interrupted receipt append can leave the journal ahead of SQLite
             # without changing a sprint, its locator or the contention token.
             if baseline[0] == target[0] and baseline[1] != target[1] and not locator_changed:
@@ -365,7 +414,8 @@ def _stored_baseline(index, target: tuple) -> tuple[tuple, int] | None:
             elif locator_changed and not _has_other_tickets(connection, changed):
                 return None
             return baseline, row[1]
-    except (ValueError, RecursionError, sqlite3.DatabaseError, RoutingSnapshotUnavailableError):
+    except (ValueError, RecursionError, sqlite3.DatabaseError, RoutingSnapshotUnavailableError) as exc:
+        _reraise_if_sqlite_contention(exc)
         return None
 
 
@@ -433,7 +483,7 @@ def reconcile_index(store, index, built_signature: tuple | None = None, *,
                 return index.status(target) | {"rebuilt": False}
             prior = _stored_baseline(index, target)
             if prior is None:
-                return None
+                return _fallback("stored_baseline_none")
             built_signature, stored_bytes = prior
         if target == built_signature:
             return index.status(target) | {"rebuilt": True}
@@ -445,7 +495,7 @@ def reconcile_index(store, index, built_signature: tuple | None = None, *,
         if locator_changed and from_stored_baseline and locator_snapshot is None:
             locator_snapshot = _restore_locator_snapshot(store, index, built_signature)
         if locator_changed and not from_stored_baseline and locator_snapshot is None:
-            return None
+            return _fallback("locator_snapshot_missing")
 
         consumed = stored_bytes + (locator_snapshot.byte_count if locator_snapshot is not None else 0)
         charged = set()
@@ -453,7 +503,7 @@ def reconcile_index(store, index, built_signature: tuple | None = None, *,
 
         def check_budget():
             if _budget_exceeded(started):
-                raise _RepairBudgetExceeded
+                raise _RepairBudgetExceeded("budget_time")
 
         def charge(path):
             nonlocal consumed
@@ -465,7 +515,7 @@ def reconcile_index(store, index, built_signature: tuple | None = None, *,
                 except FileNotFoundError:
                     pass
                 if consumed > MAX_REPAIR_BYTES:
-                    raise _RepairBudgetExceeded
+                    raise _RepairBudgetExceeded("budget_bytes")
 
         def tickets(sprint):
             if sprint not in snapshots:
@@ -496,14 +546,14 @@ def reconcile_index(store, index, built_signature: tuple | None = None, *,
             ids = {name.removesuffix(".jsonl")
                    for name in changed_keys(before_evidence, after_evidence)}
             if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", ticket_id) for ticket_id in ids):
-                return None
+                return _fallback("invalid_evidence_ticket_id")
             charge(store._history_locations_path)
             indexed_sprints = None
             latest = None
             if locator_changed:
                 latest = capture_locator_snapshot(store, target)
                 if latest is None:
-                    return None
+                    return _fallback("latest_locator_capture_failed")
                 locations = latest.locations
                 removed_sources = before_sources.keys() - after_sources.keys()
                 use_locator_delta = False
@@ -526,7 +576,7 @@ def reconcile_index(store, index, built_signature: tuple | None = None, *,
                     indexed_sprints = _indexed_ticket_sprints(index)
                     check_budget()
                     if indexed_sprints is None:
-                        return None
+                        return _fallback("indexed_sprints_none")
                     mismatched = [
                         (tid, loc_sprint)
                         for tid, loc_sprint in locations.items()
@@ -537,43 +587,47 @@ def reconcile_index(store, index, built_signature: tuple | None = None, *,
                         and indexed_sprints.get(tid) not in changed_sprints
                         for tid, loc_sprint in mismatched
                     ):
-                        return None
+                        return _fallback("locator_outside_changed_sprints", mismatched=len(mismatched))
                     if removed_sources and not _removed_current_shards_are_archived(
                         store, removed_sources, changed_sprints, indexed_sprints, locations, tickets,
                     ):
-                        return None
+                        return _fallback("removed_shards_unverified", removed=len(removed_sources))
                     ids.update(tid for tid, _ in mismatched)
             else:
                 locations = store._history_locations()
             if changed_sprints:
-                with closing(index._connect_routing()) as connection:
-                    connection.row_factory = sqlite3.Row
-                    for sprint in sorted(changed_sprints):
-                        ids.update(tickets(sprint))
-                        # Read identities only, never deserialize historical payloads.
-                        rows = connection.execute(
-                            "SELECT id FROM tickets WHERE sprint=? LIMIT ?",
-                            (sprint, MAX_REPAIR_TICKETS + 1),
-                        ).fetchall()
-                        ids.update(row["id"] for row in rows)
-                        if len(ids) > MAX_REPAIR_TICKETS:
-                            raise _RepairBudgetExceeded
+                try:
+                    with closing(_connect_repair_ro(index)) as connection:
+                        connection.row_factory = sqlite3.Row
+                        for sprint in sorted(changed_sprints):
+                            ids.update(tickets(sprint))
+                            # Read identities only, never deserialize historical payloads.
+                            rows = connection.execute(
+                                "SELECT id FROM tickets WHERE sprint=? LIMIT ?",
+                                (sprint, MAX_REPAIR_TICKETS + 1),
+                            ).fetchall()
+                            ids.update(row["id"] for row in rows)
+                            if len(ids) > MAX_REPAIR_TICKETS:
+                                raise _RepairBudgetExceeded("budget_tickets")
+                except sqlite3.DatabaseError as exc:
+                    _reraise_if_sqlite_contention(exc)
+                    return _fallback("changed_sprints_sqlite_error", error=type(exc).__name__)
             if len(ids) > MAX_REPAIR_TICKETS:
-                raise _RepairBudgetExceeded
+                raise _RepairBudgetExceeded("budget_tickets")
             all_sprints = store._all_sprint_ids()
             if indexed_sprints is not None and built_signature[2] is not None:
                 if locator_snapshot is None:
                     if _has_unmapped_earlier_copy(indexed_sprints, locations, ids, all_sprints, tickets):
-                        return None
+                        return _fallback("unmapped_earlier_copy")
                 elif locator_snapshot.locations.keys() - locations.keys() - ids:
-                    return None
+                    return _fallback("removed_locator_outside_ids")
             prior_sprints = (
                 {tid: indexed_sprints[tid] for tid in ids if tid in indexed_sprints}
                 if indexed_sprints is not None
                 else _indexed_sprints_for_ids(index, ids)
             )
             if prior_sprints is None:
-                return None
+                return _fallback("prior_sprints_none")
             removed_locators = (
                 locator_snapshot.locations.keys() - locations.keys()
                 if locator_snapshot is not None
@@ -624,12 +678,12 @@ def reconcile_index(store, index, built_signature: tuple | None = None, *,
             check_budget()
             # External file editors may not honor the canonical mutation lock.
             if store._ticket_index_signature() != target:
-                return None
+                return _fallback("signature_changed_pre_apply")
             index.apply(upserts=records, deletes=deleted, signature=target)
             if store._ticket_index_signature() != target:
-                return None
+                return _fallback("signature_changed_post_apply")
             if latest is not None:
                 persist_locator_snapshot(index, target, latest)
             return index.status(target) | {"rebuilt": True, "reconciled": len(ids)}
-        except _RepairBudgetExceeded:
-            return None
+        except _RepairBudgetExceeded as exc:
+            return _fallback(exc.reason, consumed_bytes=consumed, ids=len(ids))

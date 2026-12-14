@@ -1340,3 +1340,100 @@ def test_ensure_ticket_index_reconciles_incrementally_before_full_rebuild(tmp_pa
     forced = pf.store.ensure_ticket_index(force=True)
     assert forced["current"] is True
     assert full_scans == 1
+
+
+def test_ensure_ticket_index_defers_instead_of_rebuilding_on_sqlite_contention(
+    tmp_path, monkeypatch
+):
+    pf = setup_store(tmp_path)
+    ticket = pf.create_ticket(name="Before contention in ensure")
+    pf.store.configure_ticket_index(True)
+    monkeypatch.setattr(pf.store, "_begin_index_mutation", lambda: False)
+    pf.update_ticket(ticket.id, name="After contention in ensure")
+    index = pf.store._sqlite_ticket_index()
+
+    monkeypatch.setattr(
+        type(index),
+        "_connect_routing",
+        lambda self, **kwargs: (_ for _ in ()).throw(sqlite3.OperationalError("database is locked")),
+    )
+    monkeypatch.setattr(
+        pf.store,
+        "_rebuild_ticket_index_unlocked",
+        lambda *args, **kwargs: pytest.fail("SQLite contention must not trigger full rebuild"),
+    )
+
+    with pytest.raises(TicketIndexContentionError, match="ticket_index_repair_busy"):
+        pf.store.ensure_ticket_index()
+
+
+def test_stored_baseline_and_helpers_raise_contention_on_sqlite_locked(tmp_path, monkeypatch):
+    pf = setup_store(tmp_path)
+    ticket = pf.create_ticket(name="Before locked routing read")
+    pf.store.configure_ticket_index(True)
+    monkeypatch.setattr(pf.store, "_begin_index_mutation", lambda: False)
+    pf.update_ticket(ticket.id, name="After locked routing read")
+    index = pf.store._sqlite_ticket_index()
+
+    with monkeypatch.context() as locked:
+        locked.setattr(
+            index,
+            "_connect_routing",
+            lambda **kwargs: (_ for _ in ()).throw(sqlite3.OperationalError("database is locked")),
+        )
+        with pytest.raises(TicketIndexContentionError, match="ticket_index_repair_busy"):
+            index_repair.reconcile_index(pf.store, index)
+
+    with monkeypatch.context() as corrupt:
+        corrupt.setattr(
+            index,
+            "_connect_routing",
+            lambda **kwargs: (_ for _ in ()).throw(sqlite3.DatabaseError("file is not a database")),
+        )
+        assert index_repair.reconcile_index(pf.store, index) is None
+
+
+def test_reconcile_index_logs_structured_reason_on_fallback(tmp_path, monkeypatch, caplog):
+    pf = setup_store(tmp_path)
+    ticket = pf.create_ticket(name="Before logged budget fallback")
+    pf.store.configure_ticket_index(True)
+    built = pf.store._ticket_index_signature()
+    monkeypatch.setattr(pf.store, "_begin_index_mutation", lambda: False)
+    pf.update_ticket(ticket.id, name="After logged budget fallback")
+
+    monkeypatch.setattr(index_repair, "MAX_REPAIR_SECONDS", -1)
+    with caplog.at_level("WARNING", logger="planfile.index_repair"):
+        result = index_repair.reconcile_index(pf.store, pf.store._sqlite_ticket_index(), built)
+
+    assert result is None
+    assert any(
+        "ticket_index_reconcile_fallback" in rec.message and "reason=budget_time" in rec.message
+        for rec in caplog.records
+    )
+
+
+def test_clean_rebuild_persists_locator_snapshot_in_store(tmp_path):
+    pf = Planfile(str(tmp_path))
+    config = pf.store._read_config()
+    config["archive"]["enabled"] = True
+    pf.store._write_config(config)
+
+    archived = pf.create_ticket(name="Archived for locator snapshot")
+    pf.update_ticket(archived.id, status="done")
+    pf.store.archive_completed(force=True)
+    pf.create_ticket(name="Active ticket")
+
+    pf.store.configure_ticket_index(True)
+    pf.store._sqlite_ticket_index().reset()
+    rebuilt = pf.store.ensure_ticket_index(force=False)
+    assert rebuilt["current"] is True
+
+    with closing(pf.store._sqlite_ticket_index()._connect_routing()) as connection:
+        row = connection.execute(
+            "SELECT value FROM meta WHERE key=?",
+            (index_repair._LOCATOR_SNAPSHOT_KEY,),
+        ).fetchone()
+    assert row is not None
+    payload = json.loads(row[0])
+    assert archived.id in payload[2]
+
