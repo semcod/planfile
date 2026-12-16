@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import time
 from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,6 +15,7 @@ from planfile.cli.groups.sync import core as sync_core
 from planfile.cli.groups.sync import fleet as fleet_mod
 from planfile.cli.groups.sync import register_sync_commands
 from planfile.core.store import PlanfileStore, Ticket
+from planfile.sync import deadline as deadline_module
 from planfile.sync.base import TicketState
 from planfile.sync.deadline import SyncDeadline, SyncDeadlineExceededError, bind_backend_deadline
 from planfile.sync.outbound import sync_to_external
@@ -67,7 +67,22 @@ def _seed_store(tmp_path, count: int = 3, *, sharded: bool = False) -> PlanfileS
     return store
 
 
-def test_sync_to_external_stops_at_outbound_deadline_without_false_failure_receipts(tmp_path):
+@pytest.fixture
+def advance_clock(monkeypatch):
+    """Only SyncDeadline sees simulated time. Store and CLI keep their real clocks."""
+    now = 0.0
+
+    def advance(seconds):
+        nonlocal now
+        now += seconds
+
+    monkeypatch.setattr(deadline_module, "time", SimpleNamespace(monotonic=lambda: now))
+    return advance
+
+
+def test_sync_to_external_stops_at_outbound_deadline_without_false_failure_receipts(
+    tmp_path, advance_clock,
+):
     store = _seed_store(tmp_path, count=3)
 
     class SlowUpdateBackend:
@@ -86,7 +101,7 @@ def test_sync_to_external_stops_at_outbound_deadline_without_false_failure_recei
         def update_ticket(self, remote_id: str, **changes):
             self.updated_ids.append(str(remote_id))
             self.remote[str(remote_id)].description = changes["body"]
-            time.sleep(0.32 if str(remote_id) == "101" else 0.40)
+            advance_clock(0.32 if str(remote_id) == "101" else 0.40)
 
     backend = SlowUpdateBackend()
     tickets, _, source, data = sync_core._load_tickets_for_sync(
@@ -152,7 +167,9 @@ def test_bind_backend_deadline_unwraps_inbound_observation_and_requester(monkeyp
     assert req._Requester__timeout == pytest.approx(30.0)
 
 
-def test_cli_bidirectional_sync_shares_monotonic_deadline_and_emits_json(tmp_path, monkeypatch):
+def test_cli_bidirectional_sync_shares_monotonic_deadline_and_emits_json(
+    tmp_path, monkeypatch, advance_clock,
+):
     store = _seed_store(tmp_path, count=2)
 
     class SlowOutboundBackend:
@@ -168,6 +185,8 @@ def test_cli_bidirectional_sync_shares_monotonic_deadline_and_emits_json(tmp_pat
             self.updates: list[str] = []
 
         def list_tickets(self, **kwargs):
+            # Neither phase alone exhausts 0.64s. Together they take 0.72s.
+            advance_clock(0.20)
             return [deepcopy(self.remote["101"]), deepcopy(self.remote["102"])]
 
         def get_ticket(self, remote_id: str):
@@ -176,7 +195,7 @@ def test_cli_bidirectional_sync_shares_monotonic_deadline_and_emits_json(tmp_pat
         def update_ticket(self, remote_id: str, **changes):
             self.updates.append(str(remote_id))
             self.remote[str(remote_id)].description = changes["body"]
-            time.sleep(0.32 if str(remote_id) == "101" else 0.60)
+            advance_clock(0.32 if str(remote_id) == "101" else 0.20)
 
     backend = SlowOutboundBackend()
     monkeypatch.setattr(sync_core, "_initialize_backend", lambda *args, **kwargs: backend)

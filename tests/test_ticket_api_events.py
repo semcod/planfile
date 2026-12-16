@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections import deque
 
 import pytest
 
@@ -23,6 +24,17 @@ from planfile import (
 from planfile.api import server
 
 
+@pytest.fixture
+def dashboard_store(tmp_path, monkeypatch):
+    """Exercise the real durable journal without touching the caller's project."""
+    pf = Planfile(str(tmp_path))
+    monkeypatch.setattr(server, "get_planfile", lambda: pf)
+    monkeypatch.setattr(server, "_manager", server.ConnectionManager())
+    monkeypatch.setattr(server, "_event_history", deque(maxlen=server._event_history.maxlen))
+    return pf.store
+
+
+@pytest.mark.usefixtures("dashboard_store")
 def test_watcher_skips_full_ticket_projection_when_source_files_are_unchanged(monkeypatch):
     class StopWatch(Exception):
         pass
@@ -41,6 +53,8 @@ def test_watcher_skips_full_ticket_projection_when_source_files_are_unchanged(mo
         if sleep_calls > 1:
             raise StopWatch
 
+    monkeypatch.setattr(server, "_watch_snapshot", {})
+    monkeypatch.setattr(server, "_watch_source_signature", ())
     monkeypatch.setattr(server, "_current_ticket_snapshot", snapshot)
     monkeypatch.setattr(server, "_ticket_snapshot_signature", lambda *_args: (("same",)))
     monkeypatch.setattr(server.asyncio, "sleep", sleep)
@@ -1000,10 +1014,7 @@ def test_events_api_returns_recent_events_and_filters_by_queue(tmp_path, monkeyp
     assert "created_at" in refactor_events[0]
 
 
-def test_test_event_api_broadcasts_and_records_synthetic_error():
-    server._manager.active.clear()
-    server._event_history.clear()
-
+def test_test_event_api_broadcasts_and_records_synthetic_error(dashboard_store):
     client = TestClient(server.app)
     with client.websocket_connect("/ws") as ws:
         assert ws.receive_json()["ok"] is True
@@ -1023,12 +1034,10 @@ def test_test_event_api_broadcasts_and_records_synthetic_error():
     assert event["ticket"]["execution"]["state"] == "failed"
     assert event["ticket"]["execution"]["last_error"] == "Synthetic failure"
     assert history[-1]["type"] == "dashboard.test"
+    assert len(dashboard_store.operational_events(ticket_id="TEST")) == 1
 
 
-def test_management_event_api_broadcasts_records_and_filters_by_queue():
-    server._manager.active.clear()
-    server._event_history.clear()
-
+def test_management_event_api_broadcasts_records_and_filters_by_queue(dashboard_store):
     client = TestClient(server.app)
     with client.websocket_connect("/ws") as ws:
         assert ws.receive_json()["ok"] is True
@@ -1062,12 +1071,10 @@ def test_management_event_api_broadcasts_records_and_filters_by_queue():
     assert event["details"]["ticket_id"] == "PLF-074"
     assert runtime_events[-1]["type"] == "management.event"
     assert default_events == []
+    assert len(dashboard_store.operational_events(ticket_id="PLF-074")) == 1
 
 
-def test_events_api_filters_management_events_by_ticket_id():
-    server._manager.active.clear()
-    server._event_history.clear()
-
+def test_events_api_filters_management_events_by_ticket_id(dashboard_store):
     client = TestClient(server.app)
 
     assert client.post(
@@ -1105,6 +1112,9 @@ def test_events_api_filters_management_events_by_ticket_id():
     assert events[0]["ticket_id"] == "PLF-070"
     assert events[0]["details"]["split_ticket_id"] == "PLF-077"
     assert client.get("/events?ticket_id=PLF-999").json() == []
+    assert sorted(row["event"]["ticket_id"] for row in dashboard_store.operational_events()) == [
+        "PLF-070", "PLF-074",
+    ]
 
 
 def test_tickets_api_reads_updated_store_and_disables_cache(tmp_path, monkeypatch):
