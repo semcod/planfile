@@ -1,0 +1,80 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-393",
+  "summary": "Isolate API event tests and stabilize outbound deadline checks in Planfile CI",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-393/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "tests/test_sync_outbound_deadlines.py",
+    "tests/test_ticket_api_events.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "935ef5ad47fcfb190cac7267b58dbb5c0d36f476",
+    "targetBranch": "main",
+    "outcome": "Isolate API event tests and stabilize outbound deadline checks in Planfile CI",
+    "nonGoals": [
+      "No runtime changes, repository data modifications, timeout increases, or CI policy changes."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 40,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Use a real temporary store for dashboard events and a deterministic monotonic clock in outbound deadline tests. Verify event persistence and failure receipts without relying on disk speed.",
+      "components": [
+        {
+          "name": "tests",
+          "paths": [
+            "tests/test_sync_outbound_deadlines.py",
+            "tests/test_ticket_api_events.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this ticket to restore the previous test fixtures."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_sync_outbound_deadlines.py tests/test_ticket_api_events.py"
+        ],
+        "evidence": "Synthetic dashboard events and their forensic history only affect a fresh per-test store."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_sync_outbound_deadlines.py tests/test_ticket_api_events.py"
+        ],
+        "evidence": "Assert successful and pending ticket sets against a deterministic deadline shared across sync phases."
+      }
+    ]
+  }
+}
