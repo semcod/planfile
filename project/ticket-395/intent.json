@@ -1,0 +1,73 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-395",
+  "summary": "Expose scoped retry through the Planfile CLI",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-395/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/groups/sync/commands.py",
+    "tests/test_sync_retry_cli.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "fbe2a0105ca831505d1f772ac64c1e96ba3d965a",
+    "targetBranch": "main",
+    "outcome": "Expose repeatable ticket selection in retry execution, preview and status.",
+    "nonGoals": [
+      "No network publication, scheduling or change to unscoped retry behavior."
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 45,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Pass selected ticket IDs through to the existing scoped retry worker and filter status output. Preserve current behavior with no ticket option.",
+      "components": [
+        {
+          "name": "retry-cli",
+          "paths": [
+            "planfile/cli/groups/sync/commands.py",
+            "tests/test_sync_retry_cli.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this ticket."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_sync_retry_cli.py tests/test_sync_completion.py"
+        ],
+        "evidence": "project/ticket-395/README.md"
+      }
+    ]
+  }
+}

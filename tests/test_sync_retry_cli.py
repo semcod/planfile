@@ -75,3 +75,35 @@ def test_dry_run_does_not_sleep_or_deliver(tmp_path):
     assert drain.call_count == 2
     assert all(call.kwargs['dry_run'] for call in drain.call_args_list)
     sleep.assert_not_called()
+
+
+def test_scoped_cli_retry_preview_and_status(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    pf = Planfile(str(tmp_path))
+    first = pf.create_ticket('First completion', integration=['github'])
+    second = pf.create_ticket('Other completion', integration=['github'])
+    pf.update_ticket(first.id, status='done')
+    pf.update_ticket(second.id, status='done')
+    pf.configuration.set_many({
+        'integrations.github.repo': 'owner/repo',
+        'integrations.github.sync.enqueue_on_done': True,
+    })
+    runner = CliRunner()
+    result = runner.invoke(app(), ['sync', 'retry', '--dry-run', '--ticket', first.id])
+    assert result.exit_code == 0, result.stdout
+    preview = json.loads(result.stdout)
+    assert preview['planned'] == [first.id]
+    assert preview['total_planned'] == 1
+    assert not RetryQueue(pf.store.base_dir).path.exists()
+    with patch('planfile.sync.retry.drain_retries', return_value={
+        'planned': [], 'succeeded': [], 'failed': [], 'refreshed': []
+    }) as worker:
+        result = runner.invoke(app(), ['sync', 'retry', '--ticket', first.id, '--ticket', second.id])
+    assert result.exit_code == 0
+    assert worker.call_args.kwargs['ticket_ids'] == [first.id, second.id]
+    queue = RetryQueue(pf.store.base_dir)
+    queue.enqueue('owner/repo', first.id, pf.get_ticket(first.id).model_dump(mode='json'))
+    queue.enqueue('owner/repo', second.id, pf.get_ticket(second.id).model_dump(mode='json'))
+    result = runner.invoke(app(), ['sync', 'retry', '--status', '--ticket', first.id])
+    assert result.exit_code == 0
+    assert [job['ticket_id'] for job in json.loads(result.stdout)['jobs']] == [first.id]
