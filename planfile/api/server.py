@@ -2012,6 +2012,40 @@ def get_ticket(ticket_id: str, response: Response):
     )
 
 
+@app.get("/tickets/{ticket_id}/sync/github", tags=["tickets"])
+def get_ticket_github_publication(
+    ticket_id: str,
+    response: Response,
+    dedupe_key: str | None = Query(None, min_length=1, max_length=512),
+    expected_repository: str | None = Query(None, min_length=3, max_length=256),
+    expected_digest: str | None = Query(None, pattern=r"^[a-f0-9]{64}$"),
+):
+    """Report durable proof for the current outbound issue payload."""
+    from planfile.sync.publication_status import github_publication_status
+    from planfile.utils.repository import normalize_repository
+
+    pf = get_planfile()
+    ticket = pf.get_ticket(ticket_id, repair_index=False)
+    if not ticket or (
+        dedupe_key is not None and pf._ticket_dedupe_label(dedupe_key, []) not in (ticket.labels or [])
+    ):
+        raise HTTPException(404, "ticket_publication_not_found", headers=NO_STORE_HEADERS)
+    try:
+        repository = normalize_repository(expected_repository)
+    except ValueError:
+        raise HTTPException(422, "ticket_publication_repository_invalid", headers=NO_STORE_HEADERS) from None
+    try:
+        status = github_publication_status(pf.store, ticket)
+    except (OSError, sqlite3.Error, ValueError, KeyError):
+        raise HTTPException(503, "ticket_publication_evidence_unavailable", headers=NO_STORE_HEADERS) from None
+    if repository is not None and repository != status["repository"]:
+        raise HTTPException(404, "ticket_publication_not_found", headers=NO_STORE_HEADERS)
+    if expected_digest is not None and expected_digest != status.get("payload_digest"):
+        raise HTTPException(409, "ticket_publication_revision_changed", headers=NO_STORE_HEADERS)
+    response.headers.update(NO_STORE_HEADERS)
+    return status
+
+
 @app.get("/operations", tags=["observability"])
 def list_operational_events(
     ticket_id: str | None = Query(None),
