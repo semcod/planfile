@@ -1,0 +1,88 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-391",
+  "summary": "Add offline ApiFit previews to Planfile ask without executing DSL",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-391/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/groups/dsl/commands.py",
+    "planfile/cli/groups/dsl/preview.py",
+    "tests/apifit/requirements.txt",
+    "tests/test_apifit_ask.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "ab1c76f7d011a55aa002af3bf0589484d91b34c6",
+    "targetBranch": "main",
+    "outcome": "Add offline ApiFit previews to Planfile ask without executing DSL",
+    "nonGoals": [
+      "No dispatch from previews, no global dependency or public package resolution for ApiFit."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxImplementationFiles": 4,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 1
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add an explicit preview branch before constructing the DSL executor. Restrict results to ticket lists, status filters and one ticket identifier, and keep project context separate.",
+      "components": [
+        {
+          "name": "ask",
+          "paths": [
+            "planfile/cli/groups/dsl/commands.py",
+            "planfile/cli/groups/dsl/preview.py",
+            "tests/apifit/requirements.txt",
+            "tests/test_apifit_ask.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Add offline ApiFit previews to Planfile ask without executing DSL"
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this ticket commit or omit the optional preview package."
+    },
+    "runtimeDependencies": [
+      "apifit==0.4.1 (optional offline pilot, Python 3.11+)"
+    ],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_apifit_ask.py tests/test_dsl.py tests/test_dsl_uri_commands.py tests/test_nl_dsl_llm.py tests/test_dsl_executor_error_signal.py"
+        ],
+        "evidence": "Planfile ask --preview renders Polish and English ticket queries, checks arguments, preserves the project context and supports text, JSON and YAML."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_apifit_ask.py tests/test_dsl.py tests/test_dsl_uri_commands.py tests/test_nl_dsl_llm.py tests/test_dsl_executor_error_signal.py"
+        ],
+        "evidence": "Unsupported or conflicting output and missing ApiFit stop the preview. No preview invokes a command, model or service. Existing commands remain available without ApiFit."
+      }
+    ]
+  }
+}
