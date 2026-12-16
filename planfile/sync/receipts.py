@@ -141,6 +141,16 @@ def latest_ticket_receipts(planfile_dir: Path, integration: str, repository: str
     return result
 
 
+def latest_publication_attempt(planfile_dir: Path, intent: dict) -> dict | None:
+    """Read the latest durable receipt for this exact outbound intent."""
+    for receipt in reversed(_read(receipt_path(planfile_dir, intent["integration"]))):
+        if all(receipt.get(key) == intent[key] for key in (
+            "idempotency_key", "integration", "repository", "ticket_id", "payload_digest"
+        )):
+            return receipt
+    return None
+
+
 def successful_receipt(planfile_dir: Path, integration: str, idempotency_key: str) -> dict | None:
     """Return a prior success for an exact payload, if one exists."""
     path = receipt_path(planfile_dir, integration)
