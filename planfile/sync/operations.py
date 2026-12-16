@@ -1311,19 +1311,10 @@ def _warn_lifecycle_conflict(planfile_id: str, local_status, ext_data: dict) -> 
     )
 
 
-def _update_local_ticket(
-    sprint: dict,
-    backlog: dict,
-    planfile_id: str,
-    ext_data: dict,
-    updated_count: int,
-    integration_name: str,
-    publish_to: list[str] | None,
-    store=None,
-    observed_updated_at: dict[str, str | None] | None = None,
-) -> int:
-    """Update an existing local ticket from external data."""
-    _reject_github_pull_request_url(integration_name, ext_data.get("url"))
+def _inbound_fields(
+    ext_data: dict, integration_name: str, planfile_id: str, publish_to: list[str] | None
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Build the backend reference and the fields an inbound ticket sets locally."""
     backend_ref = {
         key: value
         for key, value in {
@@ -1343,16 +1334,29 @@ def _update_local_ticket(
         "integration": _integration_routes(integration_name, publish_to),
         "metadata": ext_data.get("metadata") or {},
     }
+    return backend_ref, update_fields
 
+
+def _locate_local_ticket(
+    sprint: dict, backlog: dict, planfile_id: str
+) -> tuple[dict[str, Any], str] | None:
+    """Return the local ticket and its default sprint, or None when it is not tracked."""
     if planfile_id in sprint.get("tickets", {}):
-        ticket = sprint["tickets"][planfile_id]
-        default_sprint = str(sprint.get("id") or "current")
-    elif planfile_id in backlog.get("tickets", {}):
-        ticket = backlog["tickets"][planfile_id]
-        default_sprint = str(backlog.get("id") or "backlog")
-    else:
-        return updated_count
+        return sprint["tickets"][planfile_id], str(sprint.get("id") or "current")
+    if planfile_id in backlog.get("tickets", {}):
+        return backlog["tickets"][planfile_id], str(backlog.get("id") or "backlog")
+    return None
 
+
+def _merge_inbound_state(
+    ext_data: dict,
+    integration_name: str,
+    ticket: dict[str, Any],
+    update_fields: dict[str, Any],
+    planfile_id: str,
+    backend_ref: dict[str, Any],
+) -> None:
+    """Resolve status, labels and sync references against the current local ticket."""
     update_fields["status"] = _inbound_status(ext_data, integration_name, ticket.get("status"))
     if integration_name == "github":
         _warn_lifecycle_conflict(planfile_id, update_fields["status"], ext_data)
@@ -1370,6 +1374,19 @@ def _update_local_ticket(
     sync = deepcopy(ticket.get("sync") or {})
     sync[integration_name] = backend_ref
     update_fields["sync"] = sync
+
+
+def _apply_inbound_update(
+    default_sprint: str,
+    ext_data: dict,
+    integration_name: str,
+    observed_updated_at: dict[str, str | None] | None,
+    planfile_id: str,
+    store: Any,
+    ticket: dict[str, Any],
+    update_fields: dict[str, Any],
+) -> bool:
+    """Write the inbound fields; return False when the stored ticket already matches."""
     if store is not None:
         changes = {key: value for key, value in update_fields.items()
                    if key != "id" and ticket.get(key) != value}
@@ -1377,7 +1394,7 @@ def _update_local_ticket(
         if not has_inner_id:
             changes["id"] = planfile_id
         if not changes:
-            return updated_count
+            return False
         execution = ticket.get("execution") or {}
         if ("status" in changes and changes["status"] in {"done", "canceled", "blocked", "failed"}
                 and (execution.get("state") in {"running", "in_progress"}
@@ -1404,6 +1421,53 @@ def _update_local_ticket(
     else:
         ticket.update(update_fields)
         ticket.setdefault("sprint", default_sprint)
+    return True
+
+
+def _update_local_ticket(
+    sprint: dict,
+    backlog: dict,
+    planfile_id: str,
+    ext_data: dict,
+    updated_count: int,
+    integration_name: str,
+    publish_to: list[str] | None,
+    store=None,
+    observed_updated_at: dict[str, str | None] | None = None,
+) -> int:
+    """Update an existing local ticket from external data."""
+    _reject_github_pull_request_url(integration_name, ext_data.get("url"))
+    backend_ref, update_fields = _inbound_fields(
+        ext_data,
+        integration_name,
+        planfile_id,
+        publish_to,
+    )
+
+    located = _locate_local_ticket(sprint, backlog, planfile_id)
+    if located is None:
+        return updated_count
+    ticket, default_sprint = located
+
+    _merge_inbound_state(
+        ext_data,
+        integration_name,
+        ticket,
+        update_fields,
+        planfile_id,
+        backend_ref,
+    )
+    if not _apply_inbound_update(
+        default_sprint,
+        ext_data,
+        integration_name,
+        observed_updated_at,
+        planfile_id,
+        store,
+        ticket,
+        update_fields,
+    ):
+        return updated_count
 
     console.print(f"  ✓ Updated: {planfile_id} from {ext_data['id']}")
     return updated_count + 1
