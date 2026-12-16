@@ -60,7 +60,7 @@ class RetryQueue:
         with self._write() as db:
             old = db.execute('SELECT * FROM retry_jobs WHERE repository=? AND ticket_id=?',
                              (repository, ticket_id)).fetchone()
-            if old is not None and old['payload_digest'] == digest and not (force and old['state'] == 'succeeded'):
+            if old is not None and old['payload_digest'] == digest and old['state'] not in {'cancelled', 'cancel_requested'} and not (force and old['state'] == 'succeeded'):
                 return old['revision']
             revision = old['revision'] + 1 if old else 1
             # A replacement payload stays pending, so later edits must retain
@@ -77,6 +77,40 @@ class RetryQueue:
                 lease_until=NULL, worker_token=NULL, last_error=excluded.last_error''',
                        (repository, ticket_id, digest, revision, attempts, next_attempt, last_error))
             return revision
+
+    def cancel_ticket(self, ticket_id: str) -> int:
+        """Fence queued or claimed work following an explicit local-only decision."""
+        if not self.path.exists():
+            return 0
+        with self._write() as db:
+            result = db.execute("""UPDATE retry_jobs SET
+                state=CASE WHEN state='running' THEN 'cancel_requested' ELSE 'cancelled' END,
+                revision=revision+1, lease_until=NULL, worker_token=NULL, last_error=NULL
+                WHERE ticket_id=? AND state IN ('pending', 'failed', 'running')""", (ticket_id,))
+            return result.rowcount
+
+    def claim_active(self, job: dict, *, now: float | None = None) -> bool:
+        """Recheck a claim immediately before invoking an external sender."""
+        now = time.time() if now is None else now
+        if not self.path.exists():
+            return False
+        with closing(sqlite3.connect(self.path.as_uri() + '?mode=ro', uri=True, timeout=5)) as db:
+            row = db.execute("""SELECT 1 FROM retry_jobs
+                WHERE repository=? AND ticket_id=? AND revision=?
+                AND worker_token=? AND state='running' AND lease_until>?""",
+                (job['repository'], job['ticket_id'], job['revision'], job['worker_token'], now)).fetchone()
+            return row is not None
+
+    def cancel_claimed(self, job: dict, *, now: float | None = None) -> bool:
+        """Cancel only the exact live claim, preserving any newer retry revision."""
+        now = time.time() if now is None else now
+        with self._write() as db:
+            result = db.execute("""UPDATE retry_jobs SET state='cancelled', revision=revision+1,
+                lease_until=NULL, worker_token=NULL, last_error=NULL
+                WHERE repository=? AND ticket_id=? AND revision=?
+                AND worker_token=? AND state='running' AND lease_until>?""",
+                (job['repository'], job['ticket_id'], job['revision'], job['worker_token'], now))
+            return result.rowcount == 1
 
     def cooldowns(self) -> dict[str, float]:
         """Read repository deadlines without migrating an old journal."""
@@ -205,7 +239,7 @@ def drain_retries(pf, *, max_tickets: int = 2, dry_run: bool = False,
     repository = normalize_repository(repository_override or repository) if repository_override or repository else None
     queue = RetryQueue(Path(pf.store.base_dir))
     clock = time.time() if now is None else now
-    from planfile.sync.completion import reconcile_completions
+    from planfile.sync.completion import local_only_completion, reconcile_completions
 
     try:
         recovered = reconcile_completions(pf, queue, repository, dry_run=dry_run, now=now, ticket_ids=ticket_ids) if recover_completions else []
@@ -221,7 +255,7 @@ def drain_retries(pf, *, max_tickets: int = 2, dry_run: bool = False,
         j['state'] in {'pending', 'failed'} and j['next_attempt_at'] <= clock
     ) or (j['state'] == 'running' and j['lease_until'] <= clock))]
     if dry_run:
-        planned = list(dict.fromkeys([j['ticket_id'] for j in due] + recovered))
+        planned = list(dict.fromkeys([j['ticket_id'] for j in due if j['repository'] != repository or not local_only_completion(pf.get_ticket(j['ticket_id']))] + recovered))
         return {'planned': planned[:max_tickets], 'total_planned': len(planned),
                 'succeeded': [], 'failed': [], 'refreshed': []}
     result = {'planned': [], 'succeeded': [], 'failed': [], 'refreshed': []}
@@ -241,12 +275,23 @@ def drain_retries(pf, *, max_tickets: int = 2, dry_run: bool = False,
             if repository != job['repository']:
                 raise ValueError('sync_retry_repository_changed')
             ticket = pf.get_ticket(ident)
-            if ticket is None or 'github' not in (ticket.integration or []):
+            if ticket is None:
+                raise ValueError('sync_retry_ticket_route_missing')
+            if local_only_completion(ticket):
+                if queue.cancel_claimed(job, now=now):
+                    result.setdefault('cancelled', []).append(ident)
+                else:
+                    result['refreshed'].append(ident)
+                continue
+            if 'github' not in (ticket.integration or []):
                 raise ValueError('sync_retry_ticket_route_missing')
             payload = ticket.model_dump(mode='json')
             digest = publish_intent(ident, payload, 'github', repository)['payload_digest']
             if digest != job['payload_digest']:
                 queue.enqueue(repository, ident, payload, now=now)
+                result['refreshed'].append(ident)
+                continue
+            if not queue.claim_active(job, now=now):
                 result['refreshed'].append(ident)
                 continue
             if deliver is None:
@@ -267,8 +312,10 @@ def drain_retries(pf, *, max_tickets: int = 2, dry_run: bool = False,
             if current_payload is None or publish_intent(
                 ident, current_payload, 'github', repository
             )['payload_digest'] != job['payload_digest']:
-                if current_payload is not None:
+                if current_payload is not None and not local_only_completion(current):
                     queue.enqueue(repository, ident, current_payload, now=now)
+                elif current_payload is not None:
+                    queue.cancel_claimed(job, now=now)
                 result['refreshed'].append(ident)
             elif queue.finish(job, now=now):
                 result['succeeded'].append(ident)

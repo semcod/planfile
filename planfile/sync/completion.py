@@ -9,6 +9,8 @@ from planfile.core.configuration import ConfigurationManager
 from planfile.sync.receipts import publish_intent
 from planfile.sync.state import normalize_repository
 
+LOCAL_COMPLETION_KEY = '_planfile_local_completion'
+
 
 def _completion_repository(store) -> str | None:
     # Reuse the safe config reader: no dotenv/environment mutation or credentials.
@@ -23,9 +25,20 @@ def _completion_repository(store) -> str | None:
     return repository
 
 
+def local_only_completion(ticket) -> bool:
+    """Read the durable explicit local-only completion decision."""
+    return bool(ticket is not None and (ticket.sync or {}).get(LOCAL_COMPLETION_KEY) is True)
+
+
 def enqueue_completion(store, ticket) -> bool:
     """Coalesce a committed done payload into the existing local retry journal."""
-    if ticket is None or ticket.status != 'done' or 'github' not in (ticket.integration or []):
+    if ticket is None or ticket.status != 'done':
+        return False
+    if local_only_completion(ticket):
+        from planfile.sync.retry import RetryQueue
+        RetryQueue(store.base_dir).cancel_ticket(ticket.id)
+        return False
+    if 'github' not in (ticket.integration or []):
         return False
     repository = _completion_repository(store)
     if repository is None:
@@ -57,7 +70,7 @@ def reconcile_completions(pf, queue, repository, *, dry_run=False, now=None, tic
         # A stale scan must not replace a newer queued edit or reset its retry.
         with nullcontext() if dry_run else pf.store.mutation_lock():
             ticket = pf.get_ticket(observed.id, repair_index=False)
-            if ticket is None or ticket.status != 'done' or 'github' not in (ticket.integration or []):
+            if ticket is None or ticket.status != 'done' or 'github' not in (ticket.integration or []) or local_only_completion(ticket):
                 continue
             payload = ticket.model_dump(mode='json')
             digest = publish_intent(ticket.id, payload, 'github', repository)['payload_digest']
