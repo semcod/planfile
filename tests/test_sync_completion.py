@@ -214,3 +214,32 @@ def test_new_content_cannot_bypass_existing_provider_cooldown(context, monkeypat
     assert queue.claim(now=10**12 + 239) is None
     retry = queue.claim(now=10**12 + 240)
     assert retry['revision'] == 3 and retry['attempts'] == 2
+
+
+def test_scoped_recovery_never_queues_unrelated_completions(context):
+    pf, queue = context
+    first = pf.create_ticket('First completion', integration=['github'])
+    second = pf.create_ticket('Unrelated completion', integration=['github'])
+    pf.update_ticket(first.id, status='done')
+    pf.update_ticket(second.id, status='done')
+    enable(pf)
+    delivered = []
+    result = drain_retries(
+        pf, ticket_ids=[first.id], max_tickets=1,
+        deliver=lambda pf, t, repo: (delivered.append(t.id) or OutboundSyncResult(succeeded=(t.id,))),
+    )
+    assert result['succeeded'] == [first.id]
+    assert delivered == [first.id]
+    assert not queue.entries(second.id)
+
+
+def test_dry_run_reports_total_beyond_batch_limit(context):
+    pf, queue = context
+    tickets = [pf.create_ticket('Completion ' + str(i), integration=['github']) for i in range(3)]
+    for ticket in tickets:
+        pf.update_ticket(ticket.id, status='done')
+    enable(pf)
+    result = drain_retries(pf, dry_run=True, max_tickets=2, deliver=lambda *a: pytest.fail('network'))
+    assert len(result['planned']) == 2
+    assert result['total_planned'] == 3
+    assert not queue.path.exists()

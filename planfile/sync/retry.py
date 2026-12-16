@@ -208,7 +208,7 @@ def drain_retries(pf, *, max_tickets: int = 2, dry_run: bool = False,
     from planfile.sync.completion import reconcile_completions
 
     try:
-        recovered = reconcile_completions(pf, queue, repository, dry_run=dry_run, now=now) if recover_completions else []
+        recovered = reconcile_completions(pf, queue, repository, dry_run=dry_run, now=now, ticket_ids=ticket_ids) if recover_completions else []
     except Exception:
         # Local commit/enqueue recovery failed. Do not expose config/SQL errors
         # or claim that any remote ticket completed.
@@ -222,7 +222,7 @@ def drain_retries(pf, *, max_tickets: int = 2, dry_run: bool = False,
     ) or (j['state'] == 'running' and j['lease_until'] <= clock))]
     if dry_run:
         planned = list(dict.fromkeys([j['ticket_id'] for j in due] + recovered))
-        return {'planned': planned[:max_tickets],
+        return {'planned': planned[:max_tickets], 'total_planned': len(planned),
                 'succeeded': [], 'failed': [], 'refreshed': []}
     result = {'planned': [], 'succeeded': [], 'failed': [], 'refreshed': []}
     backend = None

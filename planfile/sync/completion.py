@@ -36,7 +36,7 @@ def enqueue_completion(store, ticket) -> bool:
     return True
 
 
-def reconcile_completions(pf, queue, repository, *, dry_run=False, now=None) -> list[str]:
+def reconcile_completions(pf, queue, repository, *, dry_run=False, now=None, ticket_ids=None) -> list[str]:
     """Recover commit/enqueue crash gaps within one opted-in project.
 
     Same-digest pending, failed, running and succeeded records are untouched.
@@ -49,7 +49,10 @@ def reconcile_completions(pf, queue, repository, *, dry_run=False, now=None) -> 
     if configured != repository:
         raise ValueError('sync_completion_repository_changed')
     pending = []
+    selected = None if ticket_ids is None else set(ticket_ids)
     for observed in pf.list_tickets(sprint='all', status='done'):
+        if selected is not None and observed.id not in selected:
+            continue
         # Read the current revision under the same lock as completion enqueue.
         # A stale scan must not replace a newer queued edit or reset its retry.
         with nullcontext() if dry_run else pf.store.mutation_lock():

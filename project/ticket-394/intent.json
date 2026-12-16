@@ -1,0 +1,75 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-394",
+  "summary": "Bound and expose completion recovery scope before GitHub publication",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-394/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/sync/completion.py",
+    "planfile/sync/retry.py",
+    "tests/test_sync_completion.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "c559299b156ec463220562dbb73e6ded5b45e70e",
+    "targetBranch": "main",
+    "outcome": "Scope recovery to explicitly selected tickets and report the full dry-run candidate count.",
+    "nonGoals": [
+      "No network publication or change to unscoped recovery semantics."
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 45,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Apply the existing ticket selection before recovery enqueues, and disclose the complete unique candidate count while retaining the existing bounded planned list.",
+      "components": [
+        {
+          "name": "completion-recovery",
+          "paths": [
+            "planfile/sync/completion.py",
+            "planfile/sync/retry.py",
+            "tests/test_sync_completion.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this ticket."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_sync_completion.py"
+        ],
+        "evidence": "project/ticket-394/README.md"
+      }
+    ]
+  }
+}
