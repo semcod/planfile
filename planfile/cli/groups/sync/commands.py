@@ -33,7 +33,8 @@ def retry_cmd(
     cycles: int = typer.Option(1, '--cycles', min=1, max=100, help='Bounded polling cycles; opt in explicitly'),
     interval: float = typer.Option(30, '--interval', min=1, max=3600, help='Seconds between cycles'),
     dry_run: bool = typer.Option(False, '--dry-run', help='Preview due jobs without claiming or publishing'),
-    status_only: bool = typer.Option(False, '--status', help='Show all retry states without network effects'),
+    status_only: bool = typer.Option(False, '--status', help='Show retry states without network effects'),
+    ticket_ids: list[str] = typer.Option([], '--ticket', help='Retry only these local ticket IDs; repeat for multiple tickets'),
 ) -> None:
     """Retry queued GitHub autosync with revision fencing and persisted cooldowns.
 
@@ -42,6 +43,7 @@ def retry_cmd(
     integrations.github.sync.enqueue_on_done=true also queues local completions.
     This explicit worker recovers missed done events before bounded delivery.
     --dry-run previews recovery without writes; --status only reads existing jobs.
+    --ticket scopes both recovery and delivery and can be repeated.
     """
     import json
 
@@ -50,11 +52,18 @@ def retry_cmd(
 
     pf = Planfile(directory)
     if status_only:
-        print(json.dumps({'jobs': RetryQueue(Path(pf.store.base_dir)).entries()}))
+        jobs = RetryQueue(Path(pf.store.base_dir)).entries()
+        if ticket_ids:
+            selected = set(ticket_ids)
+            jobs = [job for job in jobs if job['ticket_id'] in selected]
+        print(json.dumps({'jobs': jobs}))
         return
     failed = False
     for cycle in range(cycles):
-        result = drain_retries(pf, max_tickets=max_tickets, dry_run=dry_run)
+        options = {'max_tickets': max_tickets, 'dry_run': dry_run}
+        if ticket_ids:
+            options['ticket_ids'] = ticket_ids
+        result = drain_retries(pf, **options)
         print(json.dumps(result))
         failed = failed or bool(result['failed'])
         if not dry_run and cycle + 1 < cycles:
