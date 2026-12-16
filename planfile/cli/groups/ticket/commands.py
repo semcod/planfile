@@ -992,7 +992,12 @@ def _emit_transition(pf, action, ticket, **details):
 
 
 def ticket_update(ticket_id: str=typer.Argument(..., help='Ticket ID'), status: str | None=typer.Option(None, help='New status'), priority: str | None=typer.Option(None, '-p', '--priority'), name: str | None=typer.Option(None, help='New name'), description: str | None=typer.Option(None, '-d', '--description', help='New description (replaces existing)'), note: str | None=typer.Option(None, '-n', '--note', help='Append a note to outputs.notes (additive, does NOT replace description)'), sync: bool | None=typer.Option(None, '--sync/--no-sync', help='Auto-sync to configured integrations after update (defaults to local-only; prints a notice for synced tickets unless --no-sync is set)'), sync_dry_run: bool=typer.Option(False, '--sync-dry-run', help='Preview sync without making changes')) -> None:
-    """Update ticket fields. `--note` appends to outputs.notes without replacing other fields."""
+    """Update ticket fields. `--note` appends without replacing other fields.
+
+    Explicit --no-sync on a completed ticket records local-only intent and
+    cancels pending GitHub retries. A running attempt may already have sent
+    data and is marked cancel_requested for reconciliation.
+    """
     from planfile import Planfile
     sync = sync.default if hasattr(sync, 'default') else sync
     pf = Planfile.auto_discover()
@@ -1005,6 +1010,7 @@ def ticket_update(ticket_id: str=typer.Argument(..., help='Ticket ID'), status: 
         updates['name'] = name
     if description is not None:
         updates['description'] = description
+    current = None
     if note:
         # Read the ticket first so we can append to its existing notes.
         current = pf.get_ticket(ticket_id)
@@ -1015,7 +1021,28 @@ def ticket_update(ticket_id: str=typer.Argument(..., help='Ticket ID'), status: 
     if not updates:
         console.print('[yellow]⚠[/yellow] No updates specified.')
         raise typer.Exit(1)
-    ticket = pf.update_ticket(ticket_id, **updates)
+    # Keep an explicit local-only decision in the same committed ticket payload,
+    # so a later recovery scan cannot resurrect the completion.
+    expected_updated_at = None
+    if sync is False or (sync is True and not sync_dry_run):
+        from planfile.sync.completion import LOCAL_COMPLETION_KEY
+
+        if current is None:
+            current = pf.get_ticket(ticket_id)
+        if current is None:
+            console.print(f'[red]✗[/red] Ticket {ticket_id} not found.')
+            raise typer.Exit(1)
+        sync_state = dict(current.sync or {})
+        prior = sync_state.get(LOCAL_COMPLETION_KEY) is True
+        local_only = sync is False and (status == 'done' or (status is None and current.status == 'done'))
+        if local_only:
+            sync_state[LOCAL_COMPLETION_KEY] = True
+        elif sync is True and not sync_dry_run:
+            sync_state.pop(LOCAL_COMPLETION_KEY, None)
+        if local_only != prior and (local_only or sync is True):
+            updates['sync'] = sync_state
+            expected_updated_at = current.updated_at
+    ticket = pf.update_ticket(ticket_id, expected_updated_at=expected_updated_at, **updates)
     if not ticket:
         console.print(f'[red]✗[/red] Ticket {ticket_id} not found.')
         raise typer.Exit(1)
