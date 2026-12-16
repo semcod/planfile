@@ -3,6 +3,7 @@
 import json
 from unittest.mock import patch
 
+import pytest
 import typer
 from typer.testing import CliRunner
 
@@ -107,3 +108,144 @@ def test_scoped_cli_retry_preview_and_status(tmp_path, monkeypatch):
     result = runner.invoke(app(), ['sync', 'retry', '--status', '--ticket', first.id])
     assert result.exit_code == 0
     assert [job['ticket_id'] for job in json.loads(result.stdout)['jobs']] == [first.id]
+
+
+@pytest.mark.parametrize('storage', ['yaml', 'sharded-yaml'])
+def test_explicit_local_completion_survives_recovery_and_cancels_pending(tmp_path, monkeypatch, storage):
+    monkeypatch.chdir(tmp_path)
+    pf = Planfile(str(tmp_path))
+    if storage == 'sharded-yaml':
+        pf.store.migrate_to_sharded_yaml(shard_size=100)
+    pf.configuration.set_many({
+        'integrations.github.repo': 'owner/repo',
+        'integrations.github.sync.enqueue_on_done': True,
+    })
+    ticket = pf.create_ticket('Offline-only completion', integration=['github'])
+    queue = RetryQueue(pf.store.base_dir)
+    queue.enqueue('owner/repo', ticket.id, ticket.model_dump(mode='json'))
+    result = CliRunner().invoke(app(), ['ticket', 'update', ticket.id, '--status', 'done', '--no-sync'])
+    assert result.exit_code == 0, (result.stdout, result.exception)
+    assert Planfile(str(tmp_path)).get_ticket(ticket.id).status == 'done'
+    assert queue.entries(ticket.id)[0]['state'] == 'cancelled'
+    from planfile.sync.retry import drain_retries
+    result = drain_retries(Planfile(str(tmp_path)), dry_run=True)
+    assert ticket.id not in result['planned']
+    result = drain_retries(Planfile(str(tmp_path)), deliver=lambda *a: (_ for _ in ()).throw(AssertionError('network')))
+    assert not result['succeeded'] and not result['failed']
+    assert queue.entries(ticket.id)[0]['state'] == 'cancelled'
+
+
+def test_local_completion_without_queue_is_not_recovered_and_can_be_reenabled(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    pf = Planfile(str(tmp_path))
+    pf.configuration.set_many({
+        'integrations.github.repo': 'owner/repo',
+        'integrations.github.sync.enqueue_on_done': True,
+    })
+    ticket = pf.create_ticket('Local completion', integration=['github'])
+    runner = CliRunner()
+    result = runner.invoke(app(), ['ticket', 'update', ticket.id, '--status', 'done', '--no-sync'])
+    assert result.exit_code == 0, (result.stdout, result.exception)
+    queue = RetryQueue(pf.store.base_dir)
+    assert not queue.path.exists()
+    from planfile.sync.retry import drain_retries
+    assert ticket.id not in drain_retries(Planfile(str(tmp_path)), dry_run=True)['planned']
+    assert not queue.path.exists()
+    with patch('planfile.cli.groups.ticket.commands._auto_sync') as send:
+        result = runner.invoke(app(), ['ticket', 'update', ticket.id, '--note', 'Approved for synchronization', '--sync'])
+    assert result.exit_code == 0, (result.stdout, result.exception)
+    assert send.call_count == 1
+    assert queue.entries(ticket.id)[0]['state'] == 'pending'
+
+
+def test_local_decision_fences_previously_claimed_job(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    pf = Planfile(str(tmp_path))
+    pf.configuration.set_many({
+        'integrations.github.repo': 'owner/repo',
+        'integrations.github.sync.enqueue_on_done': True,
+    })
+    ticket = pf.create_ticket('Claimed completion', integration=['github'])
+    queue = RetryQueue(pf.store.base_dir)
+    queue.enqueue('owner/repo', ticket.id, ticket.model_dump(mode='json'))
+    claimed = queue.claim()
+    assert claimed is not None
+    result = CliRunner().invoke(app(), ['ticket', 'update', ticket.id, '--status', 'done', '--no-sync'])
+    assert result.exit_code == 0, (result.stdout, result.exception)
+    assert not queue.finish(claimed)
+    assert queue.entries(ticket.id)[0]['state'] == 'cancel_requested'
+    with patch('planfile.cli.groups.ticket.commands._auto_sync'):
+        result = CliRunner().invoke(app(), ['ticket', 'update', ticket.id, '--note', 'Approved', '--sync'])
+    assert result.exit_code == 0, (result.stdout, result.exception)
+    assert queue.entries(ticket.id)[0]['state'] == 'pending'
+    assert not queue.cancel_claimed(claimed)
+    assert queue.entries(ticket.id)[0]['state'] == 'pending'
+
+
+def test_local_completion_survives_queue_cancellation_failure(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    pf = Planfile(str(tmp_path))
+    pf.configuration.set_many({
+        'integrations.github.repo': 'owner/repo',
+        'integrations.github.sync.enqueue_on_done': True,
+    })
+    ticket = pf.create_ticket('Cancel failure', integration=['github'])
+    queue = RetryQueue(pf.store.base_dir)
+    queue.enqueue('owner/repo', ticket.id, ticket.model_dump(mode='json'))
+    with patch.object(RetryQueue, 'cancel_ticket', side_effect=OSError('private detail')):
+        with pytest.warns(RuntimeWarning, match='sync_completion_enqueue_failed'):
+            result = CliRunner().invoke(app(), ['ticket', 'update', ticket.id, '--status', 'done', '--no-sync'])
+    assert result.exit_code == 0, (result.stdout, result.exception)
+    assert queue.entries(ticket.id)[0]['state'] == 'pending'
+    from planfile.sync.retry import drain_retries
+    restarted = Planfile(str(tmp_path))
+    assert ticket.id not in drain_retries(restarted, dry_run=True)['planned']
+    result = drain_retries(restarted, deliver=lambda *a: pytest.fail('network'))
+    assert result['cancelled'] == [ticket.id]
+    assert queue.entries(ticket.id)[0]['state'] == 'cancelled'
+    with patch('planfile.cli.groups.ticket.commands._auto_sync') as send:
+        result = CliRunner().invoke(app(), ['ticket', 'update', ticket.id, '--note', 'Approved', '--sync'])
+    assert result.exit_code == 0, (result.stdout, result.exception)
+    assert send.call_count == 1
+    assert queue.entries(ticket.id)[0]['state'] == 'pending'
+
+
+def test_local_decision_after_worker_read_fences_before_delivery(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    pf = Planfile(str(tmp_path))
+    pf.configuration.set_many({
+        'integrations.github.repo': 'owner/repo',
+        'integrations.github.sync.enqueue_on_done': True,
+    })
+    ticket = pf.create_ticket('Decision races a worker', integration=['github'])
+    queue = RetryQueue(pf.store.base_dir)
+    queue.enqueue('owner/repo', ticket.id, ticket.model_dump(mode='json'))
+    read_ticket = pf.get_ticket
+    def stale_read(ticket_id, **kwargs):
+        snapshot = read_ticket(ticket_id, **kwargs)
+        changed = CliRunner().invoke(app(), ['ticket', 'update', ticket.id, '--status', 'done', '--no-sync'])
+        assert changed.exit_code == 0, (changed.stdout, changed.exception)
+        return snapshot
+    from planfile.sync.retry import drain_retries
+    with patch.object(pf, 'get_ticket', side_effect=stale_read):
+        result = drain_retries(pf, recover_completions=False,
+            deliver=lambda *a: (_ for _ in ()).throw(AssertionError('network')))
+    assert result['refreshed'] == [ticket.id]
+    assert not result['succeeded'] and not result['failed']
+    assert queue.entries(ticket.id)[0]['state'] == 'cancel_requested'
+
+
+def test_local_completion_cancels_job_after_github_route_removed(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    pf = Planfile(str(tmp_path))
+    pf.configuration.set_many({
+        'integrations.github.repo': 'owner/repo',
+        'integrations.github.sync.enqueue_on_done': True,
+    })
+    ticket = pf.create_ticket('Removed route', integration=['github'])
+    queue = RetryQueue(pf.store.base_dir)
+    queue.enqueue('owner/repo', ticket.id, ticket.model_dump(mode='json'))
+    pf.update_ticket(ticket.id, integration=[])
+    result = CliRunner().invoke(app(), ['ticket', 'update', ticket.id, '--status', 'done', '--no-sync'])
+    assert result.exit_code == 0, (result.stdout, result.exception)
+    assert queue.entries(ticket.id)[0]['state'] == 'cancelled'
