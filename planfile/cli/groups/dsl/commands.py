@@ -127,30 +127,71 @@ def ask_run(
     preview_only: bool = typer.Option(
         False, "--preview", help="Preview a ticket list or lookup with optional ApiFit. Never execute it."
     ),
+    explain: bool = typer.Option(False, "--explain", help="Explain the read without executing it."),
+    json_output: bool = typer.Option(False, "--json", help="Return machine-readable JSON."),
+    confirm: bool = typer.Option(False, "--confirm", help="Approve one explicit ticket mutation in this project."),
 ) -> None:
-    """Execute a natural language request or preview a read-only ticket command."""
-    if preview_only:
-        from planfile.cli.groups.dsl.preview import preview
+    """Read project tickets. Changes require an explicit command and --confirm."""
+    from planfile.cli.groups.dsl.ask_read import queue_path, read, render, resolve
+    from planfile.project_paths import (
+        RepositoryRoutingError,
+        canonical_project_root,
+        is_operational_store_enabled,
+    )
 
-        try:
-            data = preview(query, project)
-        except ValueError as exc:
-            typer.echo(f"planfile ask: {exc}", err=True)
-            raise typer.Exit(2) from exc
-        if fmt == "json":
-            typer.echo(json.dumps(data, ensure_ascii=False))
-        elif fmt == "yaml":
-            typer.echo(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), nl=False)
-        elif fmt == "text":
-            typer.echo(f"Preview only (cwd={project!r})")
-            typer.echo(" ".join(data["argv"]))
-        else:
-            raise typer.BadParameter("Choose text, json or yaml", param_hint="--format")
-        return
+    if json_output:
+        fmt = "json"
+    if fmt not in {"text", "json", "yaml"}:
+        raise typer.BadParameter("Choose text, json or yaml", param_hint="--format")
+    if confirm and (preview_only or explain):
+        raise typer.BadParameter("--confirm conflicts with --preview and --explain")
+    help_query = query.strip().casefold() == "help"
+    try:
+        if not help_query or preview_only or explain or confirm:
+            from planfile.dsl.parser import DSLParser
+
+            cmd = DSLParser().parse(query)
+            mutation = cmd.object_type == "ticket" and cmd.verb in {
+                "create", "update", "set", "move", "done", "start", "block", "delete"
+            }
+            if confirm:
+                if not cmd.is_valid or not mutation or not cmd.target:
+                    raise ValueError("--confirm wymaga jednej jawnej operacji na zadaniu.")
+                base = queue_path(project)
+                if not is_operational_store_enabled(project) and base.parent != canonical_project_root(project):
+                    raise ValueError(f"Potwierdź zmianę w katalogu właściciela kolejki przez --project {base.parent}")
+            else:
+                if mutation:
+                    raise ValueError("Zmiana wymaga ponowienia polecenia z --confirm.")
+                data = resolve(query, project, allow_model=not (no_fallback or preview_only),
+                               require_package=preview_only)
+                if explain:
+                    data["explanation"] = (
+                        f"{data.get('source', 'ApiFit')} → {data['operation']}. "
+                        "Odczyt lokalny. Nie wykonano polecenia."
+                    )
+                elif not preview_only:
+                    data = read(data)
+                if fmt == "json":
+                    typer.echo(json.dumps(data, ensure_ascii=False))
+                elif fmt == "yaml":
+                    typer.echo(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), nl=False)
+                else:
+                    typer.echo(render(data))
+                    if explain:
+                        typer.echo(data["explanation"])
+                return
+    except (ValueError, OSError, yaml.YAMLError, RepositoryRoutingError) as exc:
+        message = "Nieprawidłowy YAML kolejki." if isinstance(exc, yaml.YAMLError) else str(exc)
+        typer.echo(f"planfile ask: {message}", err=True)
+        raise typer.Exit(2) from exc
 
     from planfile.dsl import DSLExecutor
     executor = DSLExecutor(project_path=project)
-    result = executor.run(query, allow_llm_fallback=not no_fallback)
+    if confirm:
+        result = executor.execute(cmd)
+    else:
+        result = executor.run("help", allow_llm_fallback=False)
 
     if fmt == "json":
         print(json.dumps(result.to_dict(), indent=2, default=str))
@@ -165,7 +206,7 @@ def ask_run(
         else:
             console.print(f"[red]✗[/red] {result.error}")
 
-    if fail_on_error and not result.ok:
+    if (confirm or fail_on_error) and not result.ok:
         raise typer.Exit(1)
 
 
