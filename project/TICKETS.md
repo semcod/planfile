@@ -290,5 +290,7 @@ This file indexes governance tickets without taking ownership of
 | **ticket-393** | [`README.md`](./ticket-393/README.md) | - | - | - | - | - |
 | **ticket-394** | [`README.md`](./ticket-394/README.md) | - | - |  [`ai-codex.md`](./ticket-394/ai-codex.md) | - | - |
 | **ticket-395** | [`README.md`](./ticket-395/README.md) | - | - |  [`ai-codex.md`](./ticket-395/ai-codex.md) | - | - |
-| **ticket-396** | [`README.md`](./ticket-396/README.md) | - | - | - | - | - |
+| **ticket-396** | [`README.md`](./ticket-396/README.md) | - | - |  [`ai-codex.md`](./ticket-396/ai-codex.md) | - | - |
+| **ticket-397** | [`README.md`](./ticket-397/README.md) | - | - | - | - | - |
+| **ticket-398** | [`README.md`](./ticket-398/README.md) | - | - | - | - | - |
 <!-- AUTO:TICKET_INDEX:END -->
