@@ -124,8 +124,30 @@ def ask_run(
     fmt: str = typer.Option("text", "--format", "-f", help="Output format: text | json | yaml"),
     no_fallback: bool = typer.Option(False, "--no-fallback", help="Disable LLM translation fallback"),
     fail_on_error: bool = typer.Option(False, "--fail-on-error", help="Exit with code 1 if command fails"),
+    preview_only: bool = typer.Option(
+        False, "--preview", help="Preview a ticket list or lookup with optional ApiFit. Never execute it."
+    ),
 ) -> None:
-    """Execute a natural language request using the NL-DSL-LLM engine."""
+    """Execute a natural language request or preview a read-only ticket command."""
+    if preview_only:
+        from planfile.cli.groups.dsl.preview import preview
+
+        try:
+            data = preview(query, project)
+        except ValueError as exc:
+            typer.echo(f"planfile ask: {exc}", err=True)
+            raise typer.Exit(2) from exc
+        if fmt == "json":
+            typer.echo(json.dumps(data, ensure_ascii=False))
+        elif fmt == "yaml":
+            typer.echo(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), nl=False)
+        elif fmt == "text":
+            typer.echo(f"Preview only (cwd={project!r})")
+            typer.echo(" ".join(data["argv"]))
+        else:
+            raise typer.BadParameter("Choose text, json or yaml", param_hint="--format")
+        return
+
     from planfile.dsl import DSLExecutor
     executor = DSLExecutor(project_path=project)
     result = executor.run(query, allow_llm_fallback=not no_fallback)
