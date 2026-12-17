@@ -1,0 +1,78 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-405",
+  "summary": "Separate inbound sync snapshot and provider fetch",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-405/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/sync/operations.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "6036de46da3d67a460e04c376f3abafcfb810a5c",
+    "targetBranch": "main",
+    "outcome": "Isolate inbound snapshot and provider fetch while preserving the sync contract.",
+    "nonGoals": [
+      "Provider API changes, data migration and deployment."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Keep provider fetch before projection and retain cursor persistence in sync_from_external.",
+      "components": [
+        {
+          "name": "inbound-sync",
+          "paths": [
+            "planfile/sync/operations.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the refactoring commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "ruff check planfile/sync/operations.py"
+        ],
+        "evidence": "GitEv verified both extracted Python ranges and Ruff accepted the integrated source."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_sync_inbound_incremental.py tests/test_sync_inbound_deadlines.py tests/test_sync_inbound_sdk_revision.py"
+        ],
+        "evidence": "Cotutorial matches six cursor, deadline, and concurrent-write regression cases at the base and candidate."
+      }
+    ]
+  }
+}
