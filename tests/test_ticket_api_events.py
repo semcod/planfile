@@ -1445,3 +1445,22 @@ def test_evidence_api_rejects_reusing_a_key_for_different_evidence(tmp_path, mon
     assert first.status_code == 200
     assert conflict.status_code == 409
     assert conflict.json()["detail"] == "evidence_idempotency_conflict"
+
+
+def test_api_harness_create_update_and_unrelated_patch(dashboard_store):
+    client = TestClient(server.app)
+    response = client.post('/tickets', json={
+        'name': 'Scoped refactor', 'harness': 'semcod/gitev', 'auto_sync': False,
+    })
+    assert response.status_code == 201
+    assert response.json()['harness'] == 'semcod/gitev'
+    ticket_url = f"/tickets/{response.json()['id']}"
+
+    response = client.patch(ticket_url, json={'description': 'Keep the harness'})
+    assert response.status_code == 200
+    assert response.json()['harness'] == 'semcod/gitev'
+
+    response = client.patch(ticket_url, json={'harness': 'codex'})
+    assert response.status_code == 200
+    assert response.json()['harness'] == 'codex'
+    assert client.patch(ticket_url, json={'harness': ' '}).status_code == 422

@@ -763,3 +763,20 @@ def test_block_ticket_keeps_legacy_empty_description_presentation(tmp_path):
 
     assert blocked.description == "BLOCKED: external precondition missing"
     assert blocked.history[-1]["reason"] == "external precondition missing"
+
+
+def test_planned_harness_is_persisted_without_changing_the_executor(tmp_path):
+    pf = Planfile(str(tmp_path))
+    ticket = pf.create_ticket(
+        'Scoped refactor', harness='semcod/gitev',
+        executor=TicketExecutor(kind='llm', mode='automatic', handler='worker-a'),
+    )
+    loaded = Planfile(str(tmp_path)).get_ticket(ticket.id)
+    assert loaded.harness == 'semcod/gitev'
+    assert loaded.executor.handler == 'worker-a'
+    assert loaded.execution_events is None
+
+    from planfile.core.models.ticket import Ticket
+
+    legacy = Ticket(id='PLF-legacy', name='Legacy ticket')
+    assert legacy.model_dump(mode='json', exclude_none=True)['harness'] == 'unassigned'
