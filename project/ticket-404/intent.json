@@ -30,7 +30,7 @@
       "Deployment.",
       "Changing retry delays."
     ],
-    "complexity": "XS",
+    "complexity": "S",
     "estimatedMinutes": 20,
     "budgets": {
       "maxAffectedComponents": 1,

@@ -3,7 +3,7 @@
 - **ID**: ticket-404
 - **Owner**: unresolved:human
 - **Status**: IN_PROGRESS
-- **Workflow state**: EDIT
+- **Workflow state**: PUBLICATION
 - **Created**: 2026-12-17
 
 ## Goal and scope
