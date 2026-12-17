@@ -807,6 +807,117 @@ def _retired_own_dedup_origin(ext_data: dict, sync_state: Any) -> str | None:
     return None
 
 
+def _find_generated_external(
+    ext_data: dict,
+    integration_name: str,
+    local_ticket: dict | None,
+    sections: dict[str, dict] | None,
+    store: Any,
+    planfile_id: str | None,
+    sprint_name: str | None,
+) -> tuple[str | None, str | None]:
+    if local_ticket is None:
+        planfile_id = None
+        generated_id = f"{integration_name.upper()}-{ext_data['id']}"
+        if sections is None:
+            return planfile_id, sprint_name
+        for sec_name in _ordered_sprints_for_ticket(sections, generated_id, store):
+            sec = sections[sec_name]
+            sec_tickets = sec.get("tickets") if isinstance(sec, dict) else None
+            if isinstance(sec_tickets, dict) and isinstance(sec_tickets.get(generated_id), dict):
+                sprint_name = sec_name
+                planfile_id = generated_id
+                local_ticket = sec_tickets[generated_id]
+                break
+    return planfile_id, sprint_name
+
+
+def _apply_external_transition(
+    backlog: dict,
+    dry_run: bool,
+    ext_data: dict,
+    import_target: dict | None,
+    imported_count: int,
+    integration_name: str,
+    isolate_ticket_conflicts: bool,
+    known_ticket_map: dict[str, str] | None,
+    observed_updated_at: dict[str, str | None] | None,
+    planfile_id: str | None,
+    publish_to: list[str] | None,
+    quarantined_tickets: list[dict[str, str]] | None,
+    sections: dict[str, dict],
+    sprint_name: str | None,
+    store: Any,
+    sync_state: Any,
+    updated_count: int,
+) -> tuple[bool, tuple[int, int] | None]:
+    try:
+        if not planfile_id:
+            retired_origin = _retired_own_dedup_origin(ext_data, sync_state)
+            if retired_origin:
+                console.print(
+                    f"  [dim]⏭ Skipped retired local origin {retired_origin} "
+                    f"(remote #{ext_data['id']})[/dim]"
+                )
+                return True, (imported_count, updated_count)
+        if dry_run:
+            if not planfile_id:
+                normalize_inbound_priority(ext_data)
+            _print_dry_run_action(planfile_id, ext_data)
+            return True, (imported_count, updated_count)
+        if planfile_id:
+            target = sections.get(sprint_name or "")
+            if target is None:
+                return True, (imported_count, updated_count)
+            result = _update_local_ticket(
+                target, {}, planfile_id, ext_data, updated_count, integration_name, publish_to,
+                store=store, observed_updated_at=observed_updated_at,
+            )
+            if not dry_run:
+                remote_str = str(ext_data["id"])
+                # Backfill the durable reverse mapping only when missing or changed.
+                if known_ticket_map is None or known_ticket_map.get(planfile_id) != remote_str:
+                    sync_state.save_sync({planfile_id: remote_str})
+                    if known_ticket_map is not None:
+                        known_ticket_map[planfile_id] = remote_str
+            return True, (imported_count, result)
+        else:
+            return True, (_import_new_ticket(
+                import_target or backlog,
+                ext_data,
+                integration_name,
+                sync_state,
+                imported_count,
+                publish_to,
+                store=store,
+                target_sprint=next((name for name, section in sections.items()
+                                    if section is (import_target or backlog)), "backlog"),
+                observed_updated_at=observed_updated_at,
+                known_ticket_map=known_ticket_map,
+            ), updated_count)
+    except Exception as e:
+        if store is not None and isolate_ticket_conflicts and _is_isolatable_ticket_conflict(e):
+            local_ref = str(planfile_id or "")
+            console.print(
+                f"  [yellow]⚠️ Quarantined {local_ref or ext_data['id']} "
+                f"(remote #{ext_data['id']}): {e}[/yellow]"
+            )
+            if quarantined_tickets is not None:
+                quarantined_tickets.append(
+                    {
+                        "local_id": local_ref,
+                        "remote_id": str(ext_data["id"]),
+                        "reason": str(e)[:200],
+                    }
+                )
+            return True, (imported_count, updated_count)
+        console.print(f"  ✗ Failed to import {ext_data['id']}: {e}")
+        if store is not None:
+            raise
+        return True, (imported_count, updated_count)
+    return False, None
+
+
 def _process_external_ticket(
     ext_ticket,
     sprint: dict,
@@ -870,17 +981,15 @@ def _process_external_ticket(
                 )
             return imported_count, updated_count
         raise
-    if local_ticket is None:
-        planfile_id = None
-        generated_id = f"{integration_name.upper()}-{ext_data['id']}"
-        for sec_name in _ordered_sprints_for_ticket(sections, generated_id, store):
-            sec = sections[sec_name]
-            sec_tickets = sec.get("tickets") if isinstance(sec, dict) else None
-            if isinstance(sec_tickets, dict) and isinstance(sec_tickets.get(generated_id), dict):
-                sprint_name = sec_name
-                planfile_id = generated_id
-                local_ticket = sec_tickets[generated_id]
-                break
+    planfile_id, sprint_name = _find_generated_external(
+        ext_data,
+        integration_name,
+        local_ticket,
+        sections,
+        store,
+        planfile_id,
+        sprint_name,
+    )
     if ticket_ids:
         matches_local = bool(planfile_id and planfile_id in ticket_ids)
         matches_remote = bool(
@@ -891,70 +1000,28 @@ def _process_external_ticket(
         if not (matches_local or matches_remote):
             return imported_count, updated_count
 
-    try:
-        if not planfile_id:
-            retired_origin = _retired_own_dedup_origin(ext_data, sync_state)
-            if retired_origin:
-                console.print(
-                    f"  [dim]⏭ Skipped retired local origin {retired_origin} "
-                    f"(remote #{ext_data['id']})[/dim]"
-                )
-                return imported_count, updated_count
-        if dry_run:
-            if not planfile_id:
-                normalize_inbound_priority(ext_data)
-            _print_dry_run_action(planfile_id, ext_data)
-            return imported_count, updated_count
-        if planfile_id:
-            target = sections.get(sprint_name or "")
-            if target is None:
-                return imported_count, updated_count
-            result = _update_local_ticket(
-                target, {}, planfile_id, ext_data, updated_count, integration_name, publish_to,
-                store=store, observed_updated_at=observed_updated_at,
-            )
-            if not dry_run:
-                remote_str = str(ext_data["id"])
-                # Backfill the durable reverse mapping only when missing or changed.
-                if known_ticket_map is None or known_ticket_map.get(planfile_id) != remote_str:
-                    sync_state.save_sync({planfile_id: remote_str})
-                    if known_ticket_map is not None:
-                        known_ticket_map[planfile_id] = remote_str
-            return imported_count, result
-        else:
-            return _import_new_ticket(
-                import_target or backlog,
-                ext_data,
-                integration_name,
-                sync_state,
-                imported_count,
-                publish_to,
-                store=store,
-                target_sprint=next((name for name, section in sections.items()
-                                    if section is (import_target or backlog)), "backlog"),
-                observed_updated_at=observed_updated_at,
-                known_ticket_map=known_ticket_map,
-            ), updated_count
-    except Exception as e:
-        if store is not None and isolate_ticket_conflicts and _is_isolatable_ticket_conflict(e):
-            local_ref = str(planfile_id or "")
-            console.print(
-                f"  [yellow]⚠️ Quarantined {local_ref or ext_data['id']} "
-                f"(remote #{ext_data['id']}): {e}[/yellow]"
-            )
-            if quarantined_tickets is not None:
-                quarantined_tickets.append(
-                    {
-                        "local_id": local_ref,
-                        "remote_id": str(ext_data["id"]),
-                        "reason": str(e)[:200],
-                    }
-                )
-            return imported_count, updated_count
-        console.print(f"  ✗ Failed to import {ext_data['id']}: {e}")
-        if store is not None:
-            raise
-        return imported_count, updated_count
+    found, value_2 = _apply_external_transition(
+        backlog,
+        dry_run,
+        ext_data,
+        import_target,
+        imported_count,
+        integration_name,
+        isolate_ticket_conflicts,
+        known_ticket_map,
+        observed_updated_at,
+        planfile_id,
+        publish_to,
+        quarantined_tickets,
+        sections,
+        sprint_name,
+        store,
+        sync_state,
+        updated_count,
+    )
+    if found:
+        assert value_2 is not None
+        return value_2
 
 
 def _bind_sync_state(
