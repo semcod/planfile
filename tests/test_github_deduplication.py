@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from planfile.sync.github import GitHubBackend
 from planfile.sync.operations import _backend_ticket_payload
 
@@ -98,3 +100,33 @@ def test_non_terminal_planfile_status_keeps_github_issue_open():
         backend._update_issue_state(issue, status)
 
     assert issue.edits == [{"state": "open"}] * 4
+
+
+@pytest.mark.parametrize("failure", [TimeoutError, KeyboardInterrupt])
+def test_retry_after_a_lost_reply_reuses_the_stored_issue(tmp_path, failure):
+    """GitHub stored the issue, then the reply was lost or the process was stopped."""
+
+    class LosesFirstReply(FakeRepo):
+        def create_issue(self, **kwargs):
+            self.created.append(kwargs)
+            self.issues.append(
+                SimpleNamespace(number=7, html_url="https://github/7", state="open", body=kwargs["body"])
+            )
+            if len(self.created) == 1:
+                raise failure
+            return self.issues[-1]
+
+    repo = LosesFirstReply([])
+
+    def attempt():
+        # Each retry runs in a new process and shares only the cache on disk.
+        backend = GitHubBackend.__new__(GitHubBackend)
+        backend.config = {"repo": repo.full_name, "cache_dir": str(tmp_path)}
+        backend.repo = repo
+        return backend._create_ticket("Login fails", "evidence", metadata={"planfile_id": "PLF-1"})
+
+    with pytest.raises(failure):
+        attempt()
+
+    assert attempt().id == "7"
+    assert len(repo.created) == 1
