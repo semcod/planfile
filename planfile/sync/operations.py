@@ -1653,31 +1653,14 @@ def _save_import_results(
         )
 
 
-def check_sync_consistency(
-    store,
-    integration_name: str = "github",
-    backend=None,
-    v1_source_file=None,
-    v1_data=None,
-) -> list[dict[str, Any]]:
-    """Flag ticket sync mappings disagreeing with backend state file or remote issues.
-
-    Checks:
-    - Ticket has sync mapping differing from state.yaml ticket_map.
-    - Ticket has sync mapping but is missing from state.yaml.
-    - State.yaml has ticket mapped but ticket is missing sync mapping.
-    - If backend is supplied: remote ticket is missing (404) or closed while local is open.
-    """
-    sections = _load_sync_sections(store, v1_source_file, v1_data)
-    store_dir = Path(getattr(store, "base_dir", "."))
-    sync_state = (SyncState.from_backend(store_dir, integration_name, backend, persist=False)
-                  if backend else SyncState(store_dir, integration_name))
-    last_sync = sync_state.get_last_sync()
-    state_map = last_sync.get("ticket_map") or {}
-
-    discrepancies: list[dict[str, Any]] = []
-    seen_ticket_ids = set()
-
+def _check_ticket_mappings(
+    backend: Any,
+    discrepancies: list[dict[str, Any]],
+    integration_name: str,
+    sections: dict[str, dict],
+    seen_ticket_ids: set[str],
+    state_map: dict,
+) -> None:
     for _sprint_id, section in sections.items():
         tickets = section.get("tickets") or {}
         if not isinstance(tickets, dict):
@@ -1774,7 +1757,13 @@ def check_sync_consistency(
                             }
                         )
 
-    # Check for state entries pointing to non-existent local tickets
+
+def _check_orphaned_state_mappings(
+    discrepancies: list[dict[str, Any]],
+    integration_name: str,
+    seen_ticket_ids: set[str],
+    state_map: dict,
+) -> None:
     for state_ticket_id, remote_id in state_map.items():
         if str(state_ticket_id) not in seen_ticket_ids:
             discrepancies.append(
@@ -1788,5 +1777,43 @@ def check_sync_consistency(
                     ),
                 }
             )
+
+
+def check_sync_consistency(
+    store,
+    integration_name: str = "github",
+    backend=None,
+    v1_source_file=None,
+    v1_data=None,
+) -> list[dict[str, Any]]:
+    """Flag ticket sync mappings disagreeing with backend state file or remote issues.
+
+    Checks:
+    - Ticket has sync mapping differing from state.yaml ticket_map.
+    - Ticket has sync mapping but is missing from state.yaml.
+    - State.yaml has ticket mapped but ticket is missing sync mapping.
+    - If backend is supplied: remote ticket is missing (404) or closed while local is open.
+    """
+    sections = _load_sync_sections(store, v1_source_file, v1_data)
+    store_dir = Path(getattr(store, "base_dir", "."))
+    sync_state = (SyncState.from_backend(store_dir, integration_name, backend, persist=False)
+                  if backend else SyncState(store_dir, integration_name))
+    last_sync = sync_state.get_last_sync()
+    state_map = last_sync.get("ticket_map") or {}
+
+    discrepancies: list[dict[str, Any]] = []
+    seen_ticket_ids: set[str] = set()
+
+    _check_ticket_mappings(
+        backend,
+        discrepancies,
+        integration_name,
+        sections,
+        seen_ticket_ids,
+        state_map,
+    )
+
+    # Check for state entries pointing to non-existent local tickets
+    _check_orphaned_state_mappings(discrepancies, integration_name, seen_ticket_ids, state_map)
 
     return discrepancies
