@@ -543,6 +543,7 @@ def ticket_create(
     ),
     sprint: str = typer.Option("current", "-s", "--sprint"),
     source: str = typer.Option("human", help="Source tool name"),
+    harness: str | None = typer.Option(None, "--harness", help="Planned execution harness identifier"),
     label: list[str] | None = typer.Option(None, "-l", "--label"),
     description: str = typer.Option("", "-d", "--description"),
     files: list[str] | None = typer.Option(
@@ -618,6 +619,8 @@ def ticket_create(
     }
     if files:
         ticket_data["files"] = list(files)
+    if harness is not None:
+        ticket_data["harness"] = harness
 
     # A GitHub-bound checkout without any integration: under the default
     # ``configure`` policy, enable GitHub for its origin first, so this ticket and
@@ -991,7 +994,7 @@ def _emit_transition(pf, action, ticket, **details):
         pass
 
 
-def ticket_update(ticket_id: str=typer.Argument(..., help='Ticket ID'), status: str | None=typer.Option(None, help='New status'), priority: str | None=typer.Option(None, '-p', '--priority'), name: str | None=typer.Option(None, help='New name'), description: str | None=typer.Option(None, '-d', '--description', help='New description (replaces existing)'), note: str | None=typer.Option(None, '-n', '--note', help='Append a note to outputs.notes (additive, does NOT replace description)'), sync: bool | None=typer.Option(None, '--sync/--no-sync', help='Auto-sync to configured integrations after update (defaults to local-only; prints a notice for synced tickets unless --no-sync is set)'), sync_dry_run: bool=typer.Option(False, '--sync-dry-run', help='Preview sync without making changes')) -> None:
+def ticket_update(ticket_id: str=typer.Argument(..., help='Ticket ID'), status: str | None=typer.Option(None, help='New status'), priority: str | None=typer.Option(None, '-p', '--priority'), name: str | None=typer.Option(None, help='New name'), description: str | None=typer.Option(None, '-d', '--description', help='New description (replaces existing)'), note: str | None=typer.Option(None, '-n', '--note', help='Append a note to outputs.notes (additive, does NOT replace description)'), sync: bool | None=typer.Option(None, '--sync/--no-sync', help='Auto-sync to configured integrations after update (defaults to local-only; prints a notice for synced tickets unless --no-sync is set)'), sync_dry_run: bool=typer.Option(False, '--sync-dry-run', help='Preview sync without making changes'), harness: str | None=typer.Option(None, '--harness', help='Planned execution harness identifier')) -> None:
     """Update ticket fields. `--note` appends without replacing other fields.
 
     Explicit --no-sync on a completed ticket records local-only intent and
@@ -1010,6 +1013,8 @@ def ticket_update(ticket_id: str=typer.Argument(..., help='Ticket ID'), status: 
         updates['name'] = name
     if description is not None:
         updates['description'] = description
+    if harness is not None:
+        updates['harness'] = harness
     current = None
     if note:
         # Read the ticket first so we can append to its existing notes.

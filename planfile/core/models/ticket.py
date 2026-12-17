@@ -13,6 +13,7 @@ from .strategy import ModelHints
 TICKET_CONTRACT_VERSION = "planfile.ticket/v1"
 TicketHardness = Literal["XS", "S", "M", "L"]
 RunIdentifier = Annotated[str, Field(strict=True, max_length=160, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$")]
+UNASSIGNED_HARNESS = "unassigned"
 RUN_EVENT_COLLECTION = "execution_events"
 
 
@@ -288,6 +289,8 @@ class Ticket(BaseModel):
     integration: list[str] | None = None  # Target integrations for sync
 
     llm_hints: ModelHints | None = None
+    # Planned harness. The actual harness and model are recorded by run events.
+    harness: RunIdentifier = UNASSIGNED_HARNESS
     executor: TicketExecutor | None = None
     execution: TicketExecution | None = None
     inputs: TicketInputs | None = None
