@@ -1046,6 +1046,63 @@ def _bind_sync_state(
     return sync_state
 
 
+def _prepare_inbound_snapshot(
+    store, v1_source_file, v1_data, *, dry_run: bool
+) -> tuple[dict[str, dict], Any, dict[str, str | None] | None]:
+    """Prepare the legacy writeback sections or freeze the SDK projection inputs."""
+    sdk_store = (
+        store
+        if not v1_source_file
+        and callable(getattr(store, "update_ticket", None))
+        and callable(getattr(store, "create_ticket", None))
+        else None
+    )
+
+    sprint, backlog = _load_sprint_and_backlog(store, v1_source_file, v1_data)
+    sections = _load_sync_sections(store, v1_source_file, v1_data)
+    # Keep the compatibility loader's exact section objects for legacy writeback.
+    sections["current"] = sprint
+    sections["backlog"] = backlog
+    observed_updated_at: dict[str, str | None] | None = None
+    if sdk_store is not None:
+        # The compatibility loader may return mutable cached dictionaries.
+        # Freeze the observed records before fetching from the remote backend.
+        sections = deepcopy(sections)
+        observed_updated_at = (
+            _freeze_observed_updated_at(sections, sdk_store) if not dry_run else None
+        )
+    return sections, sdk_store, observed_updated_at
+
+
+def _fetch_inbound_window(
+    backend,
+    sync_state: SyncState,
+    integration_name: str,
+    *,
+    remote_labels: list[str] | None,
+    requested_sprints: list[str],
+    selected_remote_ids: set[str] | None,
+    incremental_since: bool,
+) -> tuple[list | None, datetime | None, datetime]:
+    """Fetch with the previous cursor and capture the watermark for successful projection."""
+    sync_started_at = datetime.now(timezone.utc)
+    since = (
+        _resolve_incremental_since(
+            sync_state,
+            integration_name,
+            selected_remote_ids=selected_remote_ids,
+            remote_labels=remote_labels,
+            requested_sprints=requested_sprints,
+        )
+        if incremental_since
+        else None
+    )
+    external_tickets = _fetch_external_tickets(
+        backend, integration_name, remote_labels, selected_remote_ids, since=since
+    )
+    return external_tickets, since, sync_started_at
+
+
 def sync_from_external(
     backend,
     store,
@@ -1079,30 +1136,10 @@ def sync_from_external(
         quarantined_tickets: list[dict[str, str]] = []
         imported_count = 0
         updated_count = 0
-        sdk_store = (
-            store
-            if not v1_source_file
-            and callable(getattr(store, "update_ticket", None))
-            and callable(getattr(store, "create_ticket", None))
-            else None
+        sections, sdk_store, observed_updated_at = _prepare_inbound_snapshot(
+            store, v1_source_file, v1_data, dry_run=dry_run
         )
-
-        sprint, backlog = _load_sprint_and_backlog(store, v1_source_file, v1_data)
-        sections = _load_sync_sections(store, v1_source_file, v1_data)
-        # Reuse the snapshots returned by the compatibility loader so imports into
-        # the backlog are the same objects that are persisted below.
-        sections["current"] = sprint
-        sections["backlog"] = backlog
-        observed_updated_at: dict[str, str | None] | None = None
-        if sdk_store is not None:
-            # The compatibility loader may return mutable cached dictionaries.
-            # Freeze the observed records before fetching from the remote backend.
-            sections = deepcopy(sections)
-            sprint = sections["current"]
-            backlog = sections["backlog"]
-            observed_updated_at = (
-                _freeze_observed_updated_at(sections, sdk_store) if not dry_run else None
-            )
+        sprint, backlog = sections["current"], sections["backlog"]
         requested_sprints = list(
             dict.fromkeys(str(value).strip() for value in (sprint_ids or []) if str(value).strip())
         )
@@ -1140,20 +1177,14 @@ def sync_from_external(
             and not remote_labels
             and not requested_sprints
         )
-        sync_started_at = datetime.now(timezone.utc)
-        since = (
-            _resolve_incremental_since(
-                sync_state,
-                integration_name,
-                selected_remote_ids=selected_remote_ids,
-                remote_labels=remote_labels,
-                requested_sprints=requested_sprints,
-            )
-            if incremental_since
-            else None
-        )
-        external_tickets = _fetch_external_tickets(
-            backend, integration_name, remote_labels, selected_remote_ids, since=since
+        external_tickets, since, sync_started_at = _fetch_inbound_window(
+            backend,
+            sync_state,
+            integration_name,
+            remote_labels=remote_labels,
+            requested_sprints=requested_sprints,
+            selected_remote_ids=selected_remote_ids,
+            incremental_since=incremental_since,
         )
         if deadline is not None:
             pending_after_fetch = (
