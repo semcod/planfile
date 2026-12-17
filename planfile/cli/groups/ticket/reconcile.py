@@ -34,10 +34,11 @@ def _render_reconcile_table(report: dict[str, Any]) -> None:
         f"abandoned->open={counts['abandoned_to_open']} "
         f"active={counts['active_retained']} "
         f"unobserved={counts['unobserved_preserved']}"
+        + (f" open->done={counts['open_declared_done']}" if "open_declared_done" in counts else "")
     )
     decisions = report.get("decisions") or []
     if not decisions:
-        console.print("[dim]No in_progress tickets found in scope.[/dim]")
+        console.print("[dim]No matching tickets found in scope.[/dim]")
         return
 
     table = Table(show_header=True)
@@ -122,6 +123,11 @@ def ticket_reconcile(
         "--apply",
         help="Atomically apply status transitions (default is dry-run report)",
     ),
+    include_open: bool = typer.Option(
+        False,
+        "--include-open",
+        help="Also close open tickets named by a '- **Completes**: ID' line in a landed ticket README",
+    ),
     actor: str = typer.Option(
         "planfile.reconcile",
         "--actor",
@@ -135,6 +141,9 @@ def ticket_reconcile(
     ),
 ) -> None:
     """Reconcile in_progress tickets with live leases, worktrees, and merge receipts."""
+    if include_open and fleet:
+        console.print("[red]--include-open reads one project; do not combine it with --fleet[/red]")
+        raise typer.Exit(2)
     if fmt.strip().lower() not in {"table", "json", "yaml"}:
         console.print(f"[red]Unsupported format: {fmt} (choose table, json, or yaml)[/red]")
         raise typer.Exit(2)
@@ -157,6 +166,15 @@ def ticket_reconcile(
             workspace_root=workspace_root,
             actor=actor,
         )
+        if include_open:
+            from planfile import Planfile
+            from planfile.reconcile_open import reconcile_declared_open
+
+            declared = reconcile_declared_open(Planfile(project), apply=apply, sprint=sprint, actor=actor)
+            report["decisions"].extend(declared)
+            report["counts"]["open_declared_done"] = len(declared)
+            report["counts"]["applied"] += sum(item["applied"] for item in declared)
+            report["counts"]["cas_conflicts"] += sum(item["outcome"] == "cas_conflict" for item in declared)
 
     if not _emit_structured(report, fmt):
         _render_reconcile_table(report)
