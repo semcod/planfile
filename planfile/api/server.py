@@ -76,7 +76,13 @@ from planfile.core.models import (
     TicketSource,
     TicketUriProcess,
 )
-from planfile.core.models.ticket import RUN_EVENT_COLLECTION, TicketHardness, TicketRunEvent
+from planfile.core.models.ticket import (
+    RUN_EVENT_COLLECTION,
+    UNASSIGNED_HARNESS,
+    RunIdentifier,
+    TicketHardness,
+    TicketRunEvent,
+)
 from planfile.core.store import (
     ImmutableTerminalReopenError,
     StoreLockTimeoutError,
@@ -400,6 +406,7 @@ class TicketCreate(BaseModel):
     labels: list[StrictStr] = Field(default_factory=list)
     integration: list[StrictStr] | None = None
     auto_sync: StrictBool = True
+    harness: RunIdentifier = UNASSIGNED_HARNESS
     blocked_by: list[_NonEmptyDepId] = Field(default_factory=list)
     blocks: list[_NonEmptyDepId] = Field(default_factory=list)
     parent: StrictStr | None = None
@@ -456,6 +463,7 @@ class TicketUpdate(BaseModel):
     execution: TicketExecution | None = None
     inputs: TicketInputs | None = None
     outputs: TicketOutputs | None = None
+    harness: RunIdentifier | None = None
     expected_updated_at: StrictStr | None = None
     reason: StrictStr | None = None
     actor: StrictStr | None = None
@@ -1783,6 +1791,7 @@ def _create_ticket_atomic(pf, body: TicketCreate) -> tuple[Ticket, bool, str]:
             name=body.name,
             priority=body.priority,
             hardness=body.hardness,
+            harness=body.harness,
             sprint=body.sprint,
             description=body.description,
             acceptance_criteria=body.acceptance_criteria,
@@ -1835,6 +1844,7 @@ def _create_ticket_atomic(pf, body: TicketCreate) -> tuple[Ticket, bool, str]:
             "name": body.name,
             "priority": body.priority,
             "hardness": body.hardness,
+            "harness": body.harness,
             "sprint": body.sprint,
             "description": body.description,
             "acceptance_criteria": body.acceptance_criteria,
