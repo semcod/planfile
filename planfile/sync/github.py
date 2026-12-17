@@ -994,6 +994,9 @@ class GitHubBackend(BasePMBackend):
                 create_kwargs["assignee"] = assignee
 
             self._throttle_mutation()
+            # GitHub can store the issue and still lose the reply. The lookup above
+            # cached "no such issue"; kept, it would hide that issue from the retry.
+            self._clear_read_cache()
             issue: Issue = self.repo.create_issue(**create_kwargs)
             self._clear_read_cache()
             if markers:

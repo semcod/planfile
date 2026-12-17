@@ -1,0 +1,81 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-404",
+  "summary": "Lost GitHub reply must not create a second issue",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "regression"
+  },
+  "allowedPaths": [
+    "project/ticket-404/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/sync/github.py",
+    "tests/test_github_deduplication.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "1699fea6f771d46e8fef1b453c45a846c862a80d",
+    "targetBranch": "main",
+    "outcome": "A retry after a lost GitHub reply reuses the stored issue",
+    "nonGoals": [
+      "Deployment.",
+      "Changing retry delays."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Clear the read cache immediately before the create request. This also covers a process that stops during the request, which an exception handler would miss.",
+      "components": [
+        {
+          "name": "github-sync",
+          "paths": [
+            "planfile/sync/github.py",
+            "tests/test_github_deduplication.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_github_deduplication.py"
+        ],
+        "evidence": "After GitHub stores an issue but the reply is lost, or the process stops, the next attempt reuses that issue."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_sync_routing.py"
+        ],
+        "evidence": "Repeated lookups without a create still use the short negative cache."
+      }
+    ]
+  }
+}
