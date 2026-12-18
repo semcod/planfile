@@ -1,0 +1,76 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-407",
+  "summary": "Ignore ticket ids quoted in prose when seeding the allocator",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-407/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/core/allocator_sprints.py",
+    "tests/test_allocator_sprints.py",
+    "tests/test_sharded_yaml_storage.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "856f31d024c1db6a564fa3d7c8deef280dab7eec",
+    "targetBranch": "main",
+    "outcome": "An id of another store quoted in a description no longer moves the local ticket counter",
+    "nonGoals": [
+      "Renumbering existing tickets.",
+      "Changing how labels reserve ids."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 3,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Read ids in a description only from the published identity that sync writes: the deduplication marker and the planfile_id line.",
+      "components": [
+        {
+          "name": "ticket-allocator",
+          "paths": [
+            "planfile/core/allocator_sprints.py",
+            "tests/test_allocator_sprints.py",
+            "tests/test_sharded_yaml_storage.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_allocator_sprints.py tests/test_sharded_yaml_storage.py tests/test_ticket_id_allocator.py"
+        ],
+        "evidence": "Prose with a higher foreign id leaves the counter unchanged; the marker and the planfile_id line still reserve it."
+      }
+    ]
+  }
+}
