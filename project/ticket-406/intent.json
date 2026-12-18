@@ -1,0 +1,78 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-406",
+  "summary": "Extract record preparation from index reconciliation",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-406/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/core/index_repair.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "47459e6e96b88907a9cd1b7b7e2b500f9649a6ae",
+    "targetBranch": "main",
+    "outcome": "Prepare the same index delta in a named helper under the reconcile lock.",
+    "nonGoals": [
+      "Schema, deployment and public API changes."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Move the projection statements with their existing order and callbacks. The original function owns the writer lock, signatures and apply.",
+      "components": [
+        {
+          "name": "planfile-index",
+          "paths": [
+            "planfile/core/index_repair.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the refactoring commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "ruff check planfile/core/index_repair.py"
+        ],
+        "evidence": "The moved statements preserve lookup precedence, budget calls and snapshot ordering."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_index_repair.py"
+        ],
+        "evidence": "Cotutorial verifies delete, repair budget and sharded behavior."
+      }
+    ]
+  }
+}

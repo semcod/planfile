@@ -507,6 +507,65 @@ def _prepare_current_sprint(store, index, built_signature):
     return current, _read_sprint_tickets(store, "current")
 
 
+def _prepare_repair_records(
+    store,
+    ids: set[str],
+    all_sprints: list[str],
+    changed_sprints: set[str],
+    locations: dict[str, str],
+    prior_sprints: dict[str, str],
+    removed_locators: set[str],
+    *,
+    ticket_in_sprint,
+    check_budget,
+    charge,
+) -> tuple[list[dict], list[str]]:
+    """Resolve canonical ticket locations and prepare the index delta under the caller's lock."""
+    changed_ordered = [sprint for sprint in all_sprints if sprint in changed_sprints]
+    records = []
+    deleted = []
+    for ticket_id in sorted(ids):
+        check_budget()
+        if ticket_id in removed_locators:
+            candidates = dict.fromkeys(["current", *all_sprints])
+        else:
+            prior = prior_sprints.get(ticket_id)
+            candidates = dict.fromkeys([
+                "current",
+                *([locations[ticket_id]] if ticket_id in locations else []),
+                *changed_ordered,
+                *(
+                    [prior]
+                    if prior is not None and prior not in changed_sprints
+                    else []
+                ),
+                *(
+                    ["backlog"]
+                    if "backlog" in all_sprints and prior in changed_sprints
+                    else []
+                ),
+            ])
+        located = None
+        for sprint in candidates:
+            raw = ticket_in_sprint(sprint, ticket_id)
+            if raw is not None:
+                located = sprint, raw
+                break
+        if located is None:
+            deleted.append(ticket_id)
+            continue
+        sprint, raw = located
+        charge(store._ticket_evidence_path(ticket_id))
+        if isinstance(raw, dict) and "id" not in raw:
+            raw = dict(raw, id=ticket_id)
+        model = store._ticket_from_data(raw)
+        if model is None:
+            deleted.append(ticket_id)
+        else:
+            records.append(store._ticket_index_record(model, sprint))
+    return records, deleted
+
+
 def reconcile_index(store, index, built_signature: tuple | None = None, *,
                     locator_snapshot: _LocatorSnapshot | None = None) -> dict | None:
     """Make a scanned projection current using only a small changed-source set.
@@ -739,48 +798,11 @@ def reconcile_index(store, index, built_signature: tuple | None = None, *,
                 if locator_snapshot is not None
                 else set()
             )
-            changed_ordered = [sprint for sprint in all_sprints if sprint in changed_sprints]
-            records = []
-            deleted = []
-            for ticket_id in sorted(ids):
-                check_budget()
-                if ticket_id in removed_locators:
-                    candidates = dict.fromkeys(["current", *all_sprints])
-                else:
-                    prior = prior_sprints.get(ticket_id)
-                    candidates = dict.fromkeys([
-                        "current",
-                        *([locations[ticket_id]] if ticket_id in locations else []),
-                        *changed_ordered,
-                        *(
-                            [prior]
-                            if prior is not None and prior not in changed_sprints
-                            else []
-                        ),
-                        *(
-                            ["backlog"]
-                            if "backlog" in all_sprints and prior in changed_sprints
-                            else []
-                        ),
-                    ])
-                located = None
-                for sprint in candidates:
-                    raw = ticket_in_sprint(sprint, ticket_id)
-                    if raw is not None:
-                        located = sprint, raw
-                        break
-                if located is None:
-                    deleted.append(ticket_id)
-                    continue
-                sprint, raw = located
-                charge(store._ticket_evidence_path(ticket_id))
-                if isinstance(raw, dict) and "id" not in raw:
-                    raw = dict(raw, id=ticket_id)
-                model = store._ticket_from_data(raw)
-                if model is None:
-                    deleted.append(ticket_id)
-                else:
-                    records.append(store._ticket_index_record(model, sprint))
+            records, deleted = _prepare_repair_records(
+                store, ids, all_sprints, changed_sprints, locations, prior_sprints,
+                removed_locators, ticket_in_sprint=ticket_in_sprint,
+                check_budget=check_budget, charge=charge,
+            )
             check_budget()
             # External file editors may not honor the canonical mutation lock.
             if store._ticket_index_signature() != target:
