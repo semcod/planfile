@@ -56,12 +56,30 @@ def test_prefix_and_published_markers_are_reserved(tmp_path):
     path.write_text("""tickets:
   PLF-41:
     labels: ['published:PLF-75', 'other:ALT-90']
-    description: 'PLF-80 then PLF-89'
+    description: '<!-- planfile:deduplication-key=org/repo:5eb36d9b25312954:PLF-89 -->'
   ALT-100: {}
 """)
     assert evidence.sprint_highwater(path, "PLF") == 89
     assert evidence.sprint_highwater(path, "ALT") == 100
     assert evidence.sprint_highwater(path, "PLF") == 89
+
+
+@pytest.mark.parametrize("description", [
+    "See central PLF-36507.",
+    "The planfile_id of PLF-36507 was wrong.",
+    "Blocked by org/other:PLF-36507\nand by PLF-36508",
+])
+def test_ids_quoted_in_prose_do_not_move_the_counter(description):
+    assert evidence.record_highwater([{"id": "PLF-59", "description": description}], "PLF") == 59
+
+
+@pytest.mark.parametrize("description", [
+    "<!-- planfile:deduplication-key=org/repo:5eb36d9b25312954:PLF-300 -->\nBody quotes PLF-36507.",
+    "<!-- planfile:deduplication-key=PLF-300 -->",
+    "Body\n\n**Strategy Metadata:**\n- repository: org/repo\n- planfile_id: org/repo:5eb36d9b25312954:PLF-300\n",
+])
+def test_published_identity_in_a_description_stays_reserved(description):
+    assert evidence.record_highwater([{"id": "PLF-59", "description": description}], "PLF") == 300
 
 
 def test_cache_update_handles_large_description_and_saves_markers(tmp_path):
@@ -74,7 +92,7 @@ from planfile.core.allocator_sprints import update_sprint_highwater_cache
 
 update_sprint_highwater_cache(
     Path(sys.argv[1]),
-    {"id": "PLF-42", "description": "x" * (1024 * 1024) + " published as ALT-88"},
+    {"id": "PLF-42", "description": "x" * (1024 * 1024) + "\\n<!-- planfile:deduplication-key=ALT-88 -->"},
 )
 """
     subprocess.run([sys.executable, "-B", "-c", script, str(path)], check=True, timeout=15)

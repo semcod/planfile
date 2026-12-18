@@ -388,7 +388,7 @@ def test_sharded_dedupe_and_highwater_prepare_outside_lock_without_ticket_record
         "Archived",
         sprint="history-2026-08-01",
         labels=["published:PLF-120"],
-        description="See PLF-130",
+        description="<!-- planfile:deduplication-key=PLF-130 -->",
     )
     assert first.id == "PLF-001"
     assert archived.id == "PLF-002"
@@ -521,7 +521,7 @@ def test_sharded_allocator_cache_corruption_write_failure_and_multi_prefix(tmp_p
 
     pf = Planfile(str(tmp_path))
     _disable_archive(pf)
-    pf.create_ticket("First", description="ref ALT-40")
+    pf.create_ticket("First", description="<!-- planfile:deduplication-key=ALT-40 -->")
     pf.store.migrate_to_sharded_yaml(shard_size=10)
     assert pf.create_ticket("Second").id == "PLF-002"
 

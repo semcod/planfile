@@ -17,7 +17,16 @@ def signature(path: Path) -> list[int]:
     return [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
 
 
+# Where sync writes a ticket's own published identity (sync/github.py, sync/onedev.py).
+# Any other id in a description is prose: it may name a ticket of another store.
+_PUBLISHED_IDENTITY = re.compile(
+    r"<!--\s*planfile:deduplication-key=(?P<key>[^>\n]*)|^\s*(?:[-*]\s*)?planfile_id:(?P<id>[^\n]*)",
+    re.MULTILINE,
+)
+
+
 def record_highwater(records, prefix: str) -> int:
+    """Return the highest id that the records own or publish for a prefix."""
     pattern = re.compile(rf"^{re.escape(prefix)}-(\d+)$")
     marker = re.compile(rf"{re.escape(prefix)}-(\d+)")
     highest = 0
@@ -31,8 +40,9 @@ def record_highwater(records, prefix: str) -> int:
                 highest = max(highest, int(match.group(1)))
         description = record.get("description") or ""
         if f"{prefix}-" in description:
-            for match in marker.finditer(description):
-                highest = max(highest, int(match.group(1)))
+            for identity in _PUBLISHED_IDENTITY.finditer(description):
+                for match in marker.finditer(identity["key"] or identity["id"] or ""):
+                    highest = max(highest, int(match.group(1)))
     return highest
 
 
