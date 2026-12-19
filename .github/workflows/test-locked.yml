@@ -29,4 +29,4 @@ jobs:
       - name: Install locked test dependencies
         run: uv sync --locked --extra dev --python "${{ matrix.python-version }}"
       - name: Test supported Python versions
-        run: uv run --no-sync python -m pytest -q
+        run: uv run --no-sync python -m pytest -q -n auto

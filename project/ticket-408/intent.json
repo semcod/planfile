@@ -1,0 +1,81 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-408",
+  "summary": "Run the hosted planfile tests on all runner cores",
+  "workstream": "infrastructure",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-408/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    ".github/workflows/ci-auto-loop.yml",
+    ".github/workflows/test-locked.yml"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "2dc16602651c1a0d209ead617a0f7ef8db82df2d",
+    "targetBranch": "main",
+    "outcome": "The required hosted test jobs use every runner core",
+    "nonGoals": [
+      "No test is removed or skipped.",
+      "No change to job names or required checks."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Use pytest-xdist, which the dev extra already declares.",
+      "components": [
+        {
+          "name": "hosted-tests",
+          "paths": [
+            ".github/workflows/ci-auto-loop.yml",
+            ".github/workflows/test-locked.yml"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Remove -n auto."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q -n 4"
+        ],
+        "evidence": "2614 passed, 12 skipped in four workers."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "git diff origin/main --stat"
+        ],
+        "evidence": "Only the two workflow commands change."
+      }
+    ]
+  }
+}
