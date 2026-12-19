@@ -23,7 +23,7 @@
   "conflictsWith": [],
   "integrationTicket": null,
   "delivery": {
-    "acceptedBaseSha": "2dc16602651c1a0d209ead617a0f7ef8db82df2d",
+    "acceptedBaseSha": "d0c983aa1c58715361c86dc567f50a9e7372bb90",
     "targetBranch": "main",
     "outcome": "The required hosted test jobs use every runner core",
     "nonGoals": [
