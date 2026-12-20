@@ -119,6 +119,7 @@ def _verify_remote_readback(
     remote_id: str,
     *,
     check_title: bool = True,
+    use_observed: bool = False,
 ) -> dict[str, str] | None:
     """Verify a provider readback when the backend exposes a getter.
 
@@ -126,16 +127,26 @@ def _verify_remote_readback(
     treat the local mapping as proof of remote state. A present getter is
     fail-closed: an unavailable or mismatched readback turns the batch outcome
     into a failure and the durable mapping is retained for a safe retry.
+
+    When ``use_observed`` is True and the backend already observed this exact
+    remote issue during the current pass's inbound pull, reuse that snapshot
+    to avoid redundant per-ticket GET requests and preserve procache entries.
     """
-    getter = getattr(backend, "get_ticket", None)
-    if not callable(getter):
-        return None
-    try:
-        remote = getter(str(remote_id))
-    except SyncDeadlineExceededError:
-        raise
-    except Exception as exc:
-        raise RuntimeError("sync_readback_failed") from exc
+    remote = None
+    if use_observed:
+        observed_getter = getattr(backend, "observed_ticket", None)
+        if callable(observed_getter):
+            remote = observed_getter(str(remote_id))
+    if remote is None:
+        getter = getattr(backend, "get_ticket", None)
+        if not callable(getter):
+            return None
+        try:
+            remote = getter(str(remote_id))
+        except SyncDeadlineExceededError:
+            raise
+        except Exception as exc:
+            raise RuntimeError("sync_readback_failed") from exc
     reference = _external_reference(remote)
     if reference.get("id") != str(remote_id):
         raise RuntimeError("sync_readback_id_mismatch")
@@ -168,6 +179,63 @@ def _verify_remote_readback(
         actual_status = remote.get("status") if isinstance(remote, dict) else getattr(remote, "status", None)
         if actual_status != expected_status:
             raise RuntimeError("sync_readback_status_mismatch")
+    return reference
+
+
+def _observed_ticket_matches_outbound(
+    backend,
+    ticket: dict,
+    ticket_id: str,
+    integration_name: str,
+    remote_id: str,
+) -> dict[str, str] | None:
+    """Return verified reference when this pass's inbound observation already matches outbound state."""
+    if getattr(backend, "_managed_description_projection", False) is not True:
+        return None
+    observed_getter = getattr(backend, "observed_ticket", None)
+    if not callable(observed_getter):
+        return None
+    remote = observed_getter(str(remote_id))
+    if remote is None:
+        return None
+    try:
+        reference = _verify_remote_readback(
+            backend,
+            ticket,
+            ticket_id,
+            integration_name,
+            str(remote_id),
+            check_title=not getattr(backend, "preserves_remote_titles", False),
+            use_observed=True,
+        )
+    except (RuntimeError, ValueError):
+        return None
+    if reference is None:
+        return None
+
+    canonical_labels_fn = getattr(backend, "_canonical_labels", None)
+    if callable(canonical_labels_fn) and (ticket.get("labels") is not None or ticket.get("priority")):
+        desired_labels = set(canonical_labels_fn(ticket.get("labels"), ticket.get("priority")))
+        raw_remote_labels = (
+            remote.get("labels") if isinstance(remote, dict) else getattr(remote, "labels", None)
+        ) or []
+        remote_labels = {getattr(lbl, "name", str(lbl)) for lbl in raw_remote_labels}
+        if desired_labels != remote_labels:
+            return None
+
+    desired_assignee = ticket.get("assignee")
+    if desired_assignee:
+        remote_assignee = (
+            remote.get("assignee") if isinstance(remote, dict) else getattr(remote, "assignee", None)
+        )
+        remote_login = (
+            getattr(remote_assignee, "login", None)
+            if remote_assignee and not isinstance(remote_assignee, str)
+            else remote_assignee
+        )
+        if str(desired_assignee) != str(remote_login or ""):
+            return None
+
     return reference
 
 
@@ -385,6 +453,7 @@ def sync_to_external(
                         verified = _verify_remote_readback(
                             backend, ticket, ticket_id, integration_name, str(external_id),
                             check_title=not getattr(backend, "preserves_remote_titles", False),
+                            use_observed=True,
                         )
                     except RuntimeError as exc:
                         if str(exc) not in {"sync_readback_status_mismatch", "sync_readback_description_mismatch", "sync_receipt_payload_superseded"}:
@@ -407,6 +476,30 @@ def sync_to_external(
                         console.print(f"  ↺ Reused publication: {ticket_id} ({prior['receipt_id'][:12]})")
                         continue
                 if external_id:
+                    matched_ref = (
+                        _observed_ticket_matches_outbound(
+                            backend, ticket, ticket_id, integration_name, str(external_id)
+                        )
+                        if v1_source_file is None
+                        else None
+                    )
+                    if matched_ref is not None:
+                        _record_backend_ref(ticket, integration_name, matched_ref, str(external_id))
+                        sync_state.save_sync({ticket_id: str(external_id)})
+                        _save_sync_results(store, v1_source_file, v1_data, tickets=[(ticket_id, ticket)])
+                        record_receipt(
+                            Path(store.base_dir),
+                            intent,
+                            operation=operation,
+                            outcome="succeeded",
+                            remote_id=str(external_id),
+                            remote_url=matched_ref.get("url"),
+                            remote_key=matched_ref.get("key"),
+                            error_type=None,
+                        )
+                        reused.append(ticket_id)
+                        succeeded.append(ticket_id)
+                        continue
                     update_kind = _update_existing_ticket(
                         backend, ticket, ticket_id, external_id, integration_name, sync_state
                     )
