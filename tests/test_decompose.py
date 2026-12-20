@@ -41,6 +41,68 @@ def test_split_creates_children_and_blocks_parent(tmp_path):
     assert set(reloaded.blocked_by) == {c.id for c in children}
 
 
+
+def test_split_preserves_distinct_identities_for_deduplicated_parent(tmp_path):
+    pf = _pf(tmp_path)
+    parent = pf.create_ticket(name="Stable epic", labels=["area:api"], dedupe_key="epic:api")
+    children = split_ticket(pf, parent.id, [
+        "design", {"name": "implement", "labels": ["dedupe:child:implementation"]}, "test",
+    ], sequential=True)
+    first, second, third = children
+    ids = [child.id for child in children]
+    assert len(set(ids)) == 3 and parent.id not in ids
+    assert all(child.parent == parent.id and "area:api" in child.labels for child in children)
+    assert all("dedupe:epic:api" not in child.labels for child in children)
+    assert "dedupe:child:implementation" in second.labels
+    assert pf.get_ticket(first.id).blocked_by == []
+    assert pf.get_ticket(second.id).blocked_by == [first.id]
+    assert pf.get_ticket(third.id).blocked_by == [second.id]
+    assert pf.get_ticket(parent.id).children == ids
+    assert pf.get_ticket(parent.id).blocked_by == ids
+    assert pf.create_ticket(name="Same epic", dedupe_key="epic:api").id == parent.id
+    assert pf.create_ticket(name="Same implementation", dedupe_key="child:implementation").id == second.id
+
+
+@pytest.mark.parametrize("subtasks", [
+    [{"name": "same parent", "labels": ["dedupe:epic:api"]}],
+    [{"name": "first", "labels": ["dedupe:child:key"]},
+     {"name": "second", "labels": ["dedupe:child:key"]}],
+])
+def test_split_rejects_duplicate_explicit_dedupe_keys_before_creation(tmp_path, subtasks):
+    pf = _pf(tmp_path)
+    parent = pf.create_ticket(name="Stable epic", dedupe_key="epic:api")
+    with pytest.raises(DecomposeError, match="distinct parent and child deduplication keys"):
+        split_ticket(pf, parent.id, subtasks, sequential=True)
+    assert pf.get_ticket(parent.id).children == []
+    assert pf.get_ticket(parent.id).blocked_by == []
+    assert [ticket.id for ticket in pf.list_tickets()] == [parent.id]
+
+
+def test_split_rejects_deduplicated_ticket_belonging_to_other_parent(tmp_path):
+    pf = _pf(tmp_path)
+    parent = pf.create_ticket(name="Epic")
+    other = pf.create_ticket(name="Unrelated task", dedupe_key="other:task")
+    with pytest.raises(DecomposeError, match="distinct children of the selected parent"):
+        split_ticket(pf, parent.id, [{"name": "child", "labels": ["dedupe:other:task"]}])
+    assert pf.get_ticket(parent.id).children == []
+    assert pf.get_ticket(parent.id).blocked_by == []
+    assert pf.get_ticket(other.id).parent is None
+
+
+def test_split_keeps_valid_prefix_linked_if_later_identity_is_rejected(tmp_path):
+    pf = _pf(tmp_path)
+    parent = pf.create_ticket(name="Epic")
+    other = pf.create_ticket(name="Unrelated task", dedupe_key="other:task")
+    with pytest.raises(DecomposeError, match="distinct children of the selected parent"):
+        split_ticket(pf, parent.id, ["valid child", {"name": "wrong child", "labels": ["dedupe:other:task"]}],
+                     sequential=True)
+    parent = pf.get_ticket(parent.id)
+    assert len(parent.children) == 1
+    assert parent.blocked_by == parent.children
+    assert pf.get_ticket(parent.children[0]).parent == parent.id
+    assert pf.get_ticket(other.id).parent is None
+
+
 def test_split_file_scoping_keeps_subtasks_disjoint(tmp_path):
     pf = _pf(tmp_path)
     parent = pf.create_ticket(name="Refactor module")
