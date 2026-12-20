@@ -12,14 +12,17 @@ from typing import Any
 
 import typer
 import yaml
+from procache import ProviderCooldownError, is_rate_limit_error
 from rich.table import Table
 
 from planfile.cli.core import console, print_error, print_success
 from planfile.cli.groups.sync.core import sync_integration
 from planfile.integrations.config import IntegrationConfig
 from planfile.sync.deadline import SyncDeadlineExceededError
+from planfile.sync.outbound import OutboundSyncError
 
 DEFAULT_INTERVAL_HOURS = 6
+DEFAULT_REPO_DELAY_SECONDS = 0.5
 SERVICE_NAME = "planfile-fleet-sync.service"
 TIMER_NAME = "planfile-fleet-sync.timer"
 
@@ -304,8 +307,31 @@ _TRANSIENT_FLEET_NETWORK_MARKERS = (
     "connection aborted",
     "connection reset",
     "sync_inbound_fetch_failed",
+    "sync_readback_failed",
     "httpsconnectionpool",
+    "bad gateway",
+    "service unavailable",
+    "gateway timeout",
+    "server error: 502",
+    "server error: 503",
+    "server error: 504",
 )
+
+
+def _is_rate_limit_or_cooldown_error(exc: BaseException) -> bool:
+    """Return True when an exception chain signals a provider rate limit or procache cooldown."""
+    cur: BaseException | None = exc
+    seen: set[int] = set()
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        if isinstance(cur, ProviderCooldownError):
+            return True
+        if isinstance(cur, OutboundSyncError) and cur.rate_limited:
+            return True
+        if isinstance(cur, Exception) and is_rate_limit_error(cur):
+            return True
+        cur = cur.__cause__ or cur.__context__
+    return False
 
 
 def _is_transient_fleet_network_error(exc: BaseException) -> bool:
@@ -339,6 +365,7 @@ def sync_fleet(
     transient_retries: int = 1,
     transient_retry_delay_seconds: float = 1.0,
     priority_lane: bool = True,
+    repo_delay_seconds: float = DEFAULT_REPO_DELAY_SECONDS,
 ) -> dict[str, Any]:
     """Execute GitHub sync across all discovered fleet repositories."""
     norm_direction = str(direction or "from").strip().lower()
@@ -366,6 +393,8 @@ def sync_fleet(
         "synced": 0,
         "deferred": 0,
         "failed": 0,
+        "rate_limited": False,
+        "skipped_due_to_cooldown": 0,
         "direction": norm_direction,
         "priority_repositories": priority_repositories,
         "results": [],
@@ -390,7 +419,8 @@ def sync_fleet(
     )
 
     max_attempts = 1 + (max(0, transient_retries) if norm_direction == "from" else 0)
-    for repo_path, gh_repo in discovered:
+    pacing_delay = max(0.0, float(repo_delay_seconds))
+    for idx, (repo_path, gh_repo) in enumerate(discovered):
         repo_name = repo_path.name
         console.print(f"[bold cyan]📁 {repo_name}[/bold cyan] [dim]({gh_repo})[/dim]")
         sync_kwargs: dict[str, Any] = {
@@ -403,6 +433,7 @@ def sync_fleet(
         }
         if timeout_seconds is not None:
             sync_kwargs["timeout_seconds"] = timeout_seconds
+        stop_for_cooldown = False
         for attempt in range(1, max_attempts + 1):
             try:
                 sync_integration("github", str(repo_path), **sync_kwargs)
@@ -427,6 +458,24 @@ def sync_fleet(
                         f"  [yellow]⚠ Synced with deferred outbound conflicts for {repo_name}[/yellow]"
                     )
                     break
+                if _is_rate_limit_or_cooldown_error(exc):
+                    stats["failed"] += 1
+                    stats["rate_limited"] = True
+                    remaining_repos = len(discovered) - (idx + 1)
+                    stats["skipped_due_to_cooldown"] = remaining_repos
+                    stats["results"].append({
+                        "repo": repo_name,
+                        "github": gh_repo,
+                        "status": "error",
+                        "error": str(exc) or type(exc).__name__,
+                        "rate_limited": True,
+                    })
+                    console.print(
+                        f"  [red]✗ Rate limit / procache cooldown reached on {repo_name}; "
+                        f"pausing fleet sync ({remaining_repos} remaining repo(s) deferred)[/red]"
+                    )
+                    stop_for_cooldown = True
+                    break
                 if attempt < max_attempts and _is_transient_fleet_network_error(exc):
                     console.print(
                         f"  [yellow]↻ Transient fetch error for {repo_name}; "
@@ -444,6 +493,10 @@ def sync_fleet(
                 })
                 console.print(f"  [red]✗ Sync error for {repo_name}: {exc}[/red]")
                 break
+        if stop_for_cooldown:
+            break
+        if not dry_run and pacing_delay > 0 and idx + 1 < len(discovered):
+            time.sleep(pacing_delay)
 
     return stats
 
@@ -491,6 +544,12 @@ def fleet_cmd(
         True,
         "--priority-lane/--no-priority-lane",
         help="Sync repositories with active/priority local work before the oldest last-sync rotation",
+    ),
+    repo_delay: float = typer.Option(
+        DEFAULT_REPO_DELAY_SECONDS,
+        "--repo-delay",
+        min=0.0,
+        help="Pacing delay in seconds between repositories during non-dry-run fleet sync",
     ),
     install_timer: bool = typer.Option(
         False,
@@ -554,6 +613,7 @@ def fleet_cmd(
         direction=direction,
         isolate_ticket_conflicts=isolate_conflicts,
         priority_lane=priority_lane,
+        repo_delay_seconds=repo_delay,
     )
 
     table = Table(title="Fleet Sync Summary", show_header=True, header_style="bold magenta")

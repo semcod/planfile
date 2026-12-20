@@ -167,10 +167,16 @@ class GitHubBackend(BasePMBackend):
         # Identity observations must bypass the read cache: an old name may
         # have been reused by a different repository since the cached response.
         self._identity_requester = self.github.requester
+        read_ttl = float(
+            self.config.get("read_cache_ttl")
+            or os.environ.get("SUBACTOR_GITHUB_READ_TTL")
+            or os.environ.get("PLANFILE_GITHUB_READ_TTL")
+            or "15"
+        )
         self.github._Github__requester = CachedPyGithubRequester(
             self.github.requester,
             self._provider_read_cache,
-            ttl=float(os.environ.get("SUBACTOR_GITHUB_READ_TTL", "15")),
+            ttl=read_ttl,
         )
         self.repo: Repository = self.github.get_repo(repo)
         self._label_names: set[str] | None = None
@@ -941,7 +947,7 @@ class GitHubBackend(BasePMBackend):
         reference = super().create_ticket(payload, **kwargs)
         self._clear_read_cache()
         issue = self.repo.get_issue(int(reference.id))
-        if getattr(issue, "pull_request", None) is not None:
+        if self._is_pull_request_issue(issue):
             raise ValueError("sync_github_create_resolved_pull_request")
         if description is not None:
             # A durable marker may resolve to an older issue. Repair that same
@@ -972,7 +978,7 @@ class GitHubBackend(BasePMBackend):
         with self._creation_lock(dedup_key):
             existing = self._find_issue_by_markers(markers)
             if existing is not None:
-                if getattr(existing, "pull_request", None) is not None:
+                if self._is_pull_request_issue(existing):
                     raise ValueError(
                         f"{self.repo.full_name}#{existing.number} is a pull request, not an issue"
                     )
@@ -1035,6 +1041,12 @@ class GitHubBackend(BasePMBackend):
             self._throttle_mutation()
             issue.edit(state=expected)
 
+    @staticmethod
+    def _is_transient_server_error(error: Exception) -> bool:
+        """Recognize short-lived 502/503/504 gateway errors on safe idempotent reads."""
+        status = getattr(error, "status", None)
+        return status in {502, 503, 504}
+
     def _update_ticket(
         self,
         ticket_id: str,
@@ -1046,15 +1058,17 @@ class GitHubBackend(BasePMBackend):
         backend_tag: str = "github",
         assignee: str | None = None,
     ) -> None:
-        """Update an existing GitHub issue."""
+        """Update an existing GitHub issue, coalescing changed fields into one write."""
         if status and self.project_remote_status(status) is None:
             raise ValueError("sync_github_status_unsupported")
-        self._clear_read_cache()
         issue = self.repo.get_issue(int(ticket_id))
-        if getattr(issue, "pull_request", None) is not None:
+        if self._is_pull_request_issue(issue):
             raise ValueError(
                 f"{self.repo.full_name}#{ticket_id} is a pull request, not an issue"
             )
+
+        edit_fields: dict[str, Any] = {}
+        mutated = False
 
         # The title is set when the issue is created. Renaming it from a ticket
         # name silently shortened semcod/fixos#46 on 2026-09-16, so a rename is
@@ -1066,22 +1080,60 @@ class GitHubBackend(BasePMBackend):
             if missing_markers:
                 merged = "\n".join(missing_markers) + "\n" + merged
             if merged != (issue.body or ""):
-                self._throttle_mutation()
-                issue.edit(body=merged)
-        if labels is not None or priority:
-            self._update_labels(issue, labels, priority)
+                edit_fields["body"] = merged
+
         if status:
-            self._update_issue_state(issue, status)
+            expected = self.project_remote_status(status)
+            if expected is not None and getattr(issue, "state", None) != expected:
+                edit_fields["state"] = expected
+
         if assignee:
+            current_assignee = getattr(issue, "assignee", None)
+            current_login = (
+                getattr(current_assignee, "login", None)
+                if current_assignee
+                else (current_assignee if isinstance(current_assignee, str) else None)
+            )
+            if assignee != current_login:
+                edit_fields["assignee"] = assignee
+
+        if labels is not None or priority:
+            canonical_labels = self._canonical_labels(labels, priority)
+            current_labels = {
+                getattr(lbl, "name", str(lbl))
+                for lbl in (getattr(issue, "labels", None) or [])
+            }
+            if set(canonical_labels) != current_labels:
+                desired_labels = self._prepare_labels(labels, priority)
+                if Issue is not None and isinstance(issue, Issue):
+                    edit_fields["labels"] = desired_labels
+                else:
+                    self._throttle_mutation()
+                    issue.set_labels(*desired_labels)
+                    mutated = True
+
+        if edit_fields:
             self._throttle_mutation()
-            issue.edit(assignee=assignee)
-        self._clear_read_cache()
+            issue.edit(**edit_fields)
+            mutated = True
+
+        if mutated:
+            self._clear_read_cache()
 
     def _get_ticket(self, ticket_id: str) -> TicketState:
         """Read actual provider state, bypassing cached lifecycle observations."""
         self._clear_read_cache()
-        issue = self.repo.get_issue(int(ticket_id))
-        if getattr(issue, "pull_request", None) is not None:
+        issue = None
+        for attempt in range(3):
+            try:
+                issue = self.repo.get_issue(int(ticket_id))
+                break
+            except Exception as error:
+                if attempt < 2 and self._is_transient_server_error(error):
+                    time.sleep(0.5 * (attempt + 1))
+                    continue
+                raise
+        if self._is_pull_request_issue(issue):
             # GET /issues/{number} answers for a pull request number too, so a
             # caller that resolves a ticket ref through this path (readback
             # verification, recovery-after-lost-create) would otherwise accept
@@ -1255,7 +1307,7 @@ class GitHubBackend(BasePMBackend):
         tickets = []
         # GitHub search path
         for issue in issues:
-            if getattr(issue, "pull_request", None) and not self.config.get(
+            if self._is_pull_request_issue(issue) and not self.config.get(
                 "include_pull_requests", False
             ):
                 continue

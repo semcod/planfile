@@ -247,8 +247,13 @@ class _InboundObservation:
     def __init__(self, backend, legacy_plans=None):
         self.backend = backend
         self.states = {}
+        self.observed_tickets = {}
         self.legacy_plans = legacy_plans or {}
         self.guard = None
+
+    def observed_ticket(self, remote_id: str) -> Any | None:
+        """Return the freshly observed remote TicketState from this pass's inbound pull."""
+        return self.observed_tickets.get(str(remote_id))
 
     def resolve_repository_identity(self, *args, **kwargs):
         resolver = getattr(type(self.backend), "resolve_repository_identity", None)
@@ -262,6 +267,9 @@ class _InboundObservation:
     def update_ticket(self, remote_id, **changes):
         if self.guard is not None:
             self.guard()
+        # Any mutation invalidates the pre-mutation inbound observation so
+        # post-write readback always verifies live provider state.
+        self.observed_tickets.pop(str(remote_id), None)
         # Lifecycle belongs to inbound in both. A closure after that read
         # must survive a later metadata edit; normal readback reports drift.
         changes.pop("status", None)
@@ -270,7 +278,11 @@ class _InboundObservation:
     def create_ticket(self, ticket):
         if self.guard is not None:
             self.guard()
-        return self.backend.create_ticket(ticket)
+        created = self.backend.create_ticket(ticket)
+        created_id = created.id if hasattr(created, "id") else (created.get("id") if isinstance(created, dict) else None)
+        if created_id is not None:
+            self.observed_tickets.pop(str(created_id), None)
+        return created
 
     def __getattr__(self, name):
         value = getattr(self.backend, name)
@@ -284,9 +296,11 @@ class _InboundObservation:
             tickets = deepcopy(list(result))
             for ticket in tickets:
                 data = _extract_ticket_data(ticket)
-                previous = self.states.setdefault(data["id"], data["status"])
+                remote_id = str(data["id"])
+                previous = self.states.setdefault(remote_id, data["status"])
                 if previous != data["status"]:
                     raise ValueError("sync_inbound_conflicting_remote_states")
+                self.observed_tickets[remote_id] = deepcopy(ticket)
                 if data["id"] in self.legacy_plans:
                     description = self.legacy_plans[data["id"]]
                     if isinstance(ticket, dict):
