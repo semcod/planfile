@@ -78,7 +78,8 @@ def _child_data(parent: Any, parent_id: str, sub: dict, index: int,
     """Assemble the create-kwargs for one subtask: inherit parent priority/sprint/labels,
     tag ``parent:<id>`` (+ agent), carry optional file scope + single-owner executor."""
     from planfile.models import TicketSource
-    labels = _dedup([*(parent.labels or []), f"parent:{parent_id}", *agent_labels, *(sub.get("labels") or [])])
+    inherited_labels = [label for label in parent.labels or [] if not label.startswith("dedupe:")]
+    labels = _dedup([*inherited_labels, f"parent:{parent_id}", *agent_labels, *(sub.get("labels") or [])])
     data: dict[str, Any] = {
         "priority": priority or parent.priority,
         "sprint": sprint or parent.sprint,
@@ -108,7 +109,7 @@ def split_ticket(
 ) -> list[Any]:
     """Break ``parent_id`` into child subtasks (git-like commit split).
 
-    Each child inherits the parent's priority/sprint/labels, is tagged ``parent:<id>`` and,
+    Each child inherits the parent's priority, sprint and descriptive labels, is tagged ``parent:<id>`` and,
     when ``assignee`` is given, ``agent:<assignee>`` — so the whole decomposition is
     single-owner and non-conflicting. Optional per-child ``files`` scope keeps subtasks on
     disjoint files. With ``block_parent`` the parent becomes ``blocked_by`` all children, so
@@ -128,21 +129,39 @@ def split_ticket(
     if not norm:
         raise DecomposeError("no subtasks given")
 
+    # Deduplication labels identify individual tickets. Validate explicit child
+    # keys before creating any rows, so a split cannot reuse its parent or an
+    # earlier sibling as the identity of another child.
+    used_keys = {label for label in parent.labels or [] if label.startswith("dedupe:")}
+    for sub in norm:
+        child_keys = {label for label in sub.get("labels") or [] if label.startswith("dedupe:")}
+        if used_keys & child_keys:
+            raise DecomposeError("split requires distinct parent and child deduplication keys")
+        used_keys.update(child_keys)
+
     executor = TicketExecutor(kind="llm", mode="automatic", handler=assignee) if assignee else None
     agent_labels = [f"agent:{assignee}"] if assignee else []
-    created = [
-        pf.create_ticket(name=sub["name"], **_child_data(
-            parent, parent_id, sub, index, priority, sprint, executor, agent_labels, source))
-        for index, sub in enumerate(norm, start=1)
-    ]
-
-    child_ids = [c.id for c in created]
-    if sequential:  # stack: each subtask waits on the previous → strict order, single runnable front
-        for prev, cur in zip(child_ids, child_ids[1:], strict=False):
-            pf.update_ticket(cur, blocked_by=[prev])
-    pf.update_ticket(parent_id, children=_dedup([*(parent.children or []), *child_ids]))
-    if block_parent:
-        pf.update_ticket(parent_id, blocked_by=_dedup([*(parent.blocked_by or []), *child_ids]))
+    created = []
+    child_ids = []
+    try:
+        for index, sub in enumerate(norm, start=1):
+            child = pf.create_ticket(name=sub["name"], **_child_data(
+                parent, parent_id, sub, index, priority, sprint, executor, agent_labels, source))
+            if child.id == parent_id or child.id in child_ids or child.parent != parent_id:
+                raise DecomposeError("split did not resolve distinct children of the selected parent")
+            created.append(child)
+            child_ids.append(child.id)
+    finally:
+        # Preserve consistent linkage for a valid prefix if a later child fails.
+        if child_ids:
+            if sequential:
+                for prev, cur in zip(child_ids, child_ids[1:], strict=False):
+                    pf.update_ticket(cur, blocked_by=[prev])
+            current_parent = pf.get_ticket(parent_id)
+            updates = {"children": _dedup([*(current_parent.children or []), *child_ids])}
+            if block_parent:
+                updates["blocked_by"] = _dedup([*(current_parent.blocked_by or []), *child_ids])
+            pf.update_ticket(parent_id, **updates)
     return created
 
 
