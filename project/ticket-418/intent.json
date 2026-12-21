@@ -1,0 +1,83 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-418",
+  "summary": "Preserve typed Willman health refactoring contract and explicit tests in Planfile",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-418/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/__init__.py",
+    "planfile/api/server.py",
+    "planfile/core/models/__init__.py",
+    "planfile/core/models/ticket.py",
+    "tests/test_health_refactor_contract.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "f52a640eb3714bc705b74627872ea3faa8a93d7a",
+    "targetBranch": "main",
+    "outcome": "Preserve the typed Willman/Koru health-refactoring contract (origin, title, inputs.allowed_tests, inputs.max_verify_retries, and inputs.health_refactor) plus validate_health_refactor_readiness across Planfile models, flat/sharded store, CLI, and REST API while keeping legacy tickets unaffected.",
+    "nonGoals": [
+      "Do not allow arbitrary extra keys on Ticket, TicketCreate, TicketInputs, or HealthRefactorContract.",
+      "Do not guess an executor or synthesize defaults when origin, target scope, or explicit tests are missing."
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 35,
+    "budgets": {
+      "maxImplementationFiles": 5,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 2,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add HealthRefactorContract, validate_health_refactor_readiness, typed TicketInputs fields (allowed_tests, max_verify_retries, health_refactor), and optional Ticket origin/title fields with strict extra='forbid' validation and zero implicit legacy materialization.",
+      "components": [
+        {
+          "name": "ticket-models-and-api",
+          "paths": [
+            "planfile/core/models/ticket.py",
+            "planfile/core/models/__init__.py",
+            "planfile/__init__.py",
+            "planfile/api/server.py",
+            "tests/test_health_refactor_contract.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Exported HealthRefactorContract, HEALTH_REFACTOR_CONTRACT_SCHEMA, and validate_health_refactor_readiness from planfile.core.models and planfile.",
+        "Added optional origin and title fields to Ticket, TicketCreate, and TicketUpdate."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit; TicketInputs and Ticket return to omitting typed health-refactoring fields."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "PYTHONPATH=. .venv/bin/python -B -m pytest -q tests/test_health_refactor_contract.py tests/test_ticket_koru_repair_contract.py tests/test_public_contracts.py tests/test_partial_ticket_update.py"
+        ],
+        "evidence": "Unit and API tests verify typed health-refactor contract round-trips across SDK, flat/sharded YAML store, CLI, and FastAPI endpoints alongside strict rejection of invalid/incomplete records."
+      }
+    ]
+  }
+}

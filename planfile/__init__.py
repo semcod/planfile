@@ -28,7 +28,9 @@ from typing import TYPE_CHECKING
 
 # Core models (single source of truth)
 from planfile.core.models import (
+    HEALTH_REFACTOR_CONTRACT_SCHEMA,
     Goal,
+    HealthRefactorContract,
     ModelHints,
     ModelTier,
     QualityGate,
@@ -45,6 +47,7 @@ from planfile.core.models import (
     TicketSource,
     TicketStatus,
     TicketUriProcess,
+    validate_health_refactor_readiness,
 )
 from planfile.core.store import ImmutableTerminalReopenError, PlanfileStore
 from planfile.delegation import DelegationActor, load_delegation_actors
@@ -1127,6 +1130,8 @@ __all__ = [
     "Goal", "QualityGate",
     # Tickets
     "get_runtime_identity",
+    "HEALTH_REFACTOR_CONTRACT_SCHEMA", "HealthRefactorContract",
+    "validate_health_refactor_readiness",
     "Ticket", "TicketStatus", "TicketSource",
     "TicketExecutor", "TicketExecution", "TicketInputs", "TicketOutputs",
     "AUTODO_PLANFILE_IMPORT_SCHEMA", "AutodoPlanfileImportMetadataV1",
