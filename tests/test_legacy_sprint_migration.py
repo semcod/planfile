@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 import yaml
 
 from planfile import Planfile
@@ -302,3 +303,137 @@ def test_sharded_migration_with_unmigrated_scalar_sprint(tmp_path: Path):
     assert tickets[0].id == "T-SCALAR-01"
     assert tickets[0].name == "Scalar sprint task"
 
+def test_schema_validator_reports_non_mapping_legacy_tasks():
+    is_valid, errors = SchemaValidator.validate_sprint(
+        {"tasks": ["not-a-task", {"id": "t1"}]}
+    )
+    assert not is_valid
+    assert any("Legacy top-level 'tasks[0]' must be a mapping" in e for e in errors)
+
+    is_valid, errors = SchemaValidator.validate_sprint(
+        {
+            "sprint": {
+                "id": "current",
+                "name": "Current",
+                "tasks": [42],
+            }
+        }
+    )
+    assert not is_valid
+    assert any("Legacy sprint 'tasks[0]' must be a mapping" in e for e in errors)
+
+
+def _write_legacy(pf, payload):
+    sprint_file = pf.store._sprint_file("current")
+    sprint_file.parent.mkdir(parents=True, exist_ok=True)
+    pf.store._write_yaml_atomic(sprint_file, payload, allow_unicode=True)
+    return sprint_file
+
+
+def test_migrate_rejects_non_mapping_legacy_task_without_rewrite(tmp_path: Path):
+    pf = Planfile(str(tmp_path))
+    legacy = {
+        "sprint": {"id": "current", "name": "Current", "status": "active"},
+        "tasks": [{"id": "T-1", "title": "Valid"}, "not-a-task"],
+    }
+    sprint_file = _write_legacy(pf, legacy)
+
+    with pytest.raises(ValueError, match="legacy_task_not_mapping:tasks\\[1\\]"):
+        pf.store.migrate_legacy_sprint_tasks("current")
+
+    on_disk = yaml.safe_load(sprint_file.read_text())
+    assert on_disk["tasks"] == legacy["tasks"]
+    assert on_disk["sprint"] == legacy["sprint"]
+
+
+def test_migrate_rejects_duplicate_legacy_task_ids_without_rewrite(tmp_path: Path):
+    pf = Planfile(str(tmp_path))
+    legacy = {
+        "sprint": {"id": "current", "name": "Current", "status": "active"},
+        "tasks": [
+            {"id": "DUP-1", "title": "First"},
+            {"id": "DUP-1", "title": "Second"},
+        ],
+    }
+    sprint_file = _write_legacy(pf, legacy)
+
+    with pytest.raises(ValueError, match="duplicate_legacy_task_id:DUP-1"):
+        pf.store.migrate_legacy_sprint_tasks("current")
+
+    on_disk = yaml.safe_load(sprint_file.read_text())
+    assert on_disk["tasks"] == legacy["tasks"]
+
+
+def test_migrate_rejects_conflict_with_existing_ticket_without_rewrite(tmp_path: Path):
+    pf = Planfile(str(tmp_path))
+    legacy = {
+        "sprint": {
+            "id": "current",
+            "name": "Current",
+            "status": "active",
+            "tickets": {"T-1": {"id": "T-1", "name": "Original", "status": "open"}},
+        },
+        "tasks": [{"id": "T-1", "title": "Different", "status": "todo"}],
+    }
+    sprint_file = _write_legacy(pf, legacy)
+
+    with pytest.raises(
+        ValueError, match="legacy_task_conflicts_with_existing_ticket:T-1"
+    ):
+        pf.store.migrate_legacy_sprint_tasks("current")
+
+    on_disk = yaml.safe_load(sprint_file.read_text())
+    assert on_disk["sprint"]["tickets"]["T-1"]["name"] == "Original"
+    assert on_disk["tasks"] == legacy["tasks"]
+
+
+def test_migrate_treats_identical_existing_ticket_as_already_migrated(tmp_path: Path):
+    pf = Planfile(str(tmp_path))
+    legacy = {
+        "sprint": {
+            "id": "current",
+            "name": "Current",
+            "status": "active",
+            "tickets": {"T-1": {"id": "T-1", "name": "Same", "status": "todo"}},
+        },
+        "tasks": [{"id": "T-1", "title": "Same", "status": "todo"}],
+    }
+    sprint_file = _write_legacy(pf, legacy)
+
+    report = pf.store.migrate_legacy_sprint_tasks("current")
+    assert report["migrated"] is True
+    assert report["count"] == 0
+    assert report["total_tickets"] == 1
+
+    on_disk = yaml.safe_load(sprint_file.read_text())
+    assert "tasks" not in on_disk
+    assert "tasks" not in on_disk["sprint"]
+    assert on_disk["sprint"]["tickets"]["T-1"]["name"] == "Same"
+
+
+def test_migrate_generated_ids_avoid_existing_and_duplicate_ids(tmp_path: Path):
+    pf = Planfile(str(tmp_path))
+    legacy = {
+        "sprint": {
+            "id": "current",
+            "name": "Current",
+            "status": "active",
+            "tickets": {"task_1": {"id": "task_1", "name": "Existing", "status": "open"}},
+        },
+        "tasks": [
+            {"title": "No id one", "status": "todo"},
+            {"title": "No id two", "status": "todo"},
+        ],
+    }
+    sprint_file = _write_legacy(pf, legacy)
+
+    report = pf.store.migrate_legacy_sprint_tasks("current")
+    assert report["migrated"] is True
+    assert report["count"] == 2
+    assert report["total_tickets"] == 3
+
+    on_disk = yaml.safe_load(sprint_file.read_text())
+    tickets = on_disk["sprint"]["tickets"]
+    assert set(tickets) == {"task_1", "task_2", "task_3"}
+    assert tickets["task_2"]["name"] == "No id one"
+    assert tickets["task_3"]["name"] == "No id two"
