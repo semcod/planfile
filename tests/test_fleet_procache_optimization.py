@@ -380,3 +380,44 @@ def test_list_tickets_populates_marker_index_for_zero_extra_get_issues_calls(tmp
     assert get_issues_calls == 1
 
 
+def test_freeze_observed_updated_at_hoists_history_and_sprint_lookups():
+    from planfile.sync.operations import _freeze_observed_updated_at
+
+    history_calls = 0
+    sprint_calls = 0
+
+    class CountingStore:
+        def _history_locations(self):
+            nonlocal history_calls
+            history_calls += 1
+            return {"PLF-2": "history-2026-10-01"}
+
+        def _all_sprint_ids(self):
+            nonlocal sprint_calls
+            sprint_calls += 1
+            return ["current", "backlog", "history-2026-10-01"]
+
+    sections = {
+        "current": {"tickets": {"PLF-1": {"id": "PLF-1", "updated_at": "2026-12-01T00:00:00Z"}}},
+        "backlog": {
+            "tickets": {
+                "PLF-2": {"id": "PLF-2", "updated_at": "2026-11-01T00:00:00Z"},
+                "PLF-3": {"id": "PLF-3", "updated_at": "2026-11-02T00:00:00Z"},
+            }
+        },
+        "history-2026-10-01": {
+            "tickets": {"PLF-2": {"id": "PLF-2", "updated_at": "2026-12-10T00:00:00Z"}}
+        },
+    }
+
+    observed = _freeze_observed_updated_at(sections, CountingStore())
+    assert observed == {
+        "PLF-1": "2026-12-01T00:00:00Z",
+        "PLF-2": "2026-12-10T00:00:00Z",
+        "PLF-3": "2026-11-02T00:00:00Z",
+    }
+    assert history_calls == 1
+    assert sprint_calls == 1
+
+
+

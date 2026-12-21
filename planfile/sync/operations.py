@@ -569,13 +569,47 @@ def _freeze_observed_updated_at(sections: dict[str, dict], store: Any) -> dict[s
             continue
         for tid in section.get("tickets") or {}:
             seen_ids.add(str(tid))
+
+    # Hoist store._history_locations() and store._all_sprint_ids() once per pass
+    # instead of re-reading history metadata and globbing sprint files per ticket.
+    history_fn = getattr(store, "_history_locations", None) if store is not None else None
+    all_sprints_fn = getattr(store, "_all_sprint_ids", None) if store is not None else None
+    custom_lookup = store is not None and "_ticket_lookup_sprints" in getattr(store, "__dict__", {})
+    use_hoisted = not custom_lookup and callable(history_fn) and callable(all_sprints_fn)
+    if use_hoisted:
+        history_locs = history_fn() or {}
+        base_sprints: list[str] = []
+        seen_base: set[str] = set()
+        for sprint_id in ["current", *(str(s) for s in all_sprints_fn()), *sections.keys()]:
+            if sprint_id in sections and sprint_id not in seen_base:
+                base_sprints.append(sprint_id)
+                seen_base.add(sprint_id)
+
     for tid in seen_ids:
         raw_ticket = None
-        for sprint_id in _ordered_sprints_for_ticket(sections, tid, store):
-            cand = (sections[sprint_id].get("tickets") or {}).get(tid)
-            if isinstance(cand, dict):
-                raw_ticket = cand
-                break
+        if use_hoisted:
+            # Mirror PlanfileStore._ticket_lookup_sprints: current, then history_locs[tid], then all_sprints.
+            hist_sprint = history_locs.get(tid)
+            if "current" in sections:
+                cand = (sections["current"].get("tickets") or {}).get(tid)
+                if isinstance(cand, dict):
+                    raw_ticket = cand
+            if raw_ticket is None and hist_sprint and hist_sprint in sections:
+                cand = (sections[hist_sprint].get("tickets") or {}).get(tid)
+                if isinstance(cand, dict):
+                    raw_ticket = cand
+            if raw_ticket is None:
+                for sprint_id in base_sprints:
+                    cand = (sections[sprint_id].get("tickets") or {}).get(tid)
+                    if isinstance(cand, dict):
+                        raw_ticket = cand
+                        break
+        else:
+            for sprint_id in _ordered_sprints_for_ticket(sections, tid, store):
+                cand = (sections[sprint_id].get("tickets") or {}).get(tid)
+                if isinstance(cand, dict):
+                    raw_ticket = cand
+                    break
         if raw_ticket is None:
             continue
         projected = raw_ticket
