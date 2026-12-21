@@ -372,7 +372,6 @@ def _batch_locate_ticket_sources(store, keys) -> dict[str, tuple[str, dict] | No
         and callable(getattr(store, "_read_yaml_cached", None))
         and callable(getattr(store, "_sprint_file", None))
         and callable(getattr(store, "_all_sprint_ids", None))
-        and "_locate_ticket_source" not in store_dict
         and "_ticket_lookup_sprints" not in store_dict
     )
     if not can_batch:
