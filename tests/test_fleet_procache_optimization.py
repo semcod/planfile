@@ -446,5 +446,40 @@ def test_sync_fleet_rotates_recently_failed_repo_behind_unsynced_peers(tmp_path,
     assert seen == ["a-broken", "b-healthy"]
 
 
+def test_load_tickets_for_sync_prefers_history_locator_over_older_duplicate_sprint(tmp_path):
+    from planfile.cli.groups.sync import core
+
+    store = PlanfileStore(tmp_path)
+    store.init()
+    older = {
+        "id": "PLF-143",
+        "name": "Stale duplicate",
+        "status": "done",
+        "priority": "normal",
+        "sprint": "history-2026-09-28",
+        "integration": ["github"],
+    }
+    newer = {
+        "id": "PLF-143",
+        "name": "Canonical duplicate",
+        "status": "done",
+        "priority": "normal",
+        "sprint": "history-2026-10-18",
+        "integration": ["github"],
+    }
+    store.save_sprint("history-2026-09-28", {"tickets": {"PLF-143": older}})
+    store.save_sprint("history-2026-10-18", {"tickets": {"PLF-143": newer}})
+    store._record_history_locations_unlocked({"PLF-143": "history-2026-10-18"})
+
+    tickets, _, _, _ = core._load_tickets_for_sync(store, str(tmp_path), "github")
+    by_id = dict(tickets)
+    assert by_id["PLF-143"]["name"] == "Canonical duplicate"
+    assert by_id["PLF-143"]["sprint"] == "history-2026-10-18"
+
+    snapshot_store = core._OutboundSnapshotStore(store, tickets)
+    assert snapshot_store.snapshots["PLF-143"][0] == "history-2026-10-18"
+
+
+
 
 
