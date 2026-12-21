@@ -352,3 +352,31 @@ def test_outbound_reuse_loads_receipts_once_and_skips_noop_disk_writes(tmp_path,
     assert save_sync_calls == 0
     assert save_results_calls == 0
 
+
+def test_list_tickets_populates_marker_index_for_zero_extra_get_issues_calls(tmp_path):
+    marker = "<!-- planfile:deduplication-key=owner/repo:PLF-99 -->"
+    issue = _TrackingIssue(number=99, body=f"{marker}\nhello", state="open")
+    get_issues_calls = 0
+
+    def fake_get_issues(**kwargs):
+        nonlocal get_issues_calls
+        get_issues_calls += 1
+        return [issue]
+
+    b, _, _ = _make_github_backend(issue)
+    b._read_cache = None
+    b.config = {"repo": "owner/repo", "cache_enabled": False, "cache_dir": str(tmp_path)}
+    b.repo = SimpleNamespace(full_name="owner/repo", get_issues=fake_get_issues)
+
+    listed = b._list_tickets()
+    assert len(listed) == 1
+    assert get_issues_calls == 1
+
+    # Marker lookups for both existing and absent markers must reuse the index with 0 extra API calls.
+    found = b._find_issue_by_markers([marker])
+    missing = b._find_issue_by_markers(["<!-- planfile:deduplication-key=owner/repo:PLF-100 -->"])
+    assert found is issue
+    assert missing is None
+    assert get_issues_calls == 1
+
+

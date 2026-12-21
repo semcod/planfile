@@ -171,7 +171,7 @@ class GitHubBackend(BasePMBackend):
             self.config.get("read_cache_ttl")
             or os.environ.get("SUBACTOR_GITHUB_READ_TTL")
             or os.environ.get("PLANFILE_GITHUB_READ_TTL")
-            or "15"
+            or "60"
         )
         self.github._Github__requester = CachedPyGithubRequester(
             self.github.requester,
@@ -180,6 +180,7 @@ class GitHubBackend(BasePMBackend):
         )
         self.repo: Repository = self.github.get_repo(repo)
         self._label_names: set[str] | None = None
+        self._marker_index: dict[str, list[Any]] | None = None
         self._last_mutation_at = 0.0
         self._mutation_interval = float(kwargs.get("mutation_interval", self.DEFAULT_MUTATION_INTERVAL))
         self._read_cache = GitHubReadCache(repo, self.config)
@@ -490,6 +491,14 @@ class GitHubBackend(BasePMBackend):
         )
         return [match.group(0) for pattern in patterns if (match := re.search(pattern, body or ""))]
 
+    def _index_issue_markers(self, index: dict[str, list[Any]], issue: Any) -> None:
+        """Record one non-PR issue under all deduplication markers found in its body."""
+        for marker in self._deduplication_markers(getattr(issue, "body", "") or ""):
+            bucket = index.setdefault(marker, [])
+            issue_num = getattr(issue, "number", None)
+            if issue_num is None or not any(getattr(existing, "number", None) == issue_num for existing in bucket):
+                bucket.append(issue)
+
     def _find_issue_by_markers(self, markers: list[str]):
         if not markers:
             return None
@@ -498,27 +507,39 @@ class GitHubBackend(BasePMBackend):
         if hit:
             return SimpleNamespace(**cached) if cached else None
 
+        marker_index = getattr(self, "_marker_index", None)
         matches = []
-        for issue in self.repo.get_issues(state="all"):
-            # GitHub's list payload omits pull_request for ordinary issues.
-            # PyGithub's lazy property then hydrates every issue individually.
-            # Use the complete list projection; retain hydration for partial
-            # objects and compatibility with alternative backend test doubles.
-            # CompletableGithubObject.raw_data also triggers hydration; the
-            # base accessor exposes only the payload already received.
-            raw = (
-                GithubObject.raw_data.fget(issue)
-                if Issue is not None and isinstance(issue, Issue)
-                else None
-            )
-            if isinstance(raw, dict) and {"number", "body", "state"} <= raw.keys():
-                is_pull_request = raw.get("pull_request") is not None
-            else:
-                is_pull_request = bool(getattr(issue, "pull_request", None))
-            if is_pull_request:
-                continue
-            if any(marker in (getattr(issue, "body", "") or "") for marker in markers):
-                matches.append(issue)
+        if marker_index is not None:
+            seen_ids: set[int] = set()
+            for marker in markers:
+                for issue in marker_index.get(marker, ()):
+                    if id(issue) not in seen_ids:
+                        seen_ids.add(id(issue))
+                        matches.append(issue)
+        else:
+            built_index: dict[str, list[Any]] = {}
+            for issue in self.repo.get_issues(state="all"):
+                # GitHub's list payload omits pull_request for ordinary issues.
+                # PyGithub's lazy property then hydrates every issue individually.
+                # Use the complete list projection; retain hydration for partial
+                # objects and compatibility with alternative backend test doubles.
+                # CompletableGithubObject.raw_data also triggers hydration; the
+                # base accessor exposes only the payload already received.
+                raw = (
+                    GithubObject.raw_data.fget(issue)
+                    if Issue is not None and isinstance(issue, Issue)
+                    else None
+                )
+                if isinstance(raw, dict) and {"number", "body", "state"} <= raw.keys():
+                    is_pull_request = raw.get("pull_request") is not None
+                else:
+                    is_pull_request = bool(getattr(issue, "pull_request", None))
+                if is_pull_request:
+                    continue
+                self._index_issue_markers(built_index, issue)
+                if any(marker in (getattr(issue, "body", "") or "") for marker in markers):
+                    matches.append(issue)
+            self._marker_index = built_index
 
         if not matches:
             self._cache_marker_result(markers, None)
@@ -1007,6 +1028,13 @@ class GitHubBackend(BasePMBackend):
             self._clear_read_cache()
             if markers:
                 self._cache_marker_result(markers, issue)
+                marker_index = getattr(self, "_marker_index", None)
+                if marker_index is not None:
+                    for marker in markers:
+                        bucket = marker_index.setdefault(marker, [])
+                        issue_num = getattr(issue, "number", None)
+                        if issue_num is None or not any(getattr(existing, "number", None) == issue_num for existing in bucket):
+                            bucket.append(issue)
 
             return self.build_ticket_ref(
                 id=str(issue.number),
@@ -1265,6 +1293,14 @@ class GitHubBackend(BasePMBackend):
             kwargs["since"] = since_utc
 
         issues = self.repo.get_issues(**kwargs)
+        full_unfiltered_scan = (
+            state == "all"
+            and not labels
+            and not assignee
+            and not limit
+            and since is None
+        )
+        built_marker_index: dict[str, list[Any]] | None = {} if full_unfiltered_scan else None
 
         tickets = []
         # GitHub listing path
@@ -1273,6 +1309,8 @@ class GitHubBackend(BasePMBackend):
                 "include_pull_requests", False
             ):
                 continue
+            if built_marker_index is not None and not self._is_pull_request_issue(issue):
+                self._index_issue_markers(built_marker_index, issue)
             if limit and len(tickets) >= limit:
                 break
             try:
@@ -1283,6 +1321,9 @@ class GitHubBackend(BasePMBackend):
                     continue
                 raise
             tickets.append(ticket_state)
+
+        if built_marker_index is not None:
+            self._marker_index = built_marker_index
 
         if self._quarantined_inbound_count:
             preview_keys = ", ".join(
