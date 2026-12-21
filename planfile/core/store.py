@@ -2532,29 +2532,36 @@ class Store(StoreFileMixin, TicketStoreMixin):
             if not isinstance(raw, dict):
                 raise ValueError(f"sprint_document_not_mapping:{sprint}")
 
-            tasks: list[dict] = []
-            has_tasks = False
-
-            if "tasks" in raw and isinstance(raw["tasks"], list):
-                tasks.extend(item for item in raw["tasks"] if isinstance(item, dict))
-                has_tasks = True
-
             sprint_val = raw.get("sprint")
-            if (
-                isinstance(sprint_val, dict)
-                and "tasks" in sprint_val
-                and isinstance(sprint_val["tasks"], list)
-            ):
-                tasks.extend(item for item in sprint_val["tasks"] if isinstance(item, dict))
-                has_tasks = True
 
-            if not has_tasks and not tasks:
+            has_top_level_tasks = isinstance(raw.get("tasks"), list)
+            has_nested_tasks = isinstance(sprint_val, dict) and isinstance(
+                sprint_val.get("tasks"), list
+            )
+            if not has_top_level_tasks and not has_nested_tasks:
                 return {
                     "sprint": sprint,
                     "migrated": False,
                     "count": 0,
                     "reason": "no_legacy_tasks",
                 }
+
+            legacy_entries: list[tuple[str, int, object]] = []
+            if has_top_level_tasks:
+                legacy_entries.extend(
+                    ("tasks", index, item) for index, item in enumerate(raw["tasks"])
+                )
+            if has_nested_tasks:
+                legacy_entries.extend(
+                    ("sprint.tasks", index, item)
+                    for index, item in enumerate(sprint_val["tasks"])
+                )
+
+            for source, index, item in legacy_entries:
+                if not isinstance(item, dict):
+                    raise ValueError(
+                        f"legacy_task_not_mapping:{source}[{index}]:{type(item).__name__}"
+                    )
 
             if not isinstance(sprint_val, dict):
                 sprint_val = {
@@ -2574,12 +2581,22 @@ class Store(StoreFileMixin, TicketStoreMixin):
             sprint_val.setdefault("name", sprint.replace("-", " ").title())
             sprint_val.setdefault("status", "active")
 
-            migrated_count = 0
-            for idx, task in enumerate(tasks):
+            seen_ids: set[str] = set()
+            normalized: list[tuple[str, dict]] = []
+            generated = 0
+            for _source, _index, task in legacy_entries:
                 task_data = dict(task)
                 ticket_id = str(task_data.get("id") or task_data.get("ticket_id") or "").strip()
                 if not ticket_id:
-                    ticket_id = f"task_{idx + 1}"
+                    while True:
+                        generated += 1
+                        candidate = f"task_{generated}"
+                        if candidate not in tickets_val and candidate not in seen_ids:
+                            ticket_id = candidate
+                            break
+                if ticket_id in seen_ids:
+                    raise ValueError(f"duplicate_legacy_task_id:{ticket_id}")
+                seen_ids.add(ticket_id)
                 task_data["id"] = ticket_id
 
                 if "name" not in task_data and "title" in task_data:
@@ -2588,9 +2605,25 @@ class Store(StoreFileMixin, TicketStoreMixin):
                 if task_data.get("status") == "cancelled":
                     task_data["status"] = "canceled"
 
+                normalized.append((ticket_id, task_data))
+
+            existing_tickets: dict[str, dict] = {}
+            for ticket_id, task_data in normalized:
                 if ticket_id not in tickets_val:
-                    tickets_val[ticket_id] = task_data
-                    migrated_count += 1
+                    continue
+                existing = tickets_val[ticket_id]
+                if not isinstance(existing, dict) or existing != task_data:
+                    raise ValueError(
+                        f"legacy_task_conflicts_with_existing_ticket:{ticket_id}"
+                    )
+                existing_tickets[ticket_id] = existing
+
+            migrated_count = 0
+            for ticket_id, task_data in normalized:
+                if ticket_id in existing_tickets:
+                    continue
+                tickets_val[ticket_id] = task_data
+                migrated_count += 1
 
             raw.pop("tasks", None)
             if "tasks" in sprint_val:

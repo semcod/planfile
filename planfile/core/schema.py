@@ -107,6 +107,12 @@ class SchemaValidator:
                 "Legacy top-level 'tasks' list detected; sprint documents require "
                 "'sprint.tickets' mapping (run migration to convert)"
             )
+            for index, task in enumerate(data["tasks"]):
+                if not isinstance(task, dict):
+                    errors.append(
+                        f"Legacy top-level 'tasks[{index}]' must be a mapping, "
+                        f"got {type(task).__name__}"
+                    )
 
         # Check required fields
         for field in schema["required_fields"]:
@@ -134,6 +140,12 @@ class SchemaValidator:
                         "Legacy sprint 'tasks' list detected; sprint documents require "
                         "'sprint.tickets' mapping (run migration to convert)"
                     )
+                    for index, task in enumerate(sprint_data["tasks"]):
+                        if not isinstance(task, dict):
+                            errors.append(
+                                f"Legacy sprint 'tasks[{index}]' must be a mapping, "
+                                f"got {type(task).__name__}"
+                            )
 
         return len(errors) == 0, errors
 
