@@ -4,7 +4,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from planfile import Planfile
-from planfile.api.server import app
+from planfile.api.server import VOICE_DIGEST_TEXT_MAX_LENGTH, app
 
 
 @pytest.fixture
@@ -107,3 +107,67 @@ def test_voice_digest_invalid_sprint_name(planfile_env):
     client = TestClient(app)
     response = client.get("/api/voice-digest?sprint=invalid%20sprint%20name!")
     assert response.status_code == 422
+
+
+def test_voice_digest_explicit_sprint_selection_isolates(planfile_env):
+    """Selecting one sprint never includes tickets from another sprint."""
+    planfile_env.create_ticket(name="Alpha done", sprint="alpha", status="done")
+    planfile_env.create_ticket(name="Alpha open", sprint="alpha", status="open")
+    planfile_env.create_ticket(name="Alpha blocked", sprint="alpha", status="blocked")
+    planfile_env.create_ticket(name="Beta done", sprint="beta", status="done")
+    planfile_env.create_ticket(name="Beta in progress", sprint="beta", status="in_progress")
+
+    client = TestClient(app)
+
+    alpha = client.get("/api/voice-digest?sprint=alpha").json()
+    assert alpha["sprint"] == "alpha"
+    assert alpha["total_tickets"] == 3
+    assert alpha["done_tickets"] == 1
+    assert alpha["in_progress_tickets"] == 0
+    assert alpha["blocked_tickets"] == 1
+    assert alpha["todo_tickets"] == 1
+    assert "3 total tickets" in alpha["tts_text"]
+
+    beta = client.get("/api/voice-digest?sprint=beta").json()
+    assert beta["sprint"] == "beta"
+    assert beta["total_tickets"] == 2
+    assert beta["done_tickets"] == 1
+    assert beta["in_progress_tickets"] == 1
+    assert beta["blocked_tickets"] == 0
+    assert beta["todo_tickets"] == 0
+    assert "2 total tickets" in beta["tts_text"]
+
+
+def test_voice_digest_summary_text_is_bounded(planfile_env):
+    """Summary and TTS text stay within the bounded response contract."""
+    for index in range(40):
+        planfile_env.create_ticket(name=f"Done {index}", sprint="busy", status="done")
+    for index in range(25):
+        planfile_env.create_ticket(name=f"Blocked {index}", sprint="busy", status="blocked")
+    planfile_env.create_ticket(name="Open task", sprint="busy", status="open")
+
+    client = TestClient(app)
+    response = client.get("/api/voice-digest?sprint=busy")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total_tickets"] == 66
+    assert len(data["summary_text"]) <= VOICE_DIGEST_TEXT_MAX_LENGTH
+    assert len(data["tts_text"]) <= VOICE_DIGEST_TEXT_MAX_LENGTH
+    assert data["summary_text"] == data["summary_text"].strip()
+    assert data["tts_text"] == data["tts_text"].strip()
+
+
+def test_voice_digest_unknown_sprint_is_empty(planfile_env):
+    """An absent sprint is treated as empty instead of failing the request."""
+    planfile_env.create_ticket(name="Only task", sprint="current", status="open")
+
+    client = TestClient(app)
+    response = client.get("/api/voice-digest?sprint=does-not-exist")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["sprint"] == "does-not-exist"
+    assert data["total_tickets"] == 0
+    assert data["done_tickets"] == 0
+    assert data["in_progress_tickets"] == 0
+    assert data["blocked_tickets"] == 0
+    assert data["todo_tickets"] == 0
