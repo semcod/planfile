@@ -480,6 +480,61 @@ def test_load_tickets_for_sync_prefers_history_locator_over_older_duplicate_spri
     assert snapshot_store.snapshots["PLF-143"][0] == "history-2026-10-18"
 
 
+def test_outbound_snapshot_store_batch_locates_sprints_once_for_init_and_check_all(tmp_path):
+    from planfile.cli.groups.sync import core
+
+    store = PlanfileStore(tmp_path)
+    store.init()
+    for idx in range(1, 6):
+        store.save_sprint(
+            f"history-2026-10-0{idx}",
+            {
+                "tickets": {
+                    f"PLF-{idx:03d}": {
+                        "id": f"PLF-{idx:03d}",
+                        "name": f"Ticket {idx}",
+                        "status": "done",
+                        "priority": "normal",
+                        "sprint": f"history-2026-10-0{idx}",
+                        "integration": ["github"],
+                    }
+                }
+            },
+        )
+    tickets, _, _, _ = core._load_tickets_for_sync(store, str(tmp_path), "github")
+
+    history_calls = 0
+    sprint_id_calls = 0
+    orig_history = store._history_locations
+    orig_sprints = store._all_sprint_ids
+
+    class CountingStore:
+        def __getattr__(self, name):
+            return getattr(store, name)
+
+        def _history_locations(self):
+            nonlocal history_calls
+            history_calls += 1
+            return orig_history()
+
+        def _all_sprint_ids(self):
+            nonlocal sprint_id_calls
+            sprint_id_calls += 1
+            return orig_sprints()
+
+        def _locate_ticket_source(self, key):
+            raise AssertionError("_locate_ticket_source must not be called per ticket")
+
+    counting = CountingStore()
+    snap = core._OutboundSnapshotStore(counting, tickets)
+    snap.check_all()
+
+    assert len(snap.snapshots) == 5
+    assert history_calls == 2
+    assert sprint_id_calls == 2
+
+
+
 
 
 
