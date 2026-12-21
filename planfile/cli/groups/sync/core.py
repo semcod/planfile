@@ -338,6 +338,8 @@ class _InboundObservation:
 class _LocalPlanningStore:
     """Preserve this SDK snapshot's planning text while retaining normal CAS."""
 
+    _preserves_local_description = True
+
     def __init__(self, store):
         self.store = store
 

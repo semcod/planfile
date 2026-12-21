@@ -1520,8 +1520,14 @@ def _apply_inbound_update(
 ) -> bool:
     """Write the inbound fields; return False when the stored ticket already matches."""
     if store is not None:
-        changes = {key: value for key, value in update_fields.items()
-                   if key != "id" and ticket.get(key) != value}
+        preserves_desc = getattr(store, "_preserves_local_description", False) is True
+        changes = {
+            key: value for key, value in update_fields.items()
+            if key != "id"
+            and not (preserves_desc and key == "description")
+            and not (key == "metadata" and not value and not ticket.get(key))
+            and ticket.get(key) != value
+        }
         has_inner_id = bool(str(ticket.get("id") or "").strip())
         if not has_inner_id:
             changes["id"] = planfile_id
