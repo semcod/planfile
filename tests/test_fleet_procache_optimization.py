@@ -235,3 +235,120 @@ def test_transient_fleet_network_error_recognizes_gateway_502():
     err = RuntimeError("sync_readback_failed")
     err.__cause__ = GithubException(502, {"message": "Server Error"}, {})
     assert _is_transient_fleet_network_error(err)
+
+
+def test_outbound_reuse_loads_receipts_once_and_skips_noop_disk_writes(tmp_path, monkeypatch):
+    from planfile.sync import outbound as outbound_mod
+    from planfile.sync import receipts as receipts_mod
+    from planfile.sync.state import SyncState
+
+    store = PlanfileStore(tmp_path)
+    store.init()
+    for idx in range(1, 5):
+        store.create_ticket(
+            Ticket(
+                id=f"PLF-{idx:03d}",
+                name=f"Ticket {idx}",
+                description=f"body {idx}",
+                status="open",
+                priority="normal",
+                labels=["sync"],
+                sprint="backlog",
+                integration=["github"],
+                sync={
+                    "github": {
+                        "id": str(200 + idx),
+                        "url": f"https://github.com/fixture/repo/issues/{200 + idx}",
+                        "key": f"fixture/repo#{200 + idx}",
+                        "repository": "fixture/repo",
+                    }
+                },
+            )
+        )
+
+    class ObservedGitHubBackend:
+        config = {"repo": "fixture/repo"}
+        preserves_remote_titles = True
+        _managed_description_projection = True
+        project_remote_status = staticmethod(GitHubBackend.project_remote_status)
+        _canonical_labels = staticmethod(GitHubBackend._canonical_labels)
+
+        def __init__(self):
+            self.remote = {
+                str(200 + idx): TicketState(
+                    id=str(200 + idx),
+                    key=f"fixture/repo#{200 + idx}",
+                    name=f"Ticket {idx}",
+                    description=store.get_ticket(f"PLF-{idx:03d}").description,
+                    status="open",
+                    url=f"https://github.com/fixture/repo/issues/{200 + idx}",
+                    labels=["sync", "priority-normal", "planfile", "managed"],
+                    metadata={},
+                )
+                for idx in range(1, 5)
+            }
+
+        def list_tickets(self, **kwargs):
+            return [deepcopy(item) for item in self.remote.values()]
+
+        def get_ticket(self, remote_id: str):
+            raise AssertionError("get_ticket must not be called for observed unchanged tickets")
+
+        def update_ticket(self, remote_id: str, **changes):
+            raise AssertionError("update_ticket must not be called for observed unchanged tickets")
+
+    backend = ObservedGitHubBackend()
+    SyncState.from_backend(store.base_dir, "github", backend).save_sync(
+        {f"PLF-{idx:03d}": str(200 + idx) for idx in range(1, 5)}
+    )
+    tickets, _, source, data = core._load_tickets_for_sync(store, str(tmp_path), "github")
+
+    # First pass seeds the durable receipts.
+    core._execute_sync_with_progress(backend, tickets, False, store, "github", source, data, "both")
+
+    # Second pass: all 4 tickets have matching receipts, mappings, and sync refs.
+    # It must read receipts once and perform zero redundant save_sync / save_sprint / record_receipt writes.
+    receipt_index_calls = 0
+    record_calls = 0
+    save_sync_calls = 0
+    save_results_calls = 0
+
+    orig_index = outbound_mod.successful_receipts_index
+    orig_record = outbound_mod.record_receipt
+    orig_save_results = outbound_mod._save_sync_results
+    orig_save_sync = SyncState.save_sync
+
+    def spy_index(*args, **kwargs):
+        nonlocal receipt_index_calls
+        receipt_index_calls += 1
+        return orig_index(*args, **kwargs)
+
+    def spy_record(*args, **kwargs):
+        nonlocal record_calls
+        record_calls += 1
+        return orig_record(*args, **kwargs)
+
+    def spy_save_results(*args, **kwargs):
+        nonlocal save_results_calls
+        save_results_calls += 1
+        return orig_save_results(*args, **kwargs)
+
+    def spy_save_sync(self, ticket_map, **kwargs):
+        nonlocal save_sync_calls
+        if ticket_map:
+            save_sync_calls += 1
+        return orig_save_sync(self, ticket_map, **kwargs)
+
+    monkeypatch.setattr(outbound_mod, "successful_receipts_index", spy_index)
+    monkeypatch.setattr(outbound_mod, "record_receipt", spy_record)
+    monkeypatch.setattr(outbound_mod, "_save_sync_results", spy_save_results)
+    monkeypatch.setattr(SyncState, "save_sync", spy_save_sync)
+
+    tickets2, _, source2, data2 = core._load_tickets_for_sync(store, str(tmp_path), "github")
+    core._execute_sync_with_progress(backend, tickets2, False, store, "github", source2, data2, "both")
+
+    assert receipt_index_calls == 1
+    assert record_calls == 0
+    assert save_sync_calls == 0
+    assert save_results_calls == 0
+

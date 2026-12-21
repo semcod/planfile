@@ -6,6 +6,7 @@ import logging
 import time
 import traceback
 from contextlib import nullcontext
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,6 +31,7 @@ from planfile.sync.receipts import (
     publish_intent,
     record_receipt,
     successful_receipt,
+    successful_receipts_index,
 )
 
 logger = logging.getLogger(__name__)
@@ -383,6 +385,69 @@ def sync_to_external(
                 if sync_state.repository
                 else {}
             )
+            prior_by_key = (
+                successful_receipts_index(Path(store.base_dir), integration_name)
+                if not dry_run
+                else {}
+            )
+            known_remote_ids: dict[str, str] | None = None
+            get_last_sync = getattr(sync_state, "get_last_sync", None)
+            if callable(get_last_sync):
+                try:
+                    raw_state = get_last_sync()
+                    if isinstance(raw_state, dict) and isinstance(raw_state.get("ticket_map"), dict):
+                        known_remote_ids = {
+                            str(k): str(v) for k, v in raw_state["ticket_map"].items()
+                        }
+                except Exception:
+                    known_remote_ids = None
+            dirty_tickets: list[tuple[str, dict]] = []
+
+            def _save_state_if_changed(tid: str, remote_id_str: str) -> None:
+                if known_remote_ids is not None and known_remote_ids.get(tid) == remote_id_str:
+                    return
+                sync_state.save_sync({tid: remote_id_str})
+                if known_remote_ids is not None:
+                    known_remote_ids[tid] = remote_id_str
+
+            def _record_ref_and_persist_if_changed(
+                tkt: dict, tid: str, ref: object, remote_id_str: str
+            ) -> None:
+                before_sync = deepcopy((tkt.get("sync") or {}).get(integration_name))
+                before_legacy = (tkt.get("external_id"), tkt.get("backend"))
+                _record_backend_ref(tkt, integration_name, ref, remote_id_str)
+                after_sync = (tkt.get("sync") or {}).get(integration_name)
+                after_legacy = (tkt.get("external_id"), tkt.get("backend"))
+                if after_sync != before_sync or (
+                    v1_source_file is not None and after_legacy != before_legacy
+                ):
+                    dirty_tickets.append((tid, tkt))
+                    _save_sync_results(store, v1_source_file, v1_data, tickets=[(tid, tkt)])
+
+            def _receipt_already_current(
+                tid: str,
+                intent_obj: dict,
+                remote_id_str: str,
+                remote_url: str | None,
+                remote_key: str | None,
+            ) -> bool:
+                cur = latest.get(tid)
+                if not isinstance(cur, dict):
+                    return False
+                if (
+                    cur.get("idempotency_key") != intent_obj["idempotency_key"]
+                    or cur.get("outcome") != "succeeded"
+                    or cur.get("error_type") is not None
+                ):
+                    return False
+                for field, value in (
+                    ("remote_id", remote_id_str),
+                    ("remote_url", remote_url),
+                    ("remote_key", remote_key),
+                ):
+                    if value and cur.get(field) and str(value) != str(cur.get(field)):
+                        return False
+                return True
 
             if not dry_run:
                 preflight = getattr(backend, "preflight", None)
@@ -411,7 +476,7 @@ def sync_to_external(
             intent = publish_intent(ticket_id, ticket, integration_name, sync_state.repository)
             external_id = _ticket_external_id(ticket, ticket_id, integration_name, sync_state)
             operation = "update" if external_id else "create"
-            prior = successful_receipt(Path(store.base_dir), integration_name, intent["idempotency_key"])
+            prior = prior_by_key.get(intent["idempotency_key"])
             if (
                 skip_inactive_unmapped
                 and operation == "create"
@@ -463,14 +528,22 @@ def sync_to_external(
                         operation = "update"
                     else:
                         if verified:
-                            _record_backend_ref(ticket, integration_name, verified, str(external_id))
-                            sync_state.save_sync({ticket_id: str(external_id)})
-                            _save_sync_results(store, v1_source_file, v1_data, tickets=[(ticket_id, ticket)])
-                        record_receipt(
-                            Path(store.base_dir), intent, operation=operation, outcome="succeeded",
-                            remote_id=str(external_id), remote_url=prior.get("remote_url"),
-                            remote_key=prior.get("remote_key"),
-                        )
+                            _save_state_if_changed(ticket_id, str(external_id))
+                            _record_ref_and_persist_if_changed(ticket, ticket_id, verified, str(external_id))
+                        if not _receipt_already_current(
+                            ticket_id,
+                            intent,
+                            str(external_id),
+                            prior.get("remote_url"),
+                            prior.get("remote_key"),
+                        ):
+                            recorded, _ = record_receipt(
+                                Path(store.base_dir), intent, operation=operation, outcome="succeeded",
+                                remote_id=str(external_id), remote_url=prior.get("remote_url"),
+                                remote_key=prior.get("remote_key"),
+                            )
+                            prior_by_key[intent["idempotency_key"]] = recorded
+                            latest[ticket_id] = recorded
                         reused.append(ticket_id)
                         succeeded.append(ticket_id)
                         console.print(f"  ↺ Reused publication: {ticket_id} ({prior['receipt_id'][:12]})")
@@ -484,19 +557,27 @@ def sync_to_external(
                         else None
                     )
                     if matched_ref is not None:
-                        _record_backend_ref(ticket, integration_name, matched_ref, str(external_id))
-                        sync_state.save_sync({ticket_id: str(external_id)})
-                        _save_sync_results(store, v1_source_file, v1_data, tickets=[(ticket_id, ticket)])
-                        record_receipt(
-                            Path(store.base_dir),
+                        _save_state_if_changed(ticket_id, str(external_id))
+                        _record_ref_and_persist_if_changed(ticket, ticket_id, matched_ref, str(external_id))
+                        if not _receipt_already_current(
+                            ticket_id,
                             intent,
-                            operation=operation,
-                            outcome="succeeded",
-                            remote_id=str(external_id),
-                            remote_url=matched_ref.get("url"),
-                            remote_key=matched_ref.get("key"),
-                            error_type=None,
-                        )
+                            str(external_id),
+                            matched_ref.get("url"),
+                            matched_ref.get("key"),
+                        ):
+                            recorded, _ = record_receipt(
+                                Path(store.base_dir),
+                                intent,
+                                operation=operation,
+                                outcome="succeeded",
+                                remote_id=str(external_id),
+                                remote_url=matched_ref.get("url"),
+                                remote_key=matched_ref.get("key"),
+                                error_type=None,
+                            )
+                            prior_by_key[intent["idempotency_key"]] = recorded
+                            latest[ticket_id] = recorded
                         reused.append(ticket_id)
                         succeeded.append(ticket_id)
                         continue
@@ -652,8 +733,13 @@ def sync_to_external(
                 if "403" not in str(error) and "Forbidden" not in str(error):
                     console.print(f"    [dim]Error details: {traceback.format_exc()}[/dim]")
 
-        if not dry_run:
-            _save_sync_results(store, v1_source_file, v1_data, tickets=tickets)
+        if not dry_run and (dirty_tickets or v1_source_file is not None or created or updated):
+            _save_sync_results(
+                store,
+                v1_source_file,
+                v1_data,
+                tickets=tickets if (v1_source_file is not None or created or updated) else dirty_tickets,
+            )
 
     result = OutboundSyncResult(
         succeeded=tuple(succeeded),

@@ -1,0 +1,26 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-414",
+  "summary": "Batch receipt index and skip no-op local disk writes during outbound sync reuse",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-414/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/sync/outbound.py",
+    "planfile/sync/receipts.py",
+    "tests/test_fleet_procache_optimization.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}
