@@ -538,6 +538,9 @@ class SprintCreate(BaseModel):
     objectives: list[str] = Field(default_factory=list)
 
 
+VOICE_DIGEST_TEXT_MAX_LENGTH = 1000
+
+
 class VoiceSprintDigestResponse(BaseModel):
     sprint: str
     total_tickets: int
@@ -545,8 +548,8 @@ class VoiceSprintDigestResponse(BaseModel):
     in_progress_tickets: int
     blocked_tickets: int
     todo_tickets: int
-    summary_text: str
-    tts_text: str
+    summary_text: str = Field(..., max_length=VOICE_DIGEST_TEXT_MAX_LENGTH)
+    tts_text: str = Field(..., max_length=VOICE_DIGEST_TEXT_MAX_LENGTH)
 
 
 class DSLRequest(BaseModel):
