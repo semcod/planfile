@@ -153,19 +153,22 @@ def latest_publication_attempt(planfile_dir: Path, intent: dict) -> dict | None:
 
 def successful_receipt(planfile_dir: Path, integration: str, idempotency_key: str) -> dict | None:
     """Return a prior success for an exact payload, if one exists."""
+    return successful_receipts_index(planfile_dir, integration).get(idempotency_key)
+
+
+def successful_receipts_index(planfile_dir: Path, integration: str) -> dict[str, dict]:
+    """Load the latest successful receipt per idempotency_key in one pass."""
     path = receipt_path(planfile_dir, integration)
     lock = FileLock(str(path.with_suffix(path.suffix + ".lock")), timeout=30)
     with lock:
         records = _read(path)
-    return next(
-        (
-            item
-            for item in reversed(records)
-            if item.get("idempotency_key") == idempotency_key
-            and item.get("outcome") == "succeeded"
-        ),
-        None,
-    )
+    index: dict[str, dict] = {}
+    for item in records:
+        if item.get("outcome") == "succeeded":
+            key = item.get("idempotency_key")
+            if isinstance(key, str) and key:
+                index[key] = item
+    return index
 
 
 def record_receipt(
@@ -271,4 +274,5 @@ __all__ = [
     "receipt_path",
     "record_receipt",
     "successful_receipt",
+    "successful_receipts_index",
 ]
