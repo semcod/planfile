@@ -354,14 +354,80 @@ class _LocalPlanningStore:
 
 
 
+def _batch_locate_ticket_sources(store, keys) -> dict[str, tuple[str, dict] | None]:
+    """Locate many ticket IDs in O(S + N) by reading each YAML sprint once.
+
+    Matches ``store._locate_ticket_source`` lookup precedence
+    (``current`` -> ``_history_locations()`` -> ``_all_sprint_ids()``) while
+    falling back to per-ticket ``_locate_ticket_source`` for sharded stores,
+    lightweight fakes, or instance-level monkeypatches.
+    """
+    key_list = list(keys)
+    if not key_list:
+        return {}
+    store_dict = getattr(store, "__dict__", {})
+    can_batch = (
+        callable(getattr(store, "_uses_sharded_storage", None))
+        and not store._uses_sharded_storage()
+        and callable(getattr(store, "_read_yaml_cached", None))
+        and callable(getattr(store, "_sprint_file", None))
+        and callable(getattr(store, "_all_sprint_ids", None))
+        and "_locate_ticket_source" not in store_dict
+        and "_ticket_lookup_sprints" not in store_dict
+    )
+    if not can_batch:
+        locator = getattr(store, "_locate_ticket_source", None)
+        if not callable(locator):
+            return {key: None for key in key_list}
+        return {key: locator(key) for key in key_list}
+
+    all_sprints = list(store._all_sprint_ids())
+    history_locator = getattr(store, "_history_locations", None)
+    history_locs = history_locator() if callable(history_locator) else {}
+    if not isinstance(history_locs, dict):
+        history_locs = {}
+
+    sprint_tickets: dict[str, dict] = {}
+    fallback_first: dict[str, tuple[str, dict]] = {}
+    for sprint_id in ["current", *all_sprints]:
+        if sprint_id in sprint_tickets:
+            continue
+        snapshot = store._read_yaml_cached(store._sprint_file(sprint_id)) or {}
+        root = snapshot.get("sprint", snapshot) if isinstance(snapshot, dict) else {}
+        tickets = root.get("tickets") if isinstance(root, dict) else {}
+        tickets_map = tickets if isinstance(tickets, dict) else {}
+        sprint_tickets[sprint_id] = tickets_map
+        if sprint_id != "current":
+            for tid, raw in tickets_map.items():
+                if raw is not None and tid not in fallback_first:
+                    fallback_first[tid] = (sprint_id, raw)
+
+    current_tickets = sprint_tickets.get("current", {})
+    located: dict[str, tuple[str, dict] | None] = {}
+    for key in key_list:
+        raw = current_tickets.get(key)
+        if raw is not None:
+            located[key] = ("current", raw)
+            continue
+        hist = history_locs.get(key)
+        if hist and hist != "current":
+            hist_raw = sprint_tickets.get(hist, {}).get(key)
+            if hist_raw is not None:
+                located[key] = (hist, hist_raw)
+                continue
+        located[key] = fallback_first.get(key)
+    return located
+
+
 class _OutboundSnapshotStore:
     """Persist only backend references under exact native snapshot preconditions."""
 
     def __init__(self, store, tickets):
         self.store, self.payloads = store, dict(tickets)
         self.snapshots, self.rejected = {}, set()
+        located_map = _batch_locate_ticket_sources(store, [key for key, _ in tickets])
         for key, payload in tickets:
-            located = store._locate_ticket_source(key)
+            located = located_map.get(key)
             if located is None or located[1] != payload:
                 raise ValueError("sync_outbound_snapshot_changed")
             self.snapshots[key] = (located[0], deepcopy(located[1]))
@@ -375,51 +441,11 @@ class _OutboundSnapshotStore:
             raise ValueError("sync_outbound_snapshot_changed")
 
     def check_all(self):
-        if (
-            not self.snapshots
-            or not callable(getattr(self.store, "_uses_sharded_storage", None))
-            or self.store._uses_sharded_storage()
-            or not callable(getattr(self.store, "_read_yaml_cached", None))
-            or not callable(getattr(self.store, "_sprint_file", None))
-            or not callable(getattr(self.store, "_all_sprint_ids", None))
-        ):
-            for key in self.snapshots:
-                self.check(key)
+        if not self.snapshots:
             return
-
-        # Batch-read each YAML sprint once per check_all() instead of rescanning
-        # every sprint per ticket before every outbound mutation (O(N^2 * S)).
-        all_sprints = list(self.store._all_sprint_ids())
-        history_locs = (
-            self.store._history_locations()
-            if callable(getattr(self.store, "_history_locations", None))
-            else {}
-        )
-        sprint_tickets: dict[str, dict] = {}
-        for sprint_id in ["current", *all_sprints]:
-            if sprint_id in sprint_tickets:
-                continue
-            snapshot = self.store._read_yaml_cached(self.store._sprint_file(sprint_id)) or {}
-            root = snapshot.get("sprint", snapshot) if isinstance(snapshot, dict) else {}
-            tickets = root.get("tickets") if isinstance(root, dict) else {}
-            sprint_tickets[sprint_id] = tickets if isinstance(tickets, dict) else {}
-
+        located_map = _batch_locate_ticket_sources(self.store, self.snapshots.keys())
         for key, (expected_sprint, expected_data) in self.snapshots.items():
-            located = None
-            checked = {"current"}
-            lookup_order = ["current"]
-            hist = history_locs.get(key)
-            if hist and hist not in checked:
-                checked.add(hist)
-                lookup_order.append(hist)
-            for sprint_id in all_sprints:
-                if sprint_id not in checked:
-                    lookup_order.append(sprint_id)
-            for sprint_id in lookup_order:
-                raw = sprint_tickets.get(sprint_id, {}).get(key)
-                if raw is not None:
-                    located = (sprint_id, raw)
-                    break
+            located = located_map.get(key)
             if located is None or located != (expected_sprint, expected_data):
                 raise ValueError("sync_outbound_snapshot_changed")
 
@@ -650,16 +676,17 @@ def _execute_sync_with_progress(
             all_tickets = _without_archived_vallm_replays(backend, store, all_tickets)
 
         ticket_sprints: dict[str, str] = {}
+        try:
+            located_sprints = _batch_locate_ticket_sources(
+                store, [ticket_id for ticket_id, _ in all_tickets]
+            )
+        except Exception:
+            located_sprints = {}
         for ticket_id, ticket in all_tickets:
             sprint = ticket.get("sprint")
-            locator = getattr(store, "_locate_ticket_source", None)
-            if callable(locator):
-                try:
-                    located = locator(ticket_id)
-                except Exception:
-                    located = None
-                if located:
-                    sprint = located[0]
+            located = located_sprints.get(ticket_id)
+            if located:
+                sprint = located[0]
             if sprint:
                 ticket_sprints[ticket_id] = str(sprint)
 
