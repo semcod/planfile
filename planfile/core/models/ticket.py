@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -24,6 +25,64 @@ TicketHardness = Literal["XS", "S", "M", "L"]
 RunIdentifier = Annotated[str, Field(strict=True, max_length=160, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$")]
 UNASSIGNED_HARNESS = "unassigned"
 RUN_EVENT_COLLECTION = "execution_events"
+HEALTH_REFACTOR_CONTRACT_SCHEMA = "planfile.health-refactor-contract/v1"
+
+
+def _validate_relative_repo_path(value: str, *, code: str) -> str:
+    cleaned = value.strip()
+    if not cleaned or cleaned.startswith("/") or "\\" in cleaned:
+        raise ValueError(f"{code}:{value}")
+    if ".." in Path(cleaned).parts:
+        raise ValueError(f"{code}:{value}")
+    return cleaned
+
+
+class HealthRefactorContract(BaseModel):
+    """Typed health-refactoring contract shared across Willman, Koru, and Planfile."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    schema_version: Literal["planfile.health-refactor-contract/v1"] = Field(
+        default=HEALTH_REFACTOR_CONTRACT_SCHEMA,
+        alias="schema",
+    )
+    origin: RunIdentifier
+    target_file: Annotated[str, Field(strict=True, min_length=1, max_length=320)]
+    symbol: Annotated[str, Field(strict=True, min_length=1, max_length=160)] | None = None
+    snapshot_sha256: Annotated[str, Field(strict=True, pattern=r"^(?:sha256:)?[0-9a-f]{64}$")] | None = None
+    allowed_tests: list[Annotated[str, Field(strict=True, min_length=1, max_length=320)]] = Field(
+        default_factory=list,
+    )
+    source_ticket_id: RunIdentifier | None = None
+    source_repository: Annotated[
+        str,
+        Field(strict=True, max_length=200, pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"),
+    ] | None = None
+
+    @field_validator("target_file")
+    @classmethod
+    def _validate_target_file(cls, value: str) -> str:
+        return _validate_relative_repo_path(value, code="invalid_health_target_file")
+
+    @field_validator("symbol")
+    @classmethod
+    def _validate_symbol(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("empty_health_symbol")
+        return stripped
+
+    @field_validator("allowed_tests")
+    @classmethod
+    def _validate_allowed_tests(cls, values: list[str]) -> list[str]:
+        deduped: list[str] = []
+        for item in values:
+            rel = _validate_relative_repo_path(item, code="invalid_health_allowed_test")
+            if rel not in deduped:
+                deduped.append(rel)
+        return deduped
 
 
 class AgentRuntime(BaseModel):
@@ -197,6 +256,21 @@ class TicketInputs(BaseModel):
     max_patch_attempts: int | None = Field(default=None, strict=True, ge=0)
     verify_command: str | None = None
     verify_profile: str | None = None
+    max_verify_retries: int | None = Field(default=None, strict=True, ge=0)
+    allowed_tests: list[Annotated[str, Field(strict=True, min_length=1, max_length=320)]] | None = None
+    health_refactor: HealthRefactorContract | None = None
+
+    @field_validator("allowed_tests")
+    @classmethod
+    def _validate_inputs_allowed_tests(cls, values: list[str] | None) -> list[str] | None:
+        if values is None:
+            return None
+        deduped: list[str] = []
+        for item in values:
+            rel = _validate_relative_repo_path(item, code="invalid_allowed_test")
+            if rel not in deduped:
+                deduped.append(rel)
+        return deduped
     # Explicit execution inputs consumed by Koru's context assembler/runner.
     # None keeps legacy tickets from acquiring implicit context or time limits.
     context_files: list[str] | None = None
@@ -220,6 +294,7 @@ class TicketInputs(BaseModel):
         for key in (
             "provider", "patch_mode", "promotion_mode", "worktree",
             "max_patch_attempts", "verify_command", "verify_profile",
+            "max_verify_retries", "allowed_tests", "health_refactor",
         ):
             if getattr(self, key) is None:
                 data.pop(key, None)
@@ -239,6 +314,8 @@ class Ticket(BaseModel):
     """Atomic unit of work in planfile."""
     id: str                            # "PLF-042"
     name: str
+    title: str | None = None
+    origin: RunIdentifier | None = None
     # Missing means the record predates explicit ticket-contract versioning.
     # The store stamps this field only for newly created tickets; merely reading
     # a legacy record must not silently rewrite its provenance.
@@ -314,3 +391,49 @@ class Ticket(BaseModel):
 
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(default_factory=_utcnow)
+
+    @model_validator(mode="after")
+    def _validate_health_refactor_consistency(self) -> Ticket:
+        contract = self.inputs.health_refactor if self.inputs is not None else None
+        if contract is None:
+            return self
+        if self.origin is not None and self.origin != contract.origin:
+            raise ValueError("health_refactor_origin_mismatch")
+        if self.files and contract.target_file not in self.files:
+            raise ValueError("health_refactor_target_not_in_files")
+        if (
+            self.inputs is not None
+            and self.inputs.allowed_tests is not None
+            and contract.allowed_tests
+            and self.inputs.allowed_tests != contract.allowed_tests
+        ):
+            raise ValueError("health_refactor_allowed_tests_mismatch")
+        return self
+
+
+def validate_health_refactor_readiness(ticket: Ticket) -> list[str]:
+    """Return missing-data codes for a health ticket without inferring an executor."""
+    inputs = ticket.inputs
+    contract = inputs.health_refactor if inputs is not None else None
+    is_health = (
+        ticket.origin == "health"
+        or "auto-health" in (ticket.labels or [])
+        or contract is not None
+    )
+    if not is_health:
+        return []
+    reasons: list[str] = []
+    has_origin = bool(ticket.origin or (contract is not None and contract.origin))
+    if not has_origin:
+        reasons.append("missing_origin")
+    has_target = bool((contract is not None and contract.target_file) or ticket.files)
+    if not has_target:
+        reasons.append("missing_target_scope")
+    explicit_tests = (
+        (contract.allowed_tests if contract is not None and contract.allowed_tests else None)
+        or (inputs.allowed_tests if inputs is not None and inputs.allowed_tests else None)
+    )
+    if not explicit_tests:
+        reasons.append("missing_explicit_tests")
+    return reasons
+

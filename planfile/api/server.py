@@ -68,6 +68,7 @@ from planfile.api.standby import (
 )
 from planfile.core.comparative_findings import ComparativeFindingProposal
 from planfile.core.models import (
+    HealthRefactorContract,
     Ticket,
     TicketExecution,
     TicketExecutor,
@@ -390,6 +391,13 @@ def _validate_section_unknown_keys(value: Any, info: ValidationInfo) -> Any:
                     raise ValueError(
                         f"Unknown field(s) in inputs.uri_processes[{index}]: {', '.join(unknown_proc)}"
                     )
+    if info.field_name == "inputs" and isinstance(value.get("health_refactor"), dict):
+        allowed_hr = set(HealthRefactorContract.model_fields) | {"schema"}
+        unknown_hr = sorted(set(value["health_refactor"]) - allowed_hr)
+        if unknown_hr:
+            raise ValueError(
+                f"Unknown field(s) in inputs.health_refactor: {', '.join(unknown_hr)}"
+            )
     return value
 
 
@@ -398,6 +406,8 @@ class TicketCreate(BaseModel):
 
     schema_version: StrictStr | None = Field(default=None, alias="schema")
     name: StrictStr
+    title: StrictStr | None = None
+    origin: RunIdentifier | None = None
     priority: StrictStr = "normal"
     hardness: TicketHardness | None = None
     sprint: StrictStr = Field("current", pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
@@ -449,6 +459,8 @@ class TicketUpdate(BaseModel):
     priority: StrictStr | None = None
     hardness: TicketHardness | None = None
     name: StrictStr | None = None
+    title: StrictStr | None = None
+    origin: RunIdentifier | None = None
     description: StrictStr | None = None
     acceptance_criteria: list[StrictStr] | None = None
     labels: list[StrictStr] | None = None
@@ -1811,6 +1823,8 @@ def _create_ticket_atomic(pf, body: TicketCreate) -> tuple[Ticket, bool, str]:
             execution=body.execution,
             inputs=body.inputs,
             outputs=body.outputs,
+            **({"title": body.title} if body.title is not None else {}),
+            **({"origin": body.origin} if body.origin is not None else {}),
             source=body.source or TicketSource(tool="planfile-api", version=__version__),
             dedupe_key=body.dedupe_key,
         )
@@ -1863,7 +1877,7 @@ def _create_ticket_atomic(pf, body: TicketCreate) -> tuple[Ticket, bool, str]:
         }
         if integrations is not None:
             create_kwargs["integration"] = integrations
-        for opt_key in ("executor", "execution", "inputs", "outputs"):
+        for opt_key in ("executor", "execution", "inputs", "outputs", "origin", "title"):
             opt_val = getattr(body, opt_key)
             if opt_val is not None:
                 create_kwargs[opt_key] = opt_val

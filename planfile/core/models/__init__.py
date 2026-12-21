@@ -30,7 +30,9 @@ from .strategy import (
 
 # Ticket models
 from .ticket import (
+    HEALTH_REFACTOR_CONTRACT_SCHEMA,
     TICKET_CONTRACT_VERSION,
+    HealthRefactorContract,
     Ticket,
     TicketExecution,
     TicketExecutor,
@@ -38,6 +40,7 @@ from .ticket import (
     TicketOutputs,
     TicketSource,
     TicketUriProcess,
+    validate_health_refactor_readiness,
 )
 
 __all__ = [
@@ -64,7 +67,9 @@ __all__ = [
     "Strategy",
     "Task",
     "TaskPattern",
+    "HEALTH_REFACTOR_CONTRACT_SCHEMA",
     "TICKET_CONTRACT_VERSION",
+    "HealthRefactorContract",
     "Ticket",
     "TicketExecution",
     "TicketExecutor",
@@ -72,6 +77,7 @@ __all__ = [
     "TicketOutputs",
     "TicketSource",
     "TicketUriProcess",
+    "validate_health_refactor_readiness",
 ]
 
 # Resolve forward references now that TicketStatus is available
