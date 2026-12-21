@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 from typing import Any
 
 import typer
@@ -236,3 +237,88 @@ def ticket_executable_queue(
 
     if not _emit_structured(report, fmt):
         _render_executable_queue_table(report)
+
+
+def _render_cross_store_table(report: dict[str, Any]) -> None:
+    summary = report["summary"]
+    console.print(
+        f"[bold]Cross-Store Readiness ({report['schema']})[/bold] — "
+        f"has_cycles={report['has_cycles']} "
+        f"nodes={summary['total_nodes']} "
+        f"edges={summary['total_edges']} "
+        f"satisfied={summary['satisfied_edges']} "
+        f"unsatisfied={summary['unsatisfied_edges']} "
+        f"ready_open={summary['ready_open_nodes']} "
+        f"held_open={summary['held_open_nodes']}"
+    )
+    if summary.get("unavailable_stores"):
+        console.print(f"Unavailable stores: {', '.join(summary['unavailable_stores'])}")
+    if report.get("ready_nodes"):
+        console.print(f"Ready open nodes: {', '.join(report['ready_nodes'])}")
+    if report.get("held_nodes"):
+        console.print(f"Held open nodes: {', '.join(report['held_nodes'])}")
+
+
+def ticket_cross_store_readiness(
+    edges_file: str = typer.Option(
+        ...,
+        "--edges-file",
+        "-e",
+        help="JSON file containing an edge list or an object with an 'edges' key",
+    ),
+    workspace_root: str = typer.Option(
+        ".",
+        "--workspace-root",
+        "-w",
+        help="Workspace directory for resolving qualified repository and workspace stores",
+    ),
+    fmt: str = typer.Option(
+        "table",
+        "--format",
+        "-f",
+        help="Output format: table, json, or yaml",
+    ),
+    fail_on_cycle: bool = typer.Option(
+        False,
+        "--fail-on-cycle",
+        help="Exit with code 1 when cross-store dependency cycles are detected",
+    ),
+) -> None:
+    """Evaluate a qualified cross-store Planfile dependency graph without executing tasks."""
+    if fmt.strip().lower() not in {"table", "json", "yaml"}:
+        console.print(f"[red]Unsupported format: {fmt} (choose table, json, or yaml)[/red]")
+        raise typer.Exit(2)
+
+    edges_path = Path(edges_file)
+    try:
+        payload = json.loads(edges_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        console.print(f"[red]Failed to read edges file '{edges_file}': {exc}[/red]")
+        raise typer.Exit(2) from exc
+
+    if isinstance(payload, dict):
+        edges = payload.get("edges")
+    else:
+        edges = payload
+    if not isinstance(edges, list):
+        console.print("[red]Edges file must contain a JSON list or an object with an 'edges' list[/red]")
+        raise typer.Exit(2)
+
+    normalized_edges = [
+        tuple(item) if isinstance(item, list) and len(item) == 2 else item
+        for item in edges
+    ]
+
+    from planfile.cross_store_deps import evaluate_cross_store_graph
+
+    try:
+        report = evaluate_cross_store_graph(normalized_edges, workspace_root=workspace_root)
+    except ValueError as exc:
+        console.print(f"[red]Invalid cross-store dependency graph: {exc}[/red]")
+        raise typer.Exit(2) from exc
+
+    if not _emit_structured(report, fmt):
+        _render_cross_store_table(report)
+
+    if fail_on_cycle and report.get("has_cycles"):
+        raise typer.Exit(1)

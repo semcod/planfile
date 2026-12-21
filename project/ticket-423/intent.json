@@ -1,0 +1,79 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-423",
+  "summary": "Expose cross-store-readiness CLI command",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-423/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/extra_commands.py",
+    "planfile/cli/groups/ticket/__init__.py",
+    "planfile/cli/groups/ticket/reconcile.py",
+    "tests/test_cross_store_dependencies.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "6573be7e6f0ce1a5bcb42fa0dfaf32e6e52c7fb0",
+    "targetBranch": "main",
+    "outcome": "Expose read-only `planfile cross-store-readiness` and `planfile ticket cross-store-readiness` CLI commands over `evaluate_cross_store_graph` with table/json/yaml output, `--fail-on-cycle`, and strict validation of qualified references.",
+    "nonGoals": [
+      "Do not invoke executors or mutate any Planfile store from the CLI command."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxImplementationFiles": 4,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Register `cross-store-readiness` on both the root Typer app (`planfile/cli/extra_commands.py`) and the `ticket` subgroup (`planfile/cli/groups/ticket/__init__.py`), backed by `ticket_cross_store_readiness` in `planfile/cli/groups/ticket/reconcile.py`.",
+      "components": [
+        {
+          "name": "cross-store-readiness-cli",
+          "paths": [
+            "planfile/cli/extra_commands.py",
+            "planfile/cli/groups/ticket/__init__.py",
+            "planfile/cli/groups/ticket/reconcile.py",
+            "tests/test_cross_store_dependencies.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Added `planfile cross-store-readiness` and `planfile ticket cross-store-readiness` CLI commands."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit; CLI returns to exposing only `reconcile` and `executable-queue`."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "PYTHONPATH=. .venv/bin/python -B -m pytest -q tests/test_cross_store_dependencies.py tests/test_executable_queue.py"
+        ],
+        "evidence": "Offline CliRunner tests verify table/json/yaml formats, bare-ID rejection (exit 2), --fail-on-cycle (exit 1), and read-only execution."
+      }
+    ]
+  }
+}
