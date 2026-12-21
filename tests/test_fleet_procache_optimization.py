@@ -534,6 +534,79 @@ def test_outbound_snapshot_store_batch_locates_sprints_once_for_init_and_check_a
     assert sprint_id_calls == 2
 
 
+def test_local_planning_store_skips_noop_inbound_description_writes(tmp_path):
+    from planfile.cli.groups.sync import core
+    from planfile.sync.operations import _apply_inbound_update
+
+    store = PlanfileStore(tmp_path)
+    store.init()
+    created = store.create_ticket(
+        Ticket(
+            id="GITHUB-136",
+            name="Test ticket",
+            description="Local planning text\nline 2",
+            status="done",
+            priority="normal",
+            labels=["sync"],
+            sprint="backlog",
+            integration=["github"],
+            metadata={"state_reason": "completed"},
+            sync={"github": {"id": "136", "url": "https://github.com/org/repo/issues/136", "key": "org/repo#136"}},
+        )
+    )
+    local_dict = store.load_sprint("backlog")["tickets"]["GITHUB-136"]
+    update_calls: list[dict] = []
+    orig_update = store.update_ticket
+
+    def spy_update(ticket_id, **kwargs):
+        update_calls.append({"ticket_id": ticket_id, **kwargs})
+        return orig_update(ticket_id, **kwargs)
+
+    store.update_ticket = spy_update
+    wrapped = core._LocalPlanningStore(store)
+    update_fields = {
+        "id": "GITHUB-136",
+        "name": local_dict["name"],
+        "description": "Local planning text\r\nline 2\r\n<!-- remote footer -->",
+        "status": local_dict["status"],
+        "assignee": local_dict.get("assignee"),
+        "labels": list(local_dict["labels"]),
+        "integration": list(local_dict["integration"]),
+        "metadata": dict(local_dict.get("metadata") or {}),
+        "sync": deepcopy(local_dict["sync"]),
+    }
+    changed = _apply_inbound_update(
+        "backlog",
+        {"id": "136"},
+        "github",
+        {"GITHUB-136": created.updated_at},
+        "GITHUB-136",
+        wrapped,
+        local_dict,
+        update_fields,
+    )
+    assert changed is False
+    assert update_calls == []
+
+    # Real label change still writes while preserving local description.
+    update_fields_with_label = dict(update_fields, labels=["sync", "triaged"])
+    changed2 = _apply_inbound_update(
+        "backlog",
+        {"id": "136"},
+        "github",
+        {"GITHUB-136": created.updated_at},
+        "GITHUB-136",
+        wrapped,
+        local_dict,
+        update_fields_with_label,
+    )
+    assert changed2 is True
+    assert len(update_calls) == 1
+    assert store.get_ticket("GITHUB-136").description == local_dict["description"]
+    assert store.get_ticket("GITHUB-136").labels == ["sync", "triaged"]
+
+
+
 
 
 
