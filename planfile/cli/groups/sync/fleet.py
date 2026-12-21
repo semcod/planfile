@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 import shutil
 import subprocess
 import time
@@ -12,7 +13,7 @@ from typing import Any
 
 import typer
 import yaml
-from procache import ProviderCooldownError, is_rate_limit_error
+from procache import ProviderCooldownError, SQLiteResponseCache, is_rate_limit_error
 from rich.table import Table
 
 from planfile.cli.core import console, print_error, print_success
@@ -23,6 +24,7 @@ from planfile.sync.outbound import OutboundSyncError
 
 DEFAULT_INTERVAL_HOURS = 6
 DEFAULT_REPO_DELAY_SECONDS = 0.5
+DEFAULT_FAILURE_BACKOFF_SECONDS = 21600.0
 SERVICE_NAME = "planfile-fleet-sync.service"
 TIMER_NAME = "planfile-fleet-sync.timer"
 
@@ -334,6 +336,52 @@ def _is_rate_limit_or_cooldown_error(exc: BaseException) -> bool:
     return False
 
 
+def _fleet_backoff_cache() -> SQLiteResponseCache | None:
+    """Return a bounded procache store for per-repo failure rotation timestamps."""
+    configured = os.environ.get("PLANFILE_FLEET_BACKOFF_PATH") or os.environ.get("SUBACTOR_PROCACHE_PATH")
+    if configured:
+        path = Path(configured)
+    else:
+        cache_root = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
+        path = cache_root / "subactor" / "planfile-fleet-backoff.sqlite3"
+    try:
+        return SQLiteResponseCache(path, namespace="planfile-fleet-failure-backoff-v1")
+    except Exception:
+        return None
+
+
+def _last_failed_timestamp(cache: SQLiteResponseCache | None, repo_path: Path) -> float:
+    """Return recent failure epoch timestamp so failing repos do not starve --max-projects."""
+    if cache is None:
+        return 0.0
+    try:
+        entry = cache.get(cache.key("repo-fail-v1", str(repo_path.resolve())))
+        if entry is None:
+            return 0.0
+        ts = float(entry.value.decode("utf-8"))
+        return ts if math.isfinite(ts) and ts > 0.0 else 0.0
+    except Exception:
+        return 0.0
+
+
+def _record_failed_timestamp(
+    cache: SQLiteResponseCache | None,
+    repo_path: Path,
+    *,
+    ttl: float = DEFAULT_FAILURE_BACKOFF_SECONDS,
+) -> None:
+    if cache is None or ttl <= 0:
+        return
+    try:
+        cache.put(
+            cache.key("repo-fail-v1", str(repo_path.resolve())),
+            f"{time.time():.3f}".encode("utf-8"),
+            ttl=ttl,
+        )
+    except Exception:
+        pass
+
+
 def _is_transient_fleet_network_error(exc: BaseException) -> bool:
     """Return True only for short-lived transport/DNS errors during read-only inbound sync."""
     if isinstance(exc, (SyncDeadlineExceededError, SystemExit, KeyboardInterrupt)):
@@ -378,7 +426,11 @@ def sync_fleet(
         path: (_priority_lane_rank(path) if priority_lane else PRIORITY_LANE_NONE)
         for path, _ in discovered
     }
-    last_synced = {path: _last_synced_timestamp(path) for path, _ in discovered}
+    backoff_cache = _fleet_backoff_cache()
+    last_synced = {
+        path: max(_last_synced_timestamp(path), _last_failed_timestamp(backoff_cache, path))
+        for path, _ in discovered
+    }
     discovered.sort(
         key=lambda item: (lane_ranks[item[0]], last_synced[item[0]], str(item[0]))
     )
@@ -485,6 +537,8 @@ def sync_fleet(
                         time.sleep(transient_retry_delay_seconds)
                     continue
                 stats["failed"] += 1
+                if not dry_run:
+                    _record_failed_timestamp(backoff_cache, repo_path)
                 stats["results"].append({
                     "repo": repo_name,
                     "github": gh_repo,
