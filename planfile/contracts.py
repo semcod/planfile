@@ -12,6 +12,7 @@ from planfile.core.models import TicketSource
 
 TICKET_PROPOSAL_SCHEMA_ID: Final = "planfile.ticket-proposal.v1"
 EXECUTABLE_QUEUE_SCHEMA: Final = "planfile.executable-queue/v1"
+CROSS_STORE_READINESS_SCHEMA: Final = "planfile.cross-store-readiness/v1"
 RECONCILE_REPORT_SCHEMA: Final = "planfile.in-progress-reconciliation/v1"
 RECONCILE_MERGE_EVIDENCE_SCHEMA: Final = "planfile.reconcile-merge-evidence/v1"
 
@@ -154,6 +155,7 @@ class ExecutableCandidateV1(BaseModel):
     labels: list[str] = Field(default_factory=list)
     files: list[str] = Field(default_factory=list)
     blocked_by: list[str] = Field(default_factory=list)
+    external_blocked_by: list[str] = Field(default_factory=list)
     created_at: str | None = None
 
 
@@ -209,6 +211,7 @@ class ExecutableQueueSummaryV1(BaseModel):
 
 
 __all__ = [
+    "CROSS_STORE_READINESS_SCHEMA",
     "EXECUTABLE_QUEUE_SCHEMA",
     "RECONCILE_MERGE_EVIDENCE_SCHEMA",
     "RECONCILE_REPORT_SCHEMA",

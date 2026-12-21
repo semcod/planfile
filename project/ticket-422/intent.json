@@ -1,0 +1,94 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-422",
+  "summary": "Qualified cross-store dependencies and readiness evaluator",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-422/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/__init__.py",
+    "planfile/api/server.py",
+    "planfile/contracts.py",
+    "planfile/core/models/ticket.py",
+    "planfile/core/store.py",
+    "planfile/cross_store_deps.py",
+    "planfile/executable_queue.py",
+    "tests/test_cross_store_dependencies.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "feaf718ccb6d97d6f836b171fd66035886cbff32",
+    "targetBranch": "main",
+    "outcome": "Deliver typed qualified cross-store dependency references (external_blocked_by), fail-closed queue enforcement, and a read-only cross-store readiness graph evaluator (planfile.cross-store-readiness/v1) across Planfile models, executable queue, store summary, and REST API while keeping local blocked_by strictly same-store.",
+    "nonGoals": [
+      "Do not mix cross-repo references into local blocked_by or ghost-dependency pruning.",
+      "Do not invoke source executors or mutate foreign stores during graph readiness evaluation."
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 45,
+    "budgets": {
+      "maxImplementationFiles": 8,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 2,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add planfile.cross_store_deps for strict repository/workspace qualified reference parsing, read-only store lookup, and cycle/readiness evaluation; wire optional external_blocked_by through Ticket, ExecutableCandidateV1, executable_queue, Planfile.runnability_skip_reason, SQLite summary, and FastAPI create/update endpoints without touching local DAG validation.",
+      "components": [
+        {
+          "name": "cross-store-dependencies",
+          "paths": [
+            "planfile/cross_store_deps.py",
+            "planfile/core/models/ticket.py",
+            "planfile/contracts.py",
+            "tests/test_cross_store_dependencies.py"
+          ]
+        },
+        {
+          "name": "queue-and-api-contract",
+          "paths": [
+            "planfile/executable_queue.py",
+            "planfile/__init__.py",
+            "planfile/core/store.py",
+            "planfile/api/server.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Exported CROSS_STORE_READINESS_SCHEMA, QualifiedTicketRef, QualifiedTicketObservation, parse_qualified_ticket_ref, resolve_qualified_ticket, and evaluate_cross_store_graph from planfile.",
+        "Added validated optional external_blocked_by field to Ticket, TicketCreate, TicketUpdate, and ExecutableCandidateV1."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit; Ticket and executable_queue return to evaluating local blocked_by only."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "PYTHONPATH=. .venv/bin/python -B -m pytest -q tests/test_cross_store_dependencies.py tests/test_executable_queue.py tests/test_health_refactor_contract.py tests/test_public_contracts.py tests/test_partial_ticket_update.py tests/test_decompose.py tests/test_delivery_plan_multi_repo_bundle.py tests/test_ticket_koru_repair_contract.py"
+        ],
+        "evidence": "Offline unit, integration, and API tests verify qualified reference rejection of bare IDs, bare-ID collision isolation across stores, fail-closed queue gating and resumption, cycle detection, zero executor invocation, and REST round-trips."
+      }
+    ]
+  }
+}

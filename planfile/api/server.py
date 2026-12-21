@@ -84,6 +84,7 @@ from planfile.core.models.ticket import (
     TicketHardness,
     TicketRunEvent,
 )
+from planfile.cross_store_deps import normalize_external_blocked_by
 from planfile.core.store import (
     ImmutableTerminalReopenError,
     StoreLockTimeoutError,
@@ -418,6 +419,7 @@ class TicketCreate(BaseModel):
     auto_sync: StrictBool = True
     harness: RunIdentifier = UNASSIGNED_HARNESS
     blocked_by: list[_NonEmptyDepId] = Field(default_factory=list)
+    external_blocked_by: list[_NonEmptyDepId] = Field(default_factory=list)
     blocks: list[_NonEmptyDepId] = Field(default_factory=list)
     parent: StrictStr | None = None
     children: list[_NonEmptyDepId] = Field(default_factory=list)
@@ -445,6 +447,11 @@ class TicketCreate(BaseModel):
             raise ValueError("Empty parent ticket identifier")
         return value
 
+    @field_validator("external_blocked_by", mode="before")
+    @classmethod
+    def _validate_external_blocked_by(cls, value: Any) -> list[str]:
+        return normalize_external_blocked_by(value)
+
     @field_validator("executor", "execution", "inputs", "outputs", "source", mode="before")
     @classmethod
     def _check_sections(cls, value: Any, info: ValidationInfo) -> Any:
@@ -465,6 +472,7 @@ class TicketUpdate(BaseModel):
     acceptance_criteria: list[StrictStr] | None = None
     labels: list[StrictStr] | None = None
     blocked_by: list[_NonEmptyDepId] | None = None
+    external_blocked_by: list[_NonEmptyDepId] | None = None
     blocks: list[_NonEmptyDepId] | None = None
     parent: StrictStr | None = None
     children: list[_NonEmptyDepId] | None = None
@@ -493,6 +501,13 @@ class TicketUpdate(BaseModel):
         if value is not None and not value.strip():
             raise ValueError("Empty parent ticket identifier")
         return value
+
+    @field_validator("external_blocked_by", mode="before")
+    @classmethod
+    def _validate_external_blocked_by(cls, value: Any) -> list[str] | None:
+        if value is None:
+            return None
+        return normalize_external_blocked_by(value)
 
     @field_validator("executor", "execution", "inputs", "outputs", mode="before")
     @classmethod
@@ -869,6 +884,7 @@ def _ticket_summary_payload(ticket) -> dict[str, Any]:
             "sprint",
             "labels",
             "blocked_by",
+            "external_blocked_by",
             "blocks",
             "parent",
             "children",
@@ -1813,6 +1829,7 @@ def _create_ticket_atomic(pf, body: TicketCreate) -> tuple[Ticket, bool, str]:
             labels=body.labels,
             integration=integrations,
             blocked_by=body.blocked_by,
+            external_blocked_by=body.external_blocked_by,
             blocks=body.blocks,
             parent=body.parent,
             children=body.children,
@@ -1867,6 +1884,7 @@ def _create_ticket_atomic(pf, body: TicketCreate) -> tuple[Ticket, bool, str]:
             "acceptance_criteria": body.acceptance_criteria,
             "labels": labels,
             "blocked_by": body.blocked_by,
+            "external_blocked_by": body.external_blocked_by,
             "blocks": body.blocks,
             "parent": body.parent,
             "children": body.children,

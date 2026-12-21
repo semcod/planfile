@@ -19,6 +19,7 @@ from pydantic import (
 
 from .base import TicketStatus
 from .strategy import ModelHints
+from planfile.cross_store_deps import normalize_external_blocked_by
 
 TICKET_CONTRACT_VERSION = "planfile.ticket/v1"
 TicketHardness = Literal["XS", "S", "M", "L"]
@@ -361,7 +362,13 @@ class Ticket(BaseModel):
     labels: list[str] = Field(default_factory=list)
 
     blocked_by: list[str] = Field(default_factory=list)
+    external_blocked_by: list[str] = Field(default_factory=list)
     blocks: list[str] = Field(default_factory=list)
+
+    @field_validator("external_blocked_by", mode="before")
+    @classmethod
+    def _validate_external_blocked_by(cls, value: Any) -> list[str]:
+        return normalize_external_blocked_by(value)
 
     # Git-like decomposition: a ticket can be split into smaller subtasks (children) that
     # roll up to a parent, and related tickets can be gathered under a named group (epic).

@@ -315,11 +315,14 @@ class Planfile:
         queue: str | None = None,
         *,
         ticket_by_id: dict[str, "Ticket"] | None = None,
+        workspace_root: str | Path | None = None,
+        store_map: dict[str, Path | str] | None = None,
     ) -> str:
         """"" if the ticket satisfies the runnability contract (may be served to a queue), else a
         short machine-readable reason (``exec_state:<s>`` / ``autonomy-frontier`` / ``actor:human`` /
-        ``waiting:<x>`` / ``goal-frozen`` / ``blocked_by:<ID>`` / ``queue:<q>``). Assumes the ticket
-        is already status=open (the caller filters status)."""
+        ``waiting:<x>`` / ``goal-frozen`` / ``blocked_by:<ID>`` / ``external_blocked_by:<REF>`` /
+        ``external_store_unavailable:<REF>`` / ``queue:<q>``). Assumes the ticket is already status=open
+        (the caller filters status)."""
         exec_state = (ticket.execution.state if ticket.execution else "") or ""
         if exec_state not in self._RUNNABLE_EXEC_STATES:
             return f"exec_state:{exec_state}"
@@ -339,6 +342,34 @@ class Planfile:
             dep_status = (dep.status.value if dep and hasattr(dep.status, "value") else str(dep.status)) if dep else None
             if not dep or dep_status not in self._DEP_SATISFIED_STATES:
                 return f"blocked_by:{blocked_id}"
+        ext_blocked_by = getattr(ticket, "external_blocked_by", None) or []
+        if ext_blocked_by:
+            from planfile.cross_store_deps import (
+                parse_qualified_ticket_ref,
+                resolve_qualified_ticket,
+            )
+
+            ws_root = workspace_root
+            if ws_root is None and hasattr(self, "store"):
+                # Default to fail-closed unless workspace_root or store_map explicitly provided.
+                ws_root = None
+            for raw_ext in ext_blocked_by:
+                ext_text = str(raw_ext or "").strip()
+                if not ext_text:
+                    continue
+                try:
+                    ext_ref = parse_qualified_ticket_ref(ext_text)
+                except ValueError:
+                    return f"external_blocked_by_invalid:{ext_text}"
+                obs = resolve_qualified_ticket(
+                    ext_ref,
+                    workspace_root=ws_root,
+                    store_map=store_map,
+                )
+                if not obs.observable:
+                    return f"external_store_unavailable:{ext_ref.canonical}"
+                if not obs.satisfied:
+                    return f"external_blocked_by:{ext_ref.canonical}"
         return ""
 
     @staticmethod
@@ -1150,10 +1181,12 @@ __all__ = [
     "ObsoleteTargetHeadError", "admit_comparative_findings",
     "compute_comparative_dedupe_key", "compute_requirement_fingerprint",
     # Reconciliation & Executable Queue
-    "EXECUTABLE_QUEUE_SCHEMA", "RECONCILE_REPORT_SCHEMA",
-    "CandidateEvaluation", "evaluate_executable_candidate",
+    "CROSS_STORE_READINESS_SCHEMA", "EXECUTABLE_QUEUE_SCHEMA", "RECONCILE_REPORT_SCHEMA",
+    "CandidateEvaluation", "QualifiedTicketObservation", "QualifiedTicketRef",
+    "evaluate_cross_store_graph", "evaluate_executable_candidate",
     "executable_queue", "executable_skip_reason",
     "fleet_executable_queue", "is_executable_candidate",
+    "parse_qualified_ticket_ref", "resolve_qualified_ticket",
     "reconcile", "reconcile_fleet_in_progress", "reconcile_in_progress",
     # Store & API
     "PlanfileStore", "Planfile", "quick_ticket",
@@ -1200,6 +1233,15 @@ _EXECUTABLE_QUEUE_EXPORTS = frozenset({
     "is_executable_candidate",
 })
 
+_CROSS_STORE_EXPORTS = frozenset({
+    "CROSS_STORE_READINESS_SCHEMA",
+    "QualifiedTicketObservation",
+    "QualifiedTicketRef",
+    "evaluate_cross_store_graph",
+    "parse_qualified_ticket_ref",
+    "resolve_qualified_ticket",
+})
+
 _TESTQL_EXPORTS = frozenset({
     "run_testql_validation",
     "build_testql_tickets",
@@ -1238,6 +1280,13 @@ def __getattr__(name):
         if name == "executable_queue":
             return executable_queue_mod
         value = getattr(executable_queue_mod, name)
+        globals()[name] = value
+        return value
+    if name in _CROSS_STORE_EXPORTS:
+        import importlib
+
+        cross_store_mod = importlib.import_module("planfile.cross_store_deps")
+        value = getattr(cross_store_mod, name)
         globals()[name] = value
         return value
     if name in _TESTQL_EXPORTS:

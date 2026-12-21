@@ -2089,6 +2089,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
             "sprint",
             "labels",
             "blocked_by",
+            "external_blocked_by",
             "blocks",
             "parent",
             "children",
