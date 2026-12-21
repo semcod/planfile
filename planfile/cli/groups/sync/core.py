@@ -198,10 +198,22 @@ def _load_tickets_for_sync(
     # state synchronized. Iterate every sprint rather than only ``current``.
     if store.is_initialized():
         tickets_source = ".planfile/ structure"
-        seen_ids: set[str] = set()
+        seen_sources: dict[str, tuple[int, str]] = {}
         requested_tickets = {str(value).strip() for value in (ticket_ids or []) if str(value).strip()}
         requested_sprints = {str(value).strip() for value in (sprint_ids or []) if str(value).strip()}
         available_sprints = store._all_sprint_ids()
+        history_locator = getattr(store, "_history_locations", None)
+        history_locations = history_locator() if callable(history_locator) else {}
+        if not isinstance(history_locations, dict):
+            history_locations = {}
+
+        def _sprint_rank(tid: str, sid: str) -> int:
+            if sid == "current":
+                return 0
+            if history_locations.get(tid) == sid:
+                return 1
+            return 2
+
         sprint_scan = (
             [sprint for sprint in available_sprints if sprint in requested_sprints]
             if requested_sprints
@@ -213,16 +225,27 @@ def _load_tickets_for_sync(
                 if requested_tickets and ticket_id not in requested_tickets:
                     continue
                 # A physical ticket ID is the Planfile identity. If an
-                # interrupted move leaves it in two sprints, publish one
-                # deterministic record and keep the first source visible for
-                # later reconciliation instead of creating duplicate issues.
-                if ticket_id in seen_ids:
-                    console.print(
-                        f"[yellow]⚠️ Duplicate local ticket {ticket_id}; "
-                        f"ignoring sprint {sprint_id}[/yellow]"
-                    )
+                # interrupted move leaves it in two sprints, prefer the
+                # canonical source matching store._ticket_lookup_sprints
+                # (current -> durable history locator -> first sprint) so
+                # _OutboundSnapshotStore never sees a stale duplicate.
+                existing = seen_sources.get(ticket_id)
+                if existing is not None:
+                    existing_idx, existing_sprint = existing
+                    if _sprint_rank(ticket_id, sprint_id) < _sprint_rank(ticket_id, existing_sprint):
+                        console.print(
+                            f"[yellow]⚠️ Duplicate local ticket {ticket_id}; "
+                            f"ignoring sprint {existing_sprint}[/yellow]"
+                        )
+                        all_tickets[existing_idx] = (ticket_id, ticket)
+                        seen_sources[ticket_id] = (existing_idx, sprint_id)
+                    else:
+                        console.print(
+                            f"[yellow]⚠️ Duplicate local ticket {ticket_id}; "
+                            f"ignoring sprint {sprint_id}[/yellow]"
+                        )
                     continue
-                seen_ids.add(ticket_id)
+                seen_sources[ticket_id] = (len(all_tickets), sprint_id)
                 all_tickets.append((ticket_id, ticket))
 
     # Try 2: Old format v1 (*.planfile.yaml files with sprint/backlog sections)
