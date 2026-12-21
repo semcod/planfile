@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -445,3 +446,107 @@ def test_api_ticket_create_and_patch_external_blocked_by_roundtrip(tmp_path: Pat
         "heyasa/willman:PLF-31292",
         "workspace:/tmp/ws:PLF-26088",
     ]
+
+
+def test_cli_cross_store_readiness_json_table_and_errors(tmp_path: Path) -> None:
+    from typer.testing import CliRunner
+
+    from planfile.cli.commands import _build_app
+
+    ws = tmp_path / "github"
+    a_dir = ws / "org" / "repo-a"
+    b_dir = ws / "org" / "repo-b"
+    _init_git_repo(a_dir, "org/repo-a")
+    _init_git_repo(b_dir, "org/repo-b")
+    t_a = Planfile(a_dir).create_ticket(name="Open A")
+    t_b = Planfile(b_dir).create_ticket(name="Done B")
+    Planfile(b_dir).complete_ticket(t_b.id, note="done")
+
+    edges_file = tmp_path / "edges.json"
+    edges_file.write_text(
+        json.dumps(
+            {
+                "edges": [
+                    {
+                        "dependent": f"org/repo-a:{t_a.id}",
+                        "prerequisite": f"org/repo-b:{t_b.id}",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    runner = CliRunner()
+    root_app = _build_app(ticket_only=False)
+    ticket_app = _build_app(ticket_only=True)
+
+    res_json = runner.invoke(
+        root_app,
+        [
+            "cross-store-readiness",
+            "--edges-file",
+            str(edges_file),
+            "--workspace-root",
+            str(ws),
+            "--format",
+            "json",
+        ],
+    )
+    assert res_json.exit_code == 0, res_json.output
+    parsed = json.loads(res_json.stdout)
+    assert parsed["schema"] == CROSS_STORE_READINESS_SCHEMA
+    assert parsed["executors_invoked"] == 0
+    assert parsed["has_cycles"] is False
+    assert parsed["summary"]["satisfied_edges"] == 1
+    assert parsed["ready_nodes"] == [f"org/repo-a:{t_a.id}"]
+
+    res_table = runner.invoke(
+        ticket_app,
+        [
+            "ticket",
+            "cross-store-readiness",
+            "--edges-file",
+            str(edges_file),
+            "--workspace-root",
+            str(ws),
+            "--format",
+            "table",
+        ],
+    )
+    assert res_table.exit_code == 0, res_table.output
+    assert "Cross-Store Readiness" in res_table.output
+
+    bare_file = tmp_path / "bare.json"
+    bare_file.write_text(json.dumps([["PLF-003", "org/repo-b:PLF-001"]]), encoding="utf-8")
+    res_bare = runner.invoke(
+        root_app,
+        ["cross-store-readiness", "--edges-file", str(bare_file), "--workspace-root", str(ws)],
+    )
+    assert res_bare.exit_code == 2
+
+    cycle_file = tmp_path / "cycle.json"
+    cycle_file.write_text(
+        json.dumps(
+            [
+                [f"org/repo-a:{t_a.id}", f"org/repo-b:{t_b.id}"],
+                [f"org/repo-b:{t_b.id}", f"org/repo-a:{t_a.id}"],
+            ]
+        ),
+        encoding="utf-8",
+    )
+    res_cycle = runner.invoke(
+        root_app,
+        [
+            "cross-store-readiness",
+            "--edges-file",
+            str(cycle_file),
+            "--workspace-root",
+            str(ws),
+            "--format",
+            "json",
+            "--fail-on-cycle",
+        ],
+    )
+    assert res_cycle.exit_code == 1
+    assert json.loads(res_cycle.stdout)["has_cycles"] is True
