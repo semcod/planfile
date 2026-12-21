@@ -19,6 +19,10 @@ from planfile.contracts import (
     ExecutableSkippedItemV1,
 )
 from planfile.core.models import Ticket
+from planfile.cross_store_deps import (
+    parse_qualified_ticket_ref,
+    resolve_qualified_ticket,
+)
 from planfile.reconcile import (
     SlugIndex,
     TargetRepoObservation,
@@ -179,6 +183,9 @@ def evaluate_executable_candidate(
     now: datetime | None = None,
     observations: MutableMapping[Path, TargetRepoObservation] | None = None,
     slug_index: SlugIndex | None = None,
+    store_map: Mapping[str, Path | str] | None = None,
+    store_cache: MutableMapping[Path, Any] | None = None,
+    origin_slug_cache: MutableMapping[str, Path] | None = None,
 ) -> CandidateEvaluation:
     """Evaluate whether ``ticket`` belongs to the canonical executable pending queue."""
 
@@ -221,6 +228,7 @@ def evaluate_executable_candidate(
             category=autonomy_category,
         )
 
+    ws_root = Path(workspace_root) if workspace_root is not None else None
     blocked_by = _ticket_field(ticket, "blocked_by") or []
     for raw_dep in blocked_by:
         dep_id = str(raw_dep or "").strip()
@@ -238,13 +246,46 @@ def evaluate_executable_candidate(
                 category="dependency_unresolved",
             )
 
+    ext_blocked_by = _ticket_field(ticket, "external_blocked_by") or []
+    for raw_ext in ext_blocked_by:
+        ext_text = str(raw_ext or "").strip()
+        if not ext_text:
+            continue
+        try:
+            ext_ref = parse_qualified_ticket_ref(ext_text)
+        except ValueError:
+            return CandidateEvaluation(
+                executable=False,
+                reason=f"external_blocked_by_invalid:{ext_text}",
+                category="dependency_unresolved",
+            )
+        ext_obs = resolve_qualified_ticket(
+            ext_ref,
+            workspace_root=ws_root,
+            store_map=store_map,
+            slug_index=slug_index,
+            store_cache=store_cache,
+            origin_slug_cache=origin_slug_cache,
+        )
+        if not ext_obs.observable:
+            return CandidateEvaluation(
+                executable=False,
+                reason=f"external_store_unavailable:{ext_ref.canonical}",
+                category="dependency_unresolved",
+            )
+        if not ext_obs.satisfied:
+            return CandidateEvaluation(
+                executable=False,
+                reason=f"external_blocked_by:{ext_ref.canonical}",
+                category="dependency_unresolved",
+            )
+
     current_time = _utc_now(now)
     default_repo = (
         Path(repo_path)
         if repo_path is not None
         else (pf.store.primary_project_dir if pf is not None else None)
     )
-    ws_root = Path(workspace_root) if workspace_root is not None else None
     obs_cache: MutableMapping[Path, TargetRepoObservation] = (
         observations if observations is not None else {}
     )
@@ -364,6 +405,9 @@ def executable_queue(
     queue: str | None = None,
     now: datetime | None = None,
     observations: MutableMapping[Path, TargetRepoObservation] | None = None,
+    store_map: Mapping[str, Path | str] | None = None,
+    store_cache: MutableMapping[Path, Any] | None = None,
+    origin_slug_cache: MutableMapping[str, Path] | None = None,
 ) -> dict[str, Any]:
     """Compute the canonical ``planfile.executable-queue/v1`` summary for one repository."""
 
@@ -380,6 +424,12 @@ def executable_queue(
     ws_root = Path(workspace_root) if workspace_root is not None else None
     obs_cache: MutableMapping[Path, TargetRepoObservation] = (
         observations if observations is not None else {}
+    )
+    ext_store_cache: MutableMapping[Path, Any] = store_cache if store_cache is not None else {}
+    if default_repo.exists():
+        ext_store_cache.setdefault(default_repo.resolve(), pf)
+    ext_origin_cache: MutableMapping[str, Path] = (
+        origin_slug_cache if origin_slug_cache is not None else {}
     )
     slug_index = _deferred_slug_index(ws_root, obs_cache, current_time)
 
@@ -414,6 +464,9 @@ def executable_queue(
             now=current_time,
             observations=obs_cache,
             slug_index=slug_index,
+            store_map=store_map,
+            store_cache=ext_store_cache,
+            origin_slug_cache=ext_origin_cache,
         )
         if evaluation.executable:
             executable_pairs.append((ticket, evaluation))
@@ -453,6 +506,7 @@ def executable_queue(
                 labels=list(ticket.labels or []),
                 files=list(ticket.files or []),
                 blocked_by=list(ticket.blocked_by or []),
+                external_blocked_by=list(ticket.external_blocked_by or []),
                 created_at=created_iso,
             )
         )
@@ -491,6 +545,7 @@ def fleet_executable_queue(
     queue: str | None = None,
     now: datetime | None = None,
     max_depth: int = 2,
+    store_map: Mapping[str, Path | str] | None = None,
 ) -> dict[str, Any]:
     """Compute a unified ``planfile.executable-queue/v1`` report across all fleet repositories."""
 
@@ -498,6 +553,8 @@ def fleet_executable_queue(
     now_iso = current_time.isoformat().replace("+00:00", "Z")
     ws_path = Path(workspace_root)
     obs_cache: dict[Path, TargetRepoObservation] = {}
+    store_cache: dict[Path, Any] = {}
+    origin_slug_cache: dict[str, Path] = {}
     repos = discover_planfile_repositories(ws_path, max_depth=max_depth)
 
     totals = {
@@ -525,6 +582,9 @@ def fleet_executable_queue(
             queue=queue,
             now=current_time,
             observations=obs_cache,
+            store_map=store_map,
+            store_cache=store_cache,
+            origin_slug_cache=origin_slug_cache,
         )
         repo_summaries.append(
             {
