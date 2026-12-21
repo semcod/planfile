@@ -311,4 +311,5 @@ This file indexes governance tickets without taking ownership of
 | **ticket-414** | [`README.md`](./ticket-414/README.md) | - | - | - | - | - |
 | **ticket-415** | [`README.md`](./ticket-415/README.md) | - | - | - | - | - |
 | **ticket-416** | [`README.md`](./ticket-416/README.md) | - | - | - | - | - |
+| **ticket-417** | [`README.md`](./ticket-417/README.md) | - | - | - | - | - |
 <!-- AUTO:TICKET_INDEX:END -->

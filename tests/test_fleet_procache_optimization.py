@@ -420,4 +420,31 @@ def test_freeze_observed_updated_at_hoists_history_and_sprint_lookups():
     assert sprint_calls == 1
 
 
+def test_sync_fleet_rotates_recently_failed_repo_behind_unsynced_peers(tmp_path, monkeypatch):
+    monkeypatch.setenv("PLANFILE_FLEET_BACKOFF_PATH", str(tmp_path / "fleet-backoff.sqlite3"))
+    for name in ("a-broken", "b-healthy"):
+        pf = tmp_path / "org" / name / ".planfile"
+        pf.mkdir(parents=True)
+        (pf / "github.planfile.yaml").write_text(f"integrations:\n  github:\n    repo: org/{name}\n")
+
+    seen: list[str] = []
+
+    def fake_sync(integration, directory, **kwargs):
+        name = directory.split("/")[-1]
+        seen.append(name)
+        if name == "a-broken":
+            raise typer.Exit(1)
+
+    with patch("planfile.cli.groups.sync.fleet.sync_integration", side_effect=fake_sync):
+        # First batch (max_projects=1) picks a-broken and records failure backoff.
+        first = sync_fleet(tmp_path, max_depth=2, max_projects=1, dry_run=False, repo_delay_seconds=0.0)
+        # Second batch (max_projects=1) rotates a-broken behind unsynced b-healthy.
+        second = sync_fleet(tmp_path, max_depth=2, max_projects=1, dry_run=False, repo_delay_seconds=0.0)
+
+    assert first["failed"] == 1
+    assert second["synced"] == 1
+    assert seen == ["a-broken", "b-healthy"]
+
+
+
 
