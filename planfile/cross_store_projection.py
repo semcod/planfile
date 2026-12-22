@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -217,20 +218,30 @@ def _default_http_request(method: str, url: str, payload: dict[str, Any] | None 
     headers = {"Accept": "application/json"}
     if data is not None:
         headers["Content-Type"] = "application/json"
-    req = Request(url, data=data, headers=headers, method=method)
-    try:
-        with urlopen(req, timeout=20) as resp:
-            raw = resp.read().decode("utf-8")
-            return int(resp.status), (json.loads(raw) if raw.strip() else None)
-    except HTTPError as exc:
-        raw = exc.read().decode("utf-8", errors="replace")
+    max_attempts = 3 if method.upper() == "GET" else 1
+    for attempt in range(max_attempts):
+        req = Request(url, data=data, headers=headers, method=method)
         try:
-            body = json.loads(raw)
-        except ValueError:
-            body = {"detail": raw}
-        return int(exc.code), body
-    except URLError as exc:
-        raise RuntimeError(f"http_transport_error:{url}:{exc.reason}") from exc
+            with urlopen(req, timeout=60) as resp:
+                raw = resp.read().decode("utf-8")
+                return int(resp.status), (json.loads(raw) if raw.strip() else None)
+        except HTTPError as exc:
+            raw = exc.read().decode("utf-8", errors="replace")
+            try:
+                body = json.loads(raw)
+            except ValueError:
+                body = {"detail": raw}
+            if int(exc.code) == 503 and attempt + 1 < max_attempts:
+                time.sleep(1.0)
+                continue
+            return int(exc.code), body
+        except (TimeoutError, URLError) as exc:
+            if attempt + 1 < max_attempts:
+                time.sleep(1.0)
+                continue
+            reason = getattr(exc, "reason", str(exc))
+            raise RuntimeError(f"http_transport_error:{url}:{reason}") from exc
+    raise RuntimeError(f"http_transport_error:{url}:exhausted")
 
 
 class _HttpTargetAdapter:
@@ -258,7 +269,10 @@ class _HttpTargetAdapter:
         return self._supports_ext_bb
 
     def find_by_dedupe_label(self, dedupe_label: str) -> list[dict[str, Any]]:
-        url = f"{self.api_url}/tickets?label={quote(dedupe_label, safe='')}&limit=50"
+        url = (
+            f"{self.api_url}/tickets?sprint=all&view=full"
+            f"&label={quote(dedupe_label, safe='')}&limit=50"
+        )
         status, doc = self._http("GET", url, None)
         if status != 200 or not isinstance(doc, list):
             raise RuntimeError(f"http_list_tickets_failed:{status}:{doc}")

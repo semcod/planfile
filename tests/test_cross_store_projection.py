@@ -326,6 +326,7 @@ def test_idempotent_reprocessing_preserves_fields_without_duplicates(tmp_path: P
 def test_http_api_adapter_strict_schema_without_external_blocked_by(tmp_path: Path) -> None:
     fx = _build_voice_mesh_fixture(tmp_path, wire_sources=True)
     store = Planfile(str(fx["central"]))
+    archived_sprints: dict[str, str] = {}
 
     def fake_http(method: str, url: str, body: dict[str, Any] | None = None) -> tuple[int, Any]:
         parsed = urllib.parse.urlparse(url)
@@ -342,7 +343,17 @@ def test_http_api_adapter_strict_schema_without_external_blocked_by(tmp_path: Pa
         if method == "GET" and path == "/tickets":
             qs = urllib.parse.parse_qs(parsed.query)
             label = (qs.get("label") or [None])[0]
-            rows = [t.model_dump(mode="json") for t in store.list_tickets(sprint="all")]
+            sprint_q = (qs.get("sprint") or ["current"])[0]
+            view_q = (qs.get("view") or [None])[0]
+            rows = []
+            for t in store.list_tickets(sprint="all"):
+                row = t.model_dump(mode="json")
+                if t.id in archived_sprints:
+                    row["sprint"] = archived_sprints[t.id]
+                rows.append(row)
+            # Enforce server.py legacy_unbounded_request rule: sprint=all without explicit view falls back to current
+            if sprint_q != "all" or view_q is None:
+                rows = [r for r in rows if r.get("sprint") == "current"]
             if label:
                 rows = [r for r in rows if label in (r.get("labels") or [])]
             return 200, rows
@@ -373,10 +384,12 @@ def test_http_api_adapter_strict_schema_without_external_blocked_by(tmp_path: Pa
             reason = updates.pop("reason", None)
             t = store.update_ticket(tid, actor=actor, reason=reason, **updates)
             assert t is not None
+            if t.status.value in {"done", "blocked"}:
+                archived_sprints[tid] = "history-2026-12-22"
             return 200, t.model_dump(mode="json")
         raise AssertionError(f"Unexpected HTTP call: {method} {url}")
 
-    res = sync_cross_store_projections(
+    res1 = sync_cross_store_projections(
         fx["specs"],
         target_api_url="http://mock-central.local:18769",
         store_map=fx["repos"],
@@ -384,8 +397,23 @@ def test_http_api_adapter_strict_schema_without_external_blocked_by(tmp_path: Pa
         apply=True,
         http_request=fake_http,
     )
-    assert res["ok"] is True
-    assert res["summary"]["created"] == 7
+    assert res1["ok"] is True
+    assert res1["summary"]["created"] == 7
+
+    res2 = sync_cross_store_projections(
+        fx["specs"],
+        target_api_url="http://mock-central.local:18769",
+        store_map=fx["repos"],
+        group_label="voice-mesh-next-20261121",
+        apply=True,
+        http_request=fake_http,
+    )
+    assert res2["ok"] is True
+    assert res2["summary"]["created"] == 0
+    assert res2["summary"]["updated"] == 0
+    assert res2["summary"]["unchanged"] == 7
+    assert res2["summary"]["duplicates"] == 0
+
     diag = inspect_cross_store_queue(
         fx["specs"],
         target_api_url="http://mock-central.local:18769",
