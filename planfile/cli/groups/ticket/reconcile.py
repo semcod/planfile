@@ -129,6 +129,11 @@ def ticket_reconcile(
         "--include-open",
         help="Also close open tickets named by a '- **Completes**: ID' line in a landed ticket README",
     ),
+    closed_issues_file: str | None = typer.Option(
+        None,
+        "--closed-issues-file",
+        help="JSON file of closed GitHub issue observations to verify against merge evidence",
+    ),
     actor: str = typer.Option(
         "planfile.reconcile",
         "--actor",
@@ -144,6 +149,9 @@ def ticket_reconcile(
     """Reconcile in_progress tickets with live leases, worktrees, and merge receipts."""
     if include_open and fleet:
         console.print("[red]--include-open reads one project; do not combine it with --fleet[/red]")
+        raise typer.Exit(2)
+    if closed_issues_file is not None and fleet:
+        console.print("[red]--closed-issues-file reads one project; do not combine it with --fleet[/red]")
         raise typer.Exit(2)
     if fmt.strip().lower() not in {"table", "json", "yaml"}:
         console.print(f"[red]Unsupported format: {fmt} (choose table, json, or yaml)[/red]")
@@ -176,6 +184,33 @@ def ticket_reconcile(
             report["counts"]["open_declared_done"] = len(declared)
             report["counts"]["applied"] += sum(item["applied"] for item in declared)
             report["counts"]["cas_conflicts"] += sum(item["outcome"] == "cas_conflict" for item in declared)
+        if closed_issues_file is not None:
+            from planfile.reconcile_github_closures import reconcile_github_issue_closures
+
+            try:
+                raw_payload = json.loads(Path(closed_issues_file).read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                console.print(f"[red]Failed to read closed issues file '{closed_issues_file}': {exc}[/red]")
+                raise typer.Exit(2) from exc
+            issues = raw_payload.get("issues") if isinstance(raw_payload, dict) else raw_payload
+            if not isinstance(issues, list):
+                console.print("[red]Closed issues file must be a JSON list or an object with an 'issues' list[/red]")
+                raise typer.Exit(2)
+            gh_report = reconcile_github_issue_closures(
+                project,
+                issues,
+                apply=apply,
+                sprint=sprint,
+                workspace_root=workspace_root,
+                actor=actor,
+            )
+            gh_counts = gh_report["counts"]
+            report["decisions"].extend(gh_report["decisions"])
+            report["counts"]["github_closures_verified_done"] = gh_counts["verified_to_done"]
+            report["counts"]["github_closures_unverified"] = gh_counts["unverified_preserved"]
+            report["counts"]["github_closures_store_collisions"] = gh_counts["store_collisions_preserved"]
+            report["counts"]["applied"] += gh_counts["applied"]
+            report["counts"]["cas_conflicts"] += gh_counts["cas_conflicts"]
 
     if not _emit_structured(report, fmt):
         _render_reconcile_table(report)
