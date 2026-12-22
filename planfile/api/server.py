@@ -84,13 +84,13 @@ from planfile.core.models.ticket import (
     TicketHardness,
     TicketRunEvent,
 )
-from planfile.cross_store_deps import normalize_external_blocked_by
 from planfile.core.store import (
     ImmutableTerminalReopenError,
     StoreLockTimeoutError,
     TicketIndexContentionError,
     TicketUpdatedAtConflictError,
 )
+from planfile.cross_store_deps import normalize_external_blocked_by
 from planfile.delivery_plan_contracts import preflight_delivery_plan_payload
 from planfile.runtime_context import (
     DEFAULT_CONFIG as DEFAULT_RUNTIME_CONFIG,
@@ -1399,7 +1399,7 @@ def _ticket_list_response(
                             signature=signature,
                         )
                         count = len(payload)
-                except TicketIndexContentionError:
+                except (TicketIndexContentionError, StoreLockTimeoutError):
                     if (
                         not require_fresh
                         and latest is not None
@@ -1570,7 +1570,7 @@ def discover_tickets(
             mode=mode, repository=repository, issue=issue, queue=queue,
             state=state, limit=limit, cursor=cursor, view=view,
         )
-    except TicketIndexContentionError as error:
+    except (TicketIndexContentionError, StoreLockTimeoutError) as error:
         raise HTTPException(503, str(error), headers={"Retry-After": "2", **NO_STORE_HEADERS}) from error
     except ValueError as error:
         code = 409 if str(error) == "ticket_discovery_cursor_expired" else 422

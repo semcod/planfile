@@ -1895,3 +1895,63 @@ def test_post_tickets_degrades_cleanly_on_index_contention_without_500(
     assert retryable.headers.get("Retry-After") == str(server.STORE_LOCK_RETRY_AFTER_SECONDS)
     assert retryable.json()["code"] == "ticket_index_repair_pending"
 
+
+def test_sqlite_ticket_read_paths_use_ro_wal_snapshots_under_writer_lock(tmp_path):
+    missing = SQLiteTicketIndex(tmp_path / "missing.sqlite")
+    assert missing.is_current(("sig", 1)) is False
+    assert missing.has_fresh_snapshot(60.0) is False
+    assert missing.get_ticket("PLF-1") is None
+    assert missing.status(("sig", 1))["exists"] is False
+    assert not missing.path.exists()
+
+    pf = Planfile(str(tmp_path / "repo"))
+    _disable_archive(pf)
+    created = pf.create_ticket(name="WAL reader target", labels=["ops"], status="in_progress")
+    pf.store.ensure_ticket_index(force=True)
+    index = pf.store._sqlite_ticket_index()
+    sig = pf.store._ticket_index_signature()
+
+    # Drop tickets_status_position to verify reads do not run read-write DDL upgrades.
+    writer = sqlite3.connect(index.path, timeout=5)
+    try:
+        writer.execute("DROP INDEX IF EXISTS tickets_status_position")
+        writer.commit()
+        writer.execute("BEGIN IMMEDIATE")
+
+        t0 = time.monotonic()
+        assert index.is_current(sig) is True
+        assert index.has_fresh_snapshot(60.0) is True
+        status_info = index.status(sig)
+        assert status_info["exists"] is True and status_info["current"] is True
+        ticket_payload = index.get_ticket(created.id)
+        assert ticket_payload is not None and ticket_payload["id"] == created.id
+        summaries, total_s = index.list_summaries(
+            sprint="current", filters={"status": "in_progress"}, offset=0, limit=10,
+        )
+        assert total_s == 1 and summaries[0]["id"] == created.id
+        payloads, total_p = index.list_payloads(
+            sprint="current", filters={"status": "in_progress"}, offset=0, limit=10,
+        )
+        assert total_p == 1 and payloads[0]["id"] == created.id
+        body, total_r, count_r = index.render_payloads(
+            sprint="current", filters={"status": "in_progress"}, offset=0, limit=10,
+        )
+        assert total_r == 1 and count_r == 1 and json.loads(body)[0]["id"] == created.id
+        total_m, count_m, array_bytes = index.payload_page_metrics(
+            sprint="current", filters={"status": "in_progress"}, offset=0, limit=10,
+        )
+        assert (total_m, count_m) == (1, 1) and array_bytes == len(body)
+        assert time.monotonic() - t0 < 1.0
+    finally:
+        writer.rollback()
+        writer.close()
+
+    # Legacy DB without ticket_labels still backfills cleanly on labeled read.
+    with index._connection() as con:
+        con.execute("DROP TABLE IF EXISTS ticket_labels")
+        con.execute("DELETE FROM meta WHERE key='labels_version'")
+    labeled, total_l = index.list_summaries(
+        sprint="current", filters={"label": "ops"}, offset=0, limit=10,
+    )
+    assert total_l == 1 and labeled[0]["id"] == created.id
+

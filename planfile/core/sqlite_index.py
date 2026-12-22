@@ -424,8 +424,23 @@ class SQLiteTicketIndex:
             raise
 
     @contextmanager
-    def _operational_read_connection(self, *, require_labels: bool = False) -> Iterator[sqlite3.Connection]:
-        """Open a consistent read-only WAL snapshot of ticket_operational when ready."""
+    def _meta_read_connection(self) -> Iterator[sqlite3.Connection]:
+        """Open a read-only WAL snapshot without running PRAGMA or DDL upgrades."""
+        if not self.path.exists():
+            raise sqlite3.OperationalError("ticket_index_missing")
+        with closing(self._connect_routing()) as connection:
+            connection.row_factory = sqlite3.Row
+            connection.execute("BEGIN")
+            yield connection
+
+    @contextmanager
+    def _read_connection(
+        self,
+        *,
+        require_operational: bool = False,
+        require_labels: bool = False,
+    ) -> Iterator[sqlite3.Connection]:
+        """Open a consistent read-only WAL snapshot when initialized, else upgrade."""
         if self.path.exists():
             connection: sqlite3.Connection | None = None
             use_ro = False
@@ -433,12 +448,18 @@ class SQLiteTicketIndex:
                 connection = self._connect_routing()
                 connection.row_factory = sqlite3.Row
                 connection.execute("BEGIN")
-                has_meta = connection.execute(
-                    "SELECT 1 FROM meta WHERE key='operational_version' AND value='1'"
+                has_tickets = connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='tickets'"
                 ).fetchone()
-                has_table = connection.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ticket_operational'"
-                ).fetchone()
+                operational_ready = True
+                if require_operational:
+                    has_op_meta = connection.execute(
+                        "SELECT 1 FROM meta WHERE key='operational_version' AND value='1'"
+                    ).fetchone()
+                    has_op_table = connection.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ticket_operational'"
+                    ).fetchone()
+                    operational_ready = bool(has_op_meta and has_op_table)
                 labels_ready = True
                 if require_labels:
                     has_labels_meta = connection.execute(
@@ -448,11 +469,13 @@ class SQLiteTicketIndex:
                         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ticket_labels'"
                     ).fetchone()
                     labels_ready = bool(has_labels_meta and has_labels_table)
-                use_ro = bool(has_meta and has_table and labels_ready)
-            except sqlite3.DatabaseError:
+                use_ro = bool(has_tickets and operational_ready and labels_ready)
+            except sqlite3.DatabaseError as exc:
                 if connection is not None:
                     connection.close()
                 connection = None
+                if _is_sqlite_contention(exc):
+                    raise
                 use_ro = False
             if use_ro and connection is not None:
                 try:
@@ -464,6 +487,15 @@ class SQLiteTicketIndex:
                 connection.close()
         with self._connection() as connection:
             connection.execute("BEGIN")
+            yield connection
+
+    @contextmanager
+    def _operational_read_connection(self, *, require_labels: bool = False) -> Iterator[sqlite3.Connection]:
+        """Open a consistent read-only WAL snapshot of ticket_operational when ready."""
+        with self._read_connection(
+            require_operational=True,
+            require_labels=require_labels,
+        ) as connection:
             yield connection
 
     def lookup_issue(self, repository: str, issue: int, *, limit: int = 100,
@@ -529,7 +561,7 @@ class SQLiteTicketIndex:
             return False
         expected = self.serialize_signature(signature)
         try:
-            with self._connection() as connection:
+            with self._meta_read_connection() as connection:
                 row = connection.execute(
                     "SELECT value FROM meta WHERE key='source_signature'"
                 ).fetchone()
@@ -624,7 +656,9 @@ class SQLiteTicketIndex:
         return count
 
     def get_ticket(self, ticket_id: str) -> dict[str, Any] | None:
-        with self._connection() as connection:
+        if not self.path.exists():
+            return None
+        with self._read_connection() as connection:
             row = connection.execute(
                 "SELECT ticket_json FROM tickets WHERE id=?",
                 (ticket_id,),
@@ -801,7 +835,7 @@ class SQLiteTicketIndex:
         if max_age_seconds < 0 or not self.path.exists():
             return False
         try:
-            with self._connection() as connection:
+            with self._meta_read_connection() as connection:
                 rows = connection.execute(
                     "SELECT key, value FROM meta WHERE key IN ('source_signature', ?)",
                     (_SOURCE_INDEXED_AT_NS_KEY,),
@@ -853,7 +887,9 @@ class SQLiteTicketIndex:
         from_clause, where, parameters = self._build_filter_sql(
             "tickets", sprint=sprint, filters=filters,
         )
-        with self._connection() as connection:
+        with self._read_connection(
+            require_labels=filters.get("label") is not None,
+        ) as connection:
             total = int(
                 connection.execute(
                     f"SELECT COUNT(*) AS count {from_clause}{where}",
@@ -883,7 +919,9 @@ class SQLiteTicketIndex:
         from_clause, where, parameters = self._build_filter_sql(
             "tickets", sprint=sprint, filters=filters,
         )
-        with self._connection() as connection:
+        with self._read_connection(
+            require_labels=filters.get("label") is not None,
+        ) as connection:
             total = int(
                 connection.execute(
                     f"SELECT COUNT(*) AS count {from_clause}{where}",
@@ -913,7 +951,9 @@ class SQLiteTicketIndex:
         from_clause, where, parameters = self._build_filter_sql(
             "tickets", sprint=sprint, filters=filters,
         )
-        with self._connection() as connection:
+        with self._read_connection(
+            require_labels=filters.get("label") is not None,
+        ) as connection:
             total = int(
                 connection.execute(
                     f"SELECT COUNT(*) AS count {from_clause}{where}",
@@ -990,7 +1030,9 @@ class SQLiteTicketIndex:
         from_clause, where, parameters = self._build_filter_sql(
             "tickets", sprint=sprint, filters=filters,
         )
-        with self._connection() as connection:
+        with self._read_connection(
+            require_labels=filters.get("label") is not None,
+        ) as connection:
             total = int(
                 connection.execute(
                     f"SELECT COUNT(*) AS count {from_clause}{where}",
@@ -1026,7 +1068,7 @@ class SQLiteTicketIndex:
                 "path": str(self.path),
             }
         try:
-            with self._connection() as connection:
+            with self._meta_read_connection() as connection:
                 count = int(
                     connection.execute("SELECT COUNT(*) AS count FROM tickets").fetchone()[
                         "count"

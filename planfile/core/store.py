@@ -2387,9 +2387,22 @@ class Store(StoreFileMixin, TicketStoreMixin):
                 "generation": generation, "tickets": [row["ticket"] for row in rows[:limit]],
                 "next_cursor": next_cursor}
 
+    @staticmethod
+    def _run_indexed_read(reader):
+        try:
+            return reader()
+        except sqlite3.OperationalError as exc:
+            from planfile.core.sqlite_index import _is_sqlite_contention
+
+            if _is_sqlite_contention(exc):
+                raise TicketIndexContentionError("ticket_index_sqlite_busy") from exc
+            raise
+
     def indexed_ticket(self, ticket_id: str, *, repair: bool = True) -> Ticket | None:
         (self.ensure_ticket_index if repair else self.require_current_ticket_index)()
-        data = self._sqlite_ticket_index().get_ticket(ticket_id)
+        data = self._run_indexed_read(
+            lambda: self._sqlite_ticket_index().get_ticket(ticket_id)
+        )
         if data is not None:
             if "id" not in data:
                 data = dict(data, id=str(ticket_id))
@@ -2410,11 +2423,13 @@ class Store(StoreFileMixin, TicketStoreMixin):
             self.ensure_ticket_index()
         else:
             self.require_current_ticket_index(signature=signature)
-        return self._sqlite_ticket_index().list_summaries(
-            sprint=sprint,
-            filters=filters,
-            offset=offset,
-            limit=limit,
+        return self._run_indexed_read(
+            lambda: self._sqlite_ticket_index().list_summaries(
+                sprint=sprint,
+                filters=filters,
+                offset=offset,
+                limit=limit,
+            )
         )
 
     def indexed_ticket_payloads(
@@ -2432,11 +2447,13 @@ class Store(StoreFileMixin, TicketStoreMixin):
             self.ensure_ticket_index()
         else:
             self.require_current_ticket_index(signature=signature)
-        return self._sqlite_ticket_index().list_payloads(
-            sprint=sprint,
-            filters=filters,
-            offset=offset,
-            limit=limit,
+        return self._run_indexed_read(
+            lambda: self._sqlite_ticket_index().list_payloads(
+                sprint=sprint,
+                filters=filters,
+                offset=offset,
+                limit=limit,
+            )
         )
 
     def indexed_ticket_json_response(
@@ -2454,11 +2471,13 @@ class Store(StoreFileMixin, TicketStoreMixin):
             self.ensure_ticket_index()
         else:
             self.require_current_ticket_index(signature=signature)
-        return self._sqlite_ticket_index().render_payloads(
-            sprint=sprint,
-            filters=filters,
-            offset=offset,
-            limit=limit,
+        return self._run_indexed_read(
+            lambda: self._sqlite_ticket_index().render_payloads(
+                sprint=sprint,
+                filters=filters,
+                offset=offset,
+                limit=limit,
+            )
         )
 
     def indexed_ticket_json_metrics(
@@ -2476,11 +2495,13 @@ class Store(StoreFileMixin, TicketStoreMixin):
             self.ensure_ticket_index()
         else:
             self.require_current_ticket_index(signature=signature)
-        return self._sqlite_ticket_index().payload_page_metrics(
-            sprint=sprint,
-            filters=filters,
-            offset=offset,
-            limit=limit,
+        return self._run_indexed_read(
+            lambda: self._sqlite_ticket_index().payload_page_metrics(
+                sprint=sprint,
+                filters=filters,
+                offset=offset,
+                limit=limit,
+            )
         )
 
     def indexed_ticket_operational_response(
@@ -2498,11 +2519,13 @@ class Store(StoreFileMixin, TicketStoreMixin):
             self.ensure_ticket_index()
         else:
             self.require_current_ticket_index(signature=signature)
-        return self._sqlite_ticket_index().render_operational_payloads(
-            sprint=sprint,
-            filters=filters,
-            offset=offset,
-            limit=limit,
+        return self._run_indexed_read(
+            lambda: self._sqlite_ticket_index().render_operational_payloads(
+                sprint=sprint,
+                filters=filters,
+                offset=offset,
+                limit=limit,
+            )
         )
 
     def migrate_legacy_sprint_tasks(
