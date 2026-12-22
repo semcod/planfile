@@ -2250,6 +2250,7 @@ source = { editable = "." }
 dependencies = [
     { name = "filelock" },
     { name = "httpx" },
+    { name = "procache" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "pygithub" },
@@ -2257,7 +2258,6 @@ dependencies = [
     { name = "pyyaml" },
     { name = "requests" },
     { name = "rich" },
-    { name = "subactor-procache" },
     { name = "typer" },
 ]
 
@@ -2341,6 +2341,7 @@ requires-dist = [
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.10" },
     { name = "openai", marker = "extra == 'all'", specifier = ">=1.0" },
     { name = "openai", marker = "extra == 'openai'", specifier = ">=1.0" },
+    { name = "procache", specifier = ">=0.2.0" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pydantic-settings", specifier = ">=2.0" },
     { name = "pygithub", specifier = ">=2.0" },
@@ -2356,7 +2357,6 @@ requires-dist = [
     { name = "requests", specifier = ">=2.31" },
     { name = "rich", specifier = ">=13.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.5" },
-    { name = "subactor-procache", specifier = ">=0.1.0" },
     { name = "typer", specifier = ">=0.12" },
     { name = "uritime-urtlog", marker = "python_full_version >= '3.11' and extra == 'all'", git = "https://github.com/uritime/urtlog.git?rev=694c4bcf58781347e121747c7e87c1be61ae2261" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'all'", specifier = ">=0.30" },
@@ -2384,6 +2384,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/f9/e2/3e91f31a7d2b083fe6ef3fa267035b518369d9511ffab804f839851d2779/pluggy-1.6.0.tar.gz", hash = "sha256:7dcc130b76258d33b90f61b658791dede3486c3e6bfb003ee5c9bfb396dd22f3", size = 69412, upload-time = "2025-05-15T12:30:07.975Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/54/20/4d324d65cc6d9205fabedc306948156824eb9f0ee1633355a8f7ec5c66bf/pluggy-1.6.0-py3-none-any.whl", hash = "sha256:e920276dd6813095e9377c0bc5566d94c932c33b27a3e3945d8389c374dd4746", size = 20538, upload-time = "2025-05-15T12:30:06.134Z" },
+]
+
+[[package]]
+name = "procache"
+version = "0.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ae/8d/25674483876e2ac664f4692a98a926b3048092356110fa649a5ced72b94e/procache-0.2.0.tar.gz", hash = "sha256:ccc812719121fcb934d66426340e0d042a8aa787d2655262a0536dc2041f5582", size = 40129, upload-time = "2026-12-22T11:25:38.501Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c2/23/11a34d83da9acc67248befe8cb442f2a69a02ec46d70d43e2448122b22cb/procache-0.2.0-py3-none-any.whl", hash = "sha256:c862b97d47259fd1f60fe0d8cc3b1d33775275e1849610d42ffdb53b2b3885ee", size = 23478, upload-time = "2026-12-22T11:25:37.34Z" },
 ]
 
 [[package]]
@@ -3535,15 +3544,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/eb/e3/7c1dc7381d9f8ab7d854328ebfa884e62cb3f3d8549ddfd37c7814f42afa/starlette-1.3.1.tar.gz", hash = "sha256:05d0213193f2fbaae60e2ecb593b4add4262ad4e46536b54abe36f11a71724e0", size = 2703240, upload-time = "2026-06-12T09:23:11.602Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ec/bb/2799cc2ede3ed41131f8975621e7213dfc7ef4acbbaadfa440f32500c370/starlette-1.3.1-py3-none-any.whl", hash = "sha256:c7372aae11c3c3f26a42df7bd626cec2f47d03483d261d369516a615a53714c6", size = 73632, upload-time = "2026-06-12T09:23:10.017Z" },
-]
-
-[[package]]
-name = "subactor-procache"
-version = "0.1.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/9c/0d/ea0b74ca38c3a6c1bccfdbf12acc78d91a07b798cb6759bfa399f175d0ef/subactor_procache-0.1.0.tar.gz", hash = "sha256:7e458633f2337f6c0aeeee849aabdbd8055127d00dc217e3fdd23a9771e008cc", size = 36766, upload-time = "2026-12-03T19:17:11.025Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/ee/48/df2cc59261f3348554068fef29ace721389919e1f1efeb57966cbf8ad4e9/subactor_procache-0.1.0-py3-none-any.whl", hash = "sha256:2e0207187e54f49fe166f54006ce357f254e15e6141360342f3fea23f3007d15", size = 21190, upload-time = "2026-12-03T19:17:09.869Z" },
 ]
 
 [[package]]

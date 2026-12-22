@@ -32,7 +32,7 @@ dependencies = [
     "python-dotenv>=1.0",
     "PyGithub>=2.0",
     # Imported by planfile/sync at module level; without it the CLI does not start.
-    "subactor-procache>=0.1.0",
+    "procache>=0.2.0",
 ]
 
 license = "Apache-2.0"
