@@ -291,3 +291,72 @@ def test_api_mutation_endpoints_return_typed_retryable_503_on_lock_contention_an
         monkeypatch.setattr(pf, "update_ticket", _boom)
         err_resp = client.patch(f"/tickets/{ticket.id}", json={"name": "Boom"})
         assert err_resp.status_code == 500
+
+
+def test_get_ticket_and_api_next_ticket_survive_rebuild_lock_contention(tmp_path, monkeypatch):
+    from starlette.testclient import TestClient
+
+    from planfile import Planfile
+    from planfile.api import server as api_server
+
+    monkeypatch.delenv("CURRENT_GOAL", raising=False)
+    pf = Planfile(tmp_path)
+    dep = pf.create_ticket(name="Archived prerequisite", status="done")
+    assert pf.store.move_ticket(dep.id, "history-2026-12-01") is True
+    with pf.store.mutation_lock():
+        pf.store._write_yaml_atomic(
+            pf.store._history_locations_path,
+            {"schema": "planfile.history-locations/v1", "tickets": {dep.id: "history-2026-12-01"}},
+        )
+    runnable = pf.create_ticket(
+        name="Next runnable ticket",
+        blocked_by=[dep.id],
+        execution={"state": "ready", "queue": "default"},
+    )
+    pf.store.ensure_ticket_index(force=True)
+    pf.store._ticket_index_invalidation_path.write_text("stale-for-lock-test", encoding="ascii")
+    pf.store._ticket_index_signature_cache = None
+
+    monkeypatch.setattr(Store, "LOCK_TIMEOUT_SECONDS", 0.05)
+    pf.store.LOCK_TIMEOUT_SECONDS = 0.05
+    monkeypatch.setattr(api_server, "get_planfile", lambda: pf)
+
+    rebuild_lock = pf.store._ticket_index_rebuild_lock_path
+    mutation_lock = pf.store._lock_path
+    rebuild_lock.parent.mkdir(parents=True, exist_ok=True)
+    mutation_lock.parent.mkdir(parents=True, exist_ok=True)
+
+    ctx = multiprocessing.get_context("spawn")
+    ready_r, release_r = ctx.Event(), ctx.Event()
+    ready_m, release_m = ctx.Event(), ctx.Event()
+    holder_r = ctx.Process(target=_hold_lock, args=(str(rebuild_lock), ready_r, release_r))
+    holder_m = ctx.Process(target=_hold_lock, args=(str(mutation_lock), ready_m, release_m))
+    holder_r.start()
+    holder_m.start()
+    try:
+        assert ready_r.wait(5)
+        assert ready_m.wait(5)
+
+        t0 = time.monotonic()
+        loaded_dep = pf.store.get_ticket(dep.id, repair_index=True)
+        assert time.monotonic() - t0 < 1.0
+        assert loaded_dep is not None and loaded_dep.id == dep.id
+
+        with TestClient(api_server.app, raise_server_exceptions=False) as client:
+            t1 = time.monotonic()
+            resp = client.get("/tickets/next")
+            assert time.monotonic() - t1 < 1.0
+            assert resp.status_code == 200, resp.text
+            assert resp.json()["id"] == runnable.id
+    finally:
+        release_r.set()
+        release_m.set()
+        holder_r.join(5)
+        holder_m.join(5)
+        if holder_r.is_alive():
+            holder_r.terminate()
+            holder_r.join(5)
+        if holder_m.is_alive():
+            holder_m.terminate()
+            holder_m.join(5)
+
