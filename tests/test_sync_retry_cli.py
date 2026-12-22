@@ -249,3 +249,26 @@ def test_local_completion_cancels_job_after_github_route_removed(tmp_path, monke
     result = CliRunner().invoke(app(), ['ticket', 'update', ticket.id, '--status', 'done', '--no-sync'])
     assert result.exit_code == 0, (result.stdout, result.exception)
     assert queue.entries(ticket.id)[0]['state'] == 'cancelled'
+
+
+def test_no_recover_completions_flag_skips_done_history_scan(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    pf = Planfile(str(tmp_path))
+    ticket = pf.create_ticket('Done history', integration=['github'])
+    pf.update_ticket(ticket.id, status='done')
+    pf.configuration.set_many({
+        'integrations.github.repo': 'owner/repo',
+        'integrations.github.sync.enqueue_on_done': True,
+    })
+
+    with patch('planfile.sync.retry.drain_retries', return_value={
+        'planned': [], 'succeeded': [], 'failed': [], 'refreshed': []
+    }) as drain:
+        result = CliRunner().invoke(app(), ['sync', 'retry', '--no-recover-completions'])
+    assert result.exit_code == 0
+    assert drain.call_args.kwargs['recover_completions'] is False
+
+    dry = CliRunner().invoke(app(), ['sync', 'retry', '--dry-run', '--no-recover-completions'])
+    assert dry.exit_code == 0, dry.stdout
+    assert json.loads(dry.stdout)['planned'] == []
+    assert not RetryQueue(pf.store.base_dir).path.exists()

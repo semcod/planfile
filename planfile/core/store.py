@@ -3329,6 +3329,26 @@ class Store(StoreFileMixin, TicketStoreMixin):
                 )
             return model, True
 
+    def _validate_ticket_update(
+        self,
+        previous: dict,
+        candidate: dict,
+        updated_keys: set[str],
+    ) -> Ticket | None:
+        """Validate a mutated ticket payload before persisting it to storage."""
+        try:
+            return self._validate_ticket_data(candidate)
+        except Exception as exc:
+            if self._ticket_from_data(previous) is not None:
+                raise ValueError(f"invalid_ticket_update: {exc}") from exc
+            errors_fn = getattr(exc, "errors", None)
+            if callable(errors_fn):
+                for err in errors_fn():
+                    loc = err.get("loc") if isinstance(err, dict) else None
+                    if loc and str(loc[0]) in updated_keys:
+                        raise ValueError(f"invalid_ticket_update: {exc}") from exc
+            return None
+
     def _update_ticket_unlocked(
         self,
         ticket_id: str,
@@ -3385,37 +3405,39 @@ class Store(StoreFileMixin, TicketStoreMixin):
                     execution_update["lease_expires_at"] = None
                     execution_update["finished_at"] = datetime.now(timezone.utc).isoformat()
                     serialized_updates["execution"] = execution_update
-                tickets[ticket_id].update(serialized_updates)
-                tickets[ticket_id]["updated_at"] = datetime.now(timezone.utc).isoformat()
+                candidate = dict(previous)
+                candidate.update(serialized_updates)
+                candidate["updated_at"] = datetime.now(timezone.utc).isoformat()
                 changed_keys = sorted(
                     key
                     for key, value in serialized_updates.items()
                     if key != "history" and previous.get(key) != value
                 )
+                operational_dsl = ""
                 if changed_keys and "history" not in serialized_updates:
-                    history = list(tickets[ticket_id].get("history") or [])
+                    history = list(candidate.get("history") or [])
                     entry = self._build_history_entry(
                         previous,
-                        tickets[ticket_id],
+                        candidate,
                         changed_keys,
                         reason=history_reason,
                         actor=history_actor,
                     )
                     operational_dsl = self._detach_history_dsl(entry)
                     history.append(entry)
-                    tickets[ticket_id]["history"] = history[-200:]
+                    candidate["history"] = history[-200:]
+                model = self._validate_ticket_update(previous, candidate, set(serialized_updates))
+                tickets[ticket_id] = candidate
                 self._write_yaml_atomic(sprint_file, data, allow_unicode=True)
                 if changed_keys and "history" not in serialized_updates:
                     self._append_operational_line(operational_dsl)
                 if hasattr(self, "_yaml_cache"):
                     self._yaml_cache.pop(str(sprint_file), None)
-                updated_ticket = dict(tickets[ticket_id])
                 archive_report = (
                     self._archive_completed_unlocked()
                     if sprint_file == self._sprint_file("current")
                     else {"archived": 0}
                 )
-                model = self._ticket_from_data(updated_ticket)
                 if model is not None and not archive_report.get("archived"):
                     self._finish_index_mutation(
                         index_was_current,
@@ -3484,6 +3506,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
             history.append(entry)
             current["history"] = history[-200:]
 
+        model = self._validate_ticket_update(previous, current, set(serialized_updates))
         storage.upsert_ticket(sprint, ticket_id, current)
         if changed_keys and "history" not in serialized_updates:
             self._append_operational_line(operational_dsl)
@@ -3491,7 +3514,6 @@ class Store(StoreFileMixin, TicketStoreMixin):
         archive_report = (
             self._archive_completed_unlocked() if sprint == "current" else {"archived": 0}
         )
-        model = self._ticket_from_data(current)
         if model is not None and not archive_report.get("archived"):
             self._finish_index_mutation(
                 _index_was_current,

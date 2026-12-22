@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
+from datetime import datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 from planfile.core.configuration import ConfigurationManager
-from planfile.sync.receipts import publish_intent
+from planfile.sync.receipts import (
+    latest_succeeded_ticket_receipts_readonly,
+    publish_intent,
+    successful_receipt_keys_readonly,
+)
 from planfile.sync.state import normalize_repository
 
 LOCAL_COMPLETION_KEY = '_planfile_local_completion'
@@ -49,6 +55,21 @@ def enqueue_completion(store, ticket) -> bool:
     return True
 
 
+def _parse_iso(value: object) -> datetime | None:
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace('Z', '+00:00'))
+        except ValueError:
+            return None
+    else:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
 def reconcile_completions(pf, queue, repository, *, dry_run=False, now=None, ticket_ids=None) -> list[str]:
     """Recover commit/enqueue crash gaps within one opted-in project.
 
@@ -61,6 +82,9 @@ def reconcile_completions(pf, queue, repository, *, dry_run=False, now=None, tic
         return []
     if configured != repository:
         raise ValueError('sync_completion_repository_changed')
+    base_dir = Path(pf.store.base_dir)
+    succeeded_keys = successful_receipt_keys_readonly(base_dir, 'github', repository)
+    latest_succeeded = latest_succeeded_ticket_receipts_readonly(base_dir, 'github', repository)
     pending = []
     selected = None if ticket_ids is None else set(ticket_ids)
     for observed in pf.list_tickets(sprint='all', status='done'):
@@ -73,10 +97,21 @@ def reconcile_completions(pf, queue, repository, *, dry_run=False, now=None, tic
             if ticket is None or ticket.status != 'done' or 'github' not in (ticket.integration or []) or local_only_completion(ticket):
                 continue
             payload = ticket.model_dump(mode='json')
-            digest = publish_intent(ticket.id, payload, 'github', repository)['payload_digest']
+            intent = publish_intent(ticket.id, payload, 'github', repository)
+            digest = intent['payload_digest']
             old = next((j for j in queue.entries(ticket.id) if j['repository'] == repository), None)
-            if old is not None and old['payload_digest'] == digest:
+            # Terminal succeeded retry entries and tickets already covered by a
+            # current durable receipt must not be resurrected by periodic recovery.
+            if old is not None and (old['state'] == 'succeeded' or old['payload_digest'] == digest):
                 continue
+            if intent['idempotency_key'] in succeeded_keys:
+                continue
+            prior_success = latest_succeeded.get(ticket.id)
+            if prior_success is not None:
+                receipt_ts = _parse_iso(prior_success.get('recorded_at'))
+                ticket_ts = _parse_iso(ticket.updated_at)
+                if receipt_ts is not None and ticket_ts is not None and receipt_ts >= ticket_ts:
+                    continue
             pending.append(ticket.id)
             if not dry_run:
                 queue.enqueue(repository, ticket.id, payload, now=now)

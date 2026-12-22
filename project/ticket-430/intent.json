@@ -1,0 +1,33 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-430",
+  "summary": "Fix sync retry completion resurrection and DSL set labels (#579)",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-430/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/groups/sync/commands.py",
+    "planfile/core/store.py",
+    "planfile/core/store_tickets.py",
+    "planfile/dsl/parser.py",
+    "planfile/sync/completion.py",
+    "planfile/sync/receipts.py",
+    "tests/test_dsl.py",
+    "tests/test_sync_completion.py",
+    "tests/test_sync_receipts.py",
+    "tests/test_sync_retry_cli.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}

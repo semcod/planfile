@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+from unittest.mock import MagicMock
+
 import pytest
-from unittest.mock import MagicMock, patch
 
-from planfile.dsl.parser import DSLParser, DSLCommand
 from planfile.dsl.executor import DSLExecutor, DSLResult
-
+from planfile.dsl.parser import DSLCommand, DSLParser
 
 # ── Parser tests ───────────────────────────────────────────────────────────────
 
@@ -88,6 +88,19 @@ class TestDSLParser:
     def test_parse_set_labels(self):
         cmd = self.parser.parse("set ticket PLF-003 labels=backend,auth,security")
         assert cmd.params["labels"] == ["backend", "auth", "security"]
+
+    def test_parse_set_single_and_bracketed_labels(self):
+        assert self.parser.parse("set ticket PLF-003 labels=github-auto-sync").params["labels"] == [
+            "github-auto-sync"
+        ]
+        assert self.parser.parse("set ticket PLF-003 labels=[github-auto-sync]").params["labels"] == [
+            "github-auto-sync"
+        ]
+        assert self.parser.parse('set ticket PLF-003 labels=["a","b"]').params["labels"] == [
+            "a",
+            "b",
+        ]
+        assert self.parser.parse("set ticket PLF-003 labels=[]").params["labels"] == []
 
     def test_parse_move_ticket(self):
         cmd = self.parser.parse("move ticket PLF-001 to sprint=2")
@@ -367,3 +380,37 @@ class TestDSLExecutor:
         result = ex.run("list tickets")
         assert not result.ok
         assert "DB error" in (result.error or "")
+
+
+@pytest.mark.parametrize("storage", ["yaml", "sharded-yaml"])
+def test_dsl_set_single_label_updates_ticket_cleanly(tmp_path, storage):
+    from planfile import Planfile
+
+    pf = Planfile(str(tmp_path))
+    if storage == "sharded-yaml":
+        pf.store.migrate_to_sharded_yaml(shard_size=100)
+    ticket = pf.create_ticket("DSL labels")
+    result = DSLExecutor(str(tmp_path), discover_project=False).run(
+        f"set ticket {ticket.id} labels=github-auto-sync"
+    )
+    assert result.ok, result.error
+    reloaded = pf.get_ticket(ticket.id)
+    assert reloaded is not None
+    assert reloaded.labels == ["github-auto-sync"]
+
+
+@pytest.mark.parametrize("storage", ["yaml", "sharded-yaml"])
+def test_invalid_update_ticket_does_not_corrupt_yaml_or_sharded_store(tmp_path, storage):
+    from planfile import Planfile
+
+    pf = Planfile(str(tmp_path))
+    if storage == "sharded-yaml":
+        pf.store.migrate_to_sharded_yaml(shard_size=100)
+    ticket = pf.create_ticket("Keep valid", labels=["existing"])
+
+    with pytest.raises(ValueError, match="invalid_ticket_update"):
+        pf.update_ticket(ticket.id, labels="not-a-list")
+
+    reloaded = pf.get_ticket(ticket.id)
+    assert reloaded is not None
+    assert reloaded.labels == ["existing"]

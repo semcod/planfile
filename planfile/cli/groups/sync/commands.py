@@ -35,6 +35,11 @@ def retry_cmd(
     dry_run: bool = typer.Option(False, '--dry-run', help='Preview due jobs without claiming or publishing'),
     status_only: bool = typer.Option(False, '--status', help='Show retry states without network effects'),
     ticket_ids: list[str] = typer.Option([], '--ticket', help='Retry only these local ticket IDs; repeat for multiple tickets'),
+    recover_completions: bool = typer.Option(
+        True,
+        '--recover-completions/--no-recover-completions',
+        help='Scan done tickets for missed completion enqueues before draining',
+    ),
 ) -> None:
     """Retry queued GitHub autosync with revision fencing and persisted cooldowns.
 
@@ -63,6 +68,8 @@ def retry_cmd(
         options = {'max_tickets': max_tickets, 'dry_run': dry_run}
         if ticket_ids:
             options['ticket_ids'] = ticket_ids
+        if not recover_completions:
+            options['recover_completions'] = False
         result = drain_retries(pf, **options)
         print(json.dumps(result))
         failed = failed or bool(result['failed'])

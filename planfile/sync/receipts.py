@@ -56,6 +56,37 @@ def _safe_text(value: object, limit: int | None = 512) -> str | None:
     return text[:limit] or None
 
 
+def _normalize_labels(raw: object) -> list[str]:
+    """Coerce list or legacy stringified label fields into a canonical sorted list."""
+    if raw is None:
+        return []
+    items: list[object]
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text or text == "[]":
+            return []
+        if text.startswith("[") and text.endswith("]"):
+            try:
+                parsed = json.loads(text)
+            except ValueError:
+                parsed = None
+            if isinstance(parsed, list):
+                items = list(parsed)
+            else:
+                text = text[1:-1]
+                items = [part.strip().strip("\"'") for part in text.split(",")]
+        else:
+            items = [part.strip().strip("\"'") for part in text.split(",")]
+    elif isinstance(raw, (list, tuple, set)):
+        items = list(raw)
+    else:
+        single = _safe_text(raw, None)
+        return [single] if single else []
+
+    normalized = {_safe_text(item, None) for item in items}
+    return sorted(label for label in normalized if label)
+
+
 def publish_intent(
     ticket_id: str,
     ticket: dict,
@@ -68,7 +99,7 @@ def publish_intent(
         "name": _safe_text(ticket.get("name") or ticket.get("title"), None),
         "body": _safe_text(ticket.get("description") or ticket.get("body"), None),
         "status": _safe_text(ticket.get("status"), None),
-        "labels": sorted({_safe_text(item, None) for item in ticket.get("labels") or [] if _safe_text(item, None)}),
+        "labels": _normalize_labels(ticket.get("labels")),
         "priority": _safe_text(ticket.get("priority"), None),
         "assignee": _safe_text(ticket.get("assignee"), None),
     }
@@ -154,6 +185,38 @@ def latest_publication_attempt(planfile_dir: Path, intent: dict) -> dict | None:
 def successful_receipt(planfile_dir: Path, integration: str, idempotency_key: str) -> dict | None:
     """Return a prior success for an exact payload, if one exists."""
     return successful_receipts_index(planfile_dir, integration).get(idempotency_key)
+
+
+def successful_receipt_keys_readonly(
+    planfile_dir: Path, integration: str, repository: str
+) -> set[str]:
+    """Read succeeded receipt idempotency keys for one repository without locks or writes."""
+    normalized = normalize_repository(repository)
+    return {
+        str(item.get("idempotency_key"))
+        for item in _read(receipt_path(planfile_dir, integration))
+        if item.get("outcome") == "succeeded"
+        and item.get("integration") == integration
+        and item.get("repository") == normalized
+        and item.get("idempotency_key")
+    }
+
+
+def latest_succeeded_ticket_receipts_readonly(
+    planfile_dir: Path, integration: str, repository: str
+) -> dict[str, dict]:
+    """Read the latest succeeded receipt per ticket without locks or writes."""
+    normalized = normalize_repository(repository)
+    result: dict[str, dict] = {}
+    for item in _read(receipt_path(planfile_dir, integration)):
+        if (
+            item.get("outcome") == "succeeded"
+            and item.get("integration") == integration
+            and item.get("repository") == normalized
+            and item.get("ticket_id")
+        ):
+            result[str(item["ticket_id"])] = item
+    return result
 
 
 def successful_receipts_index(planfile_dir: Path, integration: str) -> dict[str, dict]:
@@ -270,9 +333,11 @@ def record_receipt(
 __all__ = [
     "RECEIPT_SCHEMA",
     "SyncReceiptConflict",
+    "latest_succeeded_ticket_receipts_readonly",
     "publish_intent",
     "receipt_path",
     "record_receipt",
     "successful_receipt",
+    "successful_receipt_keys_readonly",
     "successful_receipts_index",
 ]
