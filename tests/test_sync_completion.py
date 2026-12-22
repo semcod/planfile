@@ -1,6 +1,7 @@
 """Opted-in local completion events feed the existing authorized retry worker."""
 
 import os
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,6 +10,7 @@ from planfile import Planfile
 from planfile.api import server
 from planfile.core.store import TicketUpdatedAtConflictError
 from planfile.sync.outbound import OutboundSyncResult
+from planfile.sync.receipts import publish_intent, record_receipt
 from planfile.sync.retry import RetryQueue, drain_retries
 
 
@@ -242,4 +244,104 @@ def test_dry_run_reports_total_beyond_batch_limit(context):
     result = drain_retries(pf, dry_run=True, max_tickets=2, deliver=lambda *a: pytest.fail('network'))
     assert len(result['planned']) == 2
     assert result['total_planned'] == 3
+    assert not queue.path.exists()
+
+
+def test_reconcile_never_resets_terminal_succeeded_job_on_digest_drift(context):
+    pf, queue = context
+    enable(pf)
+    ticket = pf.create_ticket('Completed historical', integration=['github'])
+    pf.update_ticket(ticket.id, status='done')
+    first = drain_retries(
+        pf, max_tickets=1, deliver=lambda pf, t, repo: OutboundSyncResult(succeeded=(t.id,))
+    )
+    assert first['succeeded'] == [ticket.id]
+    assert queue.entries(ticket.id)[0]['state'] == 'succeeded'
+
+    # Simulate legacy metadata/label drift on disk without a fresh completion edit.
+    enable(pf, False)
+    pf.update_ticket(ticket.id, labels=['post-sync-drift'])
+    enable(pf, True)
+
+    preview = drain_retries(pf, dry_run=True, deliver=lambda *a: pytest.fail('network'))
+    assert preview['planned'] == []
+    drifted = drain_retries(pf, deliver=lambda *a: pytest.fail('network'))
+    assert drifted['succeeded'] == []
+    assert queue.entries(ticket.id)[0]['state'] == 'succeeded'
+
+
+def test_reconcile_skips_done_ticket_with_matching_succeeded_receipt(context):
+    pf, queue = context
+    ticket = pf.create_ticket('Already published', integration=['github'])
+    done_ticket = pf.update_ticket(ticket.id, status='done')
+    intent = publish_intent(
+        done_ticket.id, done_ticket.model_dump(mode='json'), 'github', 'owner/repo'
+    )
+    record_receipt(
+        pf.store.base_dir,
+        intent,
+        operation='create',
+        outcome='succeeded',
+        remote_id='42',
+    )
+    enable(pf, True)
+
+    preview = drain_retries(pf, dry_run=True, deliver=lambda *a: pytest.fail('network'))
+    assert preview['planned'] == []
+    result = drain_retries(pf, deliver=lambda *a: pytest.fail('network'))
+    assert result['succeeded'] == []
+    assert not queue.path.exists()
+
+
+def test_reconcile_skips_done_ticket_published_at_or_after_updated_at(context):
+    pf, queue = context
+    ticket = pf.create_ticket('Published before completion', integration=['github'])
+    open_intent = publish_intent(
+        ticket.id, ticket.model_dump(mode='json'), 'github', 'owner/repo'
+    )
+    # Record a succeeded receipt with recorded_at older than a later done transition.
+    record_receipt(
+        pf.store.base_dir,
+        open_intent,
+        operation='create',
+        outcome='succeeded',
+        remote_id='42',
+    )
+    receipts_file = pf.store.base_dir / 'sync' / 'github.receipts.jsonl'
+    rows = [
+        line
+        for line in receipts_file.read_text(encoding='utf-8').splitlines()
+        if line.strip()
+    ]
+    assert len(rows) == 1
+    import json
+    rec = json.loads(rows[0])
+    rec['recorded_at'] = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+    receipts_file.write_text(json.dumps(rec, sort_keys=True) + '\n', encoding='utf-8')
+
+    pf.update_ticket(ticket.id, status='done')
+    enable(pf, True)
+    recovered_preview = drain_retries(pf, dry_run=True, deliver=lambda *a: pytest.fail('network'))
+    assert recovered_preview['planned'] == [ticket.id]
+
+    # Now add a current succeeded receipt for a different payload whose recorded_at >= updated_at.
+    enable(pf, False)
+    second = pf.create_ticket('Published at completion', integration=['github'])
+    done_second = pf.update_ticket(second.id, status='done')
+    old_intent = publish_intent(
+        done_second.id, {**done_second.model_dump(mode='json'), 'name': 'earlier title'},
+        'github', 'owner/repo',
+    )
+    record_receipt(
+        pf.store.base_dir,
+        old_intent,
+        operation='update',
+        outcome='succeeded',
+        remote_id='43',
+    )
+    enable(pf, True)
+    second_preview = drain_retries(
+        pf, ticket_ids=[second.id], dry_run=True, deliver=lambda *a: pytest.fail('network')
+    )
+    assert second_preview['planned'] == []
     assert not queue.path.exists()

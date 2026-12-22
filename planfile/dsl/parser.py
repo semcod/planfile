@@ -188,6 +188,52 @@ TICKET_ID_RE = re.compile(r"^[A-Z]+-\d+$|^#\d+$")
 KV_RE = re.compile(r"^([\w.-]+)=(.*)$")
 
 
+_LIST_MODIFIER_KEYS = frozenset({"labels", "tags", "files", "tagi"})
+
+
+def _parse_list_value(raw: object) -> list[str]:
+    if isinstance(raw, (list, tuple, set)):
+        raw_items = [str(item).strip() for item in raw]
+        # Native Rust parser splits bracketed lists like ["a","b"] on commas into ['[a', 'b]'].
+        if raw_items and raw_items[0].startswith("[") and raw_items[-1].endswith("]"):
+            return _parse_list_value(",".join(raw_items))
+        cleaned = []
+        for item in raw_items:
+            if len(item) >= 2 and item[0] == item[-1] and item[0] in ("'", '"'):
+                item = item[1:-1].strip()
+            if item:
+                cleaned.append(item)
+        return cleaned
+    if raw is None:
+        return []
+    text = str(raw).strip()
+    if not text or text == "[]":
+        return []
+    if text.startswith("[") and text.endswith("]"):
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, list):
+            return [str(v).strip() for v in parsed if str(v).strip()]
+        text = text[1:-1]
+    cleaned: list[str] = []
+    for part in text.split(","):
+        item = part.strip()
+        if len(item) >= 2 and item[0] == item[-1] and item[0] in ("'", '"'):
+            item = item[1:-1].strip()
+        if item:
+            cleaned.append(item)
+    return cleaned
+
+
+def _normalize_list_params(params: dict[str, Any]) -> dict[str, Any]:
+    for key in _LIST_MODIFIER_KEYS:
+        if key in params:
+            params[key] = _parse_list_value(params[key])
+    return params
+
+
 @dataclass
 class DSLCommand:
     verb: str
@@ -230,7 +276,7 @@ class DSLParser:
                     verb=native_cmd.verb,
                     object_type=native_cmd.object_type,
                     target=native_cmd.target,
-                    params=dict(native_cmd.params),
+                    params=_normalize_list_params(dict(native_cmd.params)),
                     raw=native_cmd.raw,
                 )
             except Exception:
@@ -341,8 +387,8 @@ class DSLParser:
             if m:
                 key = m.group(1)
                 val_str = m.group(2)
-                if "," in val_str and key in ("labels", "tags", "files", "tagi"):
-                    cmd.params[key] = [v.strip() for v in val_str.split(",")]
+                if key in _LIST_MODIFIER_KEYS:
+                    cmd.params[key] = _parse_list_value(val_str)
                 else:
                     cmd.params[key] = self._coerce(val_str)
                 i += 1

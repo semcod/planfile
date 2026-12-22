@@ -14,41 +14,49 @@ class TicketStoreMixin:
     # Bump this private revision when an old current index needs regeneration.
     _TICKET_READ_PROJECTION_REVISION = 'planfile.ticket-read/dependency-wait-v1'
 
+    def _normalize_ticket_data(self, t_data: dict[str, Any]) -> dict[str, Any]:
+        t_data = dict(t_data)
+        # legacy YAML compat: 'title' → 'name'
+        if 'name' not in t_data and 'title' in t_data:
+            t_data['name'] = t_data.pop('title')
+        # legacy YAML compat: British 'cancelled' → American 'canceled'
+        if t_data.get('status') == 'cancelled':
+            t_data['status'] = 'canceled'
+        # Early queue writers used ``completed`` for both the ticket and
+        # execution terminal.  Project that historical alias as the
+        # canonical ``done`` state without rewriting the authoritative
+        # YAML or its audit history merely because it was read.
+        if t_data.get('status') == 'completed':
+            t_data['status'] = 'done'
+        # Historical queue writers put the dependency wait in the ticket
+        # status, which is not a canonical TicketStatus. Keep that record
+        # visible without making it runnable or rewriting its source.
+        if t_data.get('status') == 'waiting_dependency':
+            execution = t_data.get('execution')
+            if execution is None or isinstance(execution, dict):
+                execution = execution or {}
+                if execution.get('state') in (None, '', 'waiting_dependency'):
+                    t_data['status'] = 'open'
+                    t_data['execution'] = {**execution, 'state': 'waiting_dependency'}
+        execution = t_data.get('execution')
+        if isinstance(execution, dict) and execution.get('state') == 'completed':
+            t_data['execution'] = {**execution, 'state': 'done'}
+        if 'integration' in t_data and isinstance(t_data['integration'], str):
+            t_data['labels'] = [t_data.pop('integration')]
+        if hasattr(self, '_project_ticket_evidence'):
+            t_data = self._project_ticket_evidence(t_data)
+        return t_data
+
+    def _validate_ticket_data(self, t_data: dict[str, Any]) -> Ticket:
+        if 'id' not in t_data:
+            raise ValueError("ticket id is required")
+        return Ticket(**self._normalize_ticket_data(t_data))
+
     def _ticket_from_data(self, t_data: dict[str, Any]) -> Ticket | None:
         try:
             if 'id' not in t_data:
                 return None
-            t_data = dict(t_data)
-            # legacy YAML compat: 'title' → 'name'
-            if 'name' not in t_data and 'title' in t_data:
-                t_data['name'] = t_data.pop('title')
-            # legacy YAML compat: British 'cancelled' → American 'canceled'
-            if t_data.get('status') == 'cancelled':
-                t_data['status'] = 'canceled'
-            # Early queue writers used ``completed`` for both the ticket and
-            # execution terminal.  Project that historical alias as the
-            # canonical ``done`` state without rewriting the authoritative
-            # YAML or its audit history merely because it was read.
-            if t_data.get('status') == 'completed':
-                t_data['status'] = 'done'
-            # Historical queue writers put the dependency wait in the ticket
-            # status, which is not a canonical TicketStatus. Keep that record
-            # visible without making it runnable or rewriting its source.
-            if t_data.get('status') == 'waiting_dependency':
-                execution = t_data.get('execution')
-                if execution is None or isinstance(execution, dict):
-                    execution = execution or {}
-                    if execution.get('state') in (None, '', 'waiting_dependency'):
-                        t_data['status'] = 'open'
-                        t_data['execution'] = {**execution, 'state': 'waiting_dependency'}
-            execution = t_data.get('execution')
-            if isinstance(execution, dict) and execution.get('state') == 'completed':
-                t_data['execution'] = {**execution, 'state': 'done'}
-            if 'integration' in t_data and isinstance(t_data['integration'], str):
-                t_data['labels'] = [t_data.pop('integration')]
-            if hasattr(self, '_project_ticket_evidence'):
-                t_data = self._project_ticket_evidence(t_data)
-            return Ticket(**t_data)
+            return self._validate_ticket_data(t_data)
         except Exception as exc:
             # A malformed ticket is skipped so one bad row does not break the
             # whole sprint, but stay loud about it: a silent drop previously

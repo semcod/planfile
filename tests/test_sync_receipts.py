@@ -319,3 +319,29 @@ def test_bulk_guard_skips_koru_scan_history_but_keeps_vallm(tmp_path):
     assert result.created == ("PLF-1",)
     assert result.skipped == ()
     assert backend.created
+
+
+def test_publish_intent_normalizes_legacy_string_labels():
+    canonical = publish_intent(
+        "PLF-1",
+        {"name": "Ticket", "status": "open", "labels": ["github-auto-sync"]},
+        "github",
+        "owner/repo",
+    )
+    for legacy in ("[github-auto-sync]", "github-auto-sync"):
+        intent = publish_intent(
+            "PLF-1",
+            {"name": "Ticket", "status": "open", "labels": legacy},
+            "github",
+            "owner/repo",
+        )
+        assert intent["payload"]["labels"] == ["github-auto-sync"]
+        assert intent["payload_digest"] == canonical["payload_digest"]
+
+    multi = publish_intent(
+        "PLF-1",
+        {"name": "Ticket", "status": "open", "labels": "b, a"},
+        "github",
+        "owner/repo",
+    )
+    assert multi["payload"]["labels"] == ["a", "b"]
