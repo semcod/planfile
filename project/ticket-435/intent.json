@@ -1,0 +1,77 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-435",
+  "summary": "Let an interrupted fleet sync continue where it stopped",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-435/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/sync/operations.py",
+    "tests/test_sync_inbound_resume.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "85c3e17e58228e62c4fdaf7a1f1a7547b6684033",
+    "outcome": "An unscoped GitHub inbound sync that reaches its deadline saves a cursor at the first ticket it did not finish, so the next run continues there.",
+    "complexity": "S",
+    "estimatedMinutes": 60,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 1
+    },
+    "runtimeDependencies": [
+      "procache"
+    ],
+    "nonGoals": [
+      "No change to the deadline length.",
+      "No change to outbound publication or provider fetch.",
+      "No change to scoped, dry-run or legacy YAML syncs."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Process tickets from the oldest remote update to the newest. On a deadline store the update time of the first unfinished or deferred ticket. If any ticket has no usable update time, keep the old order and the old cursor.",
+      "components": [
+        {
+          "name": "dependencies",
+          "paths": [
+            "planfile/sync/operations.py",
+            "tests/test_sync_inbound_resume.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "rollback": "Revert the commit and reinstall subactor-procache 0.1.0.",
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      }
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_sync_inbound_resume.py tests/test_sync_inbound_incremental.py tests/test_sync_inbound_deadlines.py"
+        ],
+        "evidence": "A second run handles only the remaining tickets, later updates are not lost, and a deferred ticket holds the cursor."
+      }
+    ]
+  }
+}
