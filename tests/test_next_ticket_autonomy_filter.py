@@ -7,8 +7,6 @@ the same ticket needed unblocking over and over.
 """
 from __future__ import annotations
 
-import pytest
-
 from planfile import Planfile
 from planfile.core.models import Ticket
 
