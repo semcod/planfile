@@ -28,5 +28,14 @@ jobs:
       - run: python -m pip install uv
       - name: Install locked test dependencies
         run: uv sync --locked --extra dev --python "${{ matrix.python-version }}"
+      - name: Lint changed Python files (ruff)
+        if: matrix.python-version == '3.13' && (github.event_name == 'pull_request' || github.event_name == 'push')
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && [[ "$BASE_SHA" != "0000000000000000000000000000000000000000" ]] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            git diff --name-only -z --diff-filter=ACMR "${BASE_SHA}...HEAD" -- '*.py' | xargs -0 -r uv run --no-sync python -m ruff check --no-cache
+          fi
       - name: Test supported Python versions
         run: uv run --no-sync python -m pytest -q -n auto
