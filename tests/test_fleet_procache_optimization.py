@@ -606,6 +606,54 @@ def test_local_planning_store_skips_noop_inbound_description_writes(tmp_path):
     assert store.get_ticket("GITHUB-136").labels == ["sync", "triaged"]
 
 
+def test_apply_inbound_update_refreshes_snapshot_from_persisted_yaml_for_consecutive_updates(tmp_path):
+    from planfile.cli.groups.sync import core
+    from planfile.sync.operations import _apply_inbound_update
+
+    store = PlanfileStore(tmp_path)
+    store.init()
+    created = store.create_ticket(
+        Ticket(
+            id="PLF-29388",
+            name="Repeated inbound update target",
+            description="Local body",
+            status="open",
+            priority="normal",
+            labels=["sync"],
+            sprint="backlog",
+            integration=["github"],
+            sync={"github": {"id": "512", "url": "https://github.com/org/repo/issues/512", "key": "org/repo#512"}},
+        )
+    )
+    local_dict = store.load_sprint("backlog")["tickets"]["PLF-29388"]
+    wrapped = core._LocalPlanningStore(store)
+    observed = {"PLF-29388": created.updated_at}
+
+    first_fields = {
+        "id": "PLF-29388",
+        "name": local_dict["name"],
+        "description": "Remote body 1",
+        "status": "open",
+        "assignee": None,
+        "labels": ["sync", "step-1"],
+        "integration": ["github"],
+        "metadata": {},
+        "sync": deepcopy(local_dict["sync"]),
+    }
+    assert _apply_inbound_update(
+        "backlog", {"id": "512"}, "github", observed, "PLF-29388", wrapped, local_dict, first_fields
+    ) is True
+
+    # A second inbound update in the same pass must see the exact persisted YAML
+    # snapshot instead of Pydantic model_dump defaults that trigger stale_ticket_snapshot.
+    second_fields = dict(first_fields, labels=["sync", "step-1", "step-2"])
+    assert _apply_inbound_update(
+        "backlog", {"id": "509"}, "github", observed, "PLF-29388", wrapped, local_dict, second_fields
+    ) is True
+    assert store.get_ticket("PLF-29388").labels == ["sync", "step-1", "step-2"]
+
+
+
 
 
 

@@ -1553,7 +1553,13 @@ def _apply_inbound_update(
             reason=f"Inbound {integration_name} ticket {ext_data['id']}", **changes)
         if updated is None:
             raise ValueError(f"inbound_ticket_disappeared: {planfile_id}")
-        ticket.update(updated.model_dump(mode="json"))
+        locator = getattr(store, "_locate_ticket_source", None)
+        persisted = locator(planfile_id) if callable(locator) else None
+        if persisted is not None and isinstance(persisted[1], dict):
+            ticket.clear()
+            ticket.update(deepcopy(persisted[1]))
+        else:
+            ticket.update(updated.model_dump(mode="json"))
         if observed_updated_at is not None:
             observed_updated_at[planfile_id] = updated.updated_at
     else:
