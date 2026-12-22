@@ -1388,7 +1388,6 @@ class Store(StoreFileMixin, TicketStoreMixin):
 
         from planfile.core.allocator_sprints import (
             MAX_LOCKED_REBUILD_BYTES,
-            record_highwater,
             signature,
             sprint_highwater,
         )
