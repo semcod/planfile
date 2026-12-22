@@ -1,0 +1,26 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-433",
+  "summary": "Lazy-load planfile.sync and planfile.integrations exports to cut CLI startup latency",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-433/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/integrations/__init__.py",
+    "planfile/sync/__init__.py",
+    "tests/test_lazy_sync_imports.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}
