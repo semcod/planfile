@@ -1057,7 +1057,7 @@ wheels = [
 
 [[package]]
 name = "goal"
-version = "2.2.13"
+version = "2.2.14"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
@@ -1067,9 +1067,9 @@ dependencies = [
     { name = "tomlkit" },
     { name = "typer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/78/9c/8b3eb39dfa9f2e5a94e4462a2f4271cbdf6cfdc4930e09058adb4f3316a8/goal-2.2.13.tar.gz", hash = "sha256:c90d55efbfc3fd11803cdb2e66c1c99d1d1fd26af0ac593e55dda641731b02e6", size = 518773, upload-time = "2026-12-18T20:03:06.333Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f9/f2/e63a445f3538f493084613ca21c7575c19d023415201d0d50141a65ff28d/goal-2.2.14.tar.gz", hash = "sha256:ca3c04ecbd3568e29587a6c499e495a20d365158591f839d563c36da56b2526f", size = 526151, upload-time = "2026-12-22T16:45:04.935Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/39/38/0ead7ab989e759ebc10addbb5fa618c466a6259e2fd239a541f24985f065/goal-2.2.13-py3-none-any.whl", hash = "sha256:50c16208d6e6965d50246d598bba785991807e16f387a9453a1d58d6678afc77", size = 408148, upload-time = "2026-12-18T20:03:02.218Z" },
+    { url = "https://files.pythonhosted.org/packages/ea/29/b99cbd095c28ab5e4c78cbef274d04e70b77efe42f943f56ac453affc622/goal-2.2.14-py3-none-any.whl", hash = "sha256:61c2757945d1cf5f054d7eece9363f1b5bfe5de9419364c737304293c18df6ad", size = 413090, upload-time = "2026-12-22T16:45:02.326Z" },
 ]
 
 [[package]]
