@@ -1,0 +1,96 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-425",
+  "summary": "Add idempotent cross-store ticket projection and queue diagnostics",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-425/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/__init__.py",
+    "planfile/cli/extra_commands.py",
+    "planfile/cli/groups/ticket/__init__.py",
+    "planfile/cli/groups/ticket/reconcile.py",
+    "planfile/cross_store_projection.py",
+    "tests/test_cross_store_projection.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "d29d626702b1a62fdeca5a65a8cb57149480cdba",
+    "targetBranch": "main",
+    "outcome": "Deliver idempotent cross-store ticket projection, queue readback diagnostics, and CLI command `cross-store-project` for PLF-29322 and PLF-29433.",
+    "nonGoals": [
+      "Do not invoke any executor when evaluating readiness or projecting/inspecting cross-store tickets."
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 45,
+    "budgets": {
+      "maxImplementationFiles": 6,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add `planfile/cross_store_projection.py` over `planfile/cross_store_deps.py` with local store and OpenAPI-aware HTTP target adapters, lazy exports on `planfile/__init__.py`, and CLI command registration on `reconcile.py`, `ticket/__init__.py`, and `extra_commands.py`.",
+      "components": [
+        {
+          "name": "cross-store-projection-core",
+          "paths": [
+            "planfile/cross_store_projection.py",
+            "planfile/__init__.py",
+            "tests/test_cross_store_projection.py"
+          ]
+        },
+        {
+          "name": "cross-store-projection-cli",
+          "paths": [
+            "planfile/cli/extra_commands.py",
+            "planfile/cli/groups/ticket/__init__.py",
+            "planfile/cli/groups/ticket/reconcile.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Added `sync_cross_store_projections`, `inspect_cross_store_queue`, and `planfile cross-store-project` CLI."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the PR; cross-store projection helpers and CLI command are cleanly removed without touching existing stores."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "PYTHONPATH=. .venv/bin/python -B -m pytest -q tests/test_cross_store_projection.py tests/test_cross_store_dependencies.py tests/test_executable_queue.py"
+        ],
+        "evidence": "All offline unit, strict-HTTP mock, collision-isolation, stage-gating, idempotency, and CLI tests pass."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh --base main",
+          "wellman check"
+        ],
+        "evidence": "Governance and Wellmanifest standards checks pass cleanly on ticket-425."
+      }
+    ]
+  }
+}

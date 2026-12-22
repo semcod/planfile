@@ -1181,13 +1181,18 @@ __all__ = [
     "ObsoleteTargetHeadError", "admit_comparative_findings",
     "compute_comparative_dedupe_key", "compute_requirement_fingerprint",
     # Reconciliation & Executable Queue
-    "CROSS_STORE_READINESS_SCHEMA", "EXECUTABLE_QUEUE_SCHEMA", "RECONCILE_REPORT_SCHEMA",
+    "CROSS_STORE_BINDING_SCHEMA", "CROSS_STORE_PROJECTION_SCHEMA",
+    "CROSS_STORE_QUEUE_DIAGNOSTICS_SCHEMA", "CROSS_STORE_READINESS_SCHEMA",
+    "EXECUTABLE_QUEUE_SCHEMA", "PROJECTION_SOURCE_TOOL", "RECONCILE_REPORT_SCHEMA",
     "CandidateEvaluation", "QualifiedTicketObservation", "QualifiedTicketRef",
+    "build_projection_dedupe_key",
     "evaluate_cross_store_graph", "evaluate_executable_candidate",
     "executable_queue", "executable_skip_reason",
-    "fleet_executable_queue", "is_executable_candidate",
+    "fleet_executable_queue", "inspect_cross_store_queue",
+    "is_executable_candidate",
     "parse_qualified_ticket_ref", "resolve_qualified_ticket",
     "reconcile", "reconcile_fleet_in_progress", "reconcile_in_progress",
+    "sync_cross_store_projections",
     # Store & API
     "PlanfileStore", "Planfile", "quick_ticket",
     # Executors (lazy loaded)
@@ -1242,6 +1247,16 @@ _CROSS_STORE_EXPORTS = frozenset({
     "resolve_qualified_ticket",
 })
 
+_CROSS_STORE_PROJECTION_EXPORTS = frozenset({
+    "CROSS_STORE_BINDING_SCHEMA",
+    "CROSS_STORE_PROJECTION_SCHEMA",
+    "CROSS_STORE_QUEUE_DIAGNOSTICS_SCHEMA",
+    "PROJECTION_SOURCE_TOOL",
+    "build_projection_dedupe_key",
+    "inspect_cross_store_queue",
+    "sync_cross_store_projections",
+})
+
 _TESTQL_EXPORTS = frozenset({
     "run_testql_validation",
     "build_testql_tickets",
@@ -1287,6 +1302,13 @@ def __getattr__(name):
 
         cross_store_mod = importlib.import_module("planfile.cross_store_deps")
         value = getattr(cross_store_mod, name)
+        globals()[name] = value
+        return value
+    if name in _CROSS_STORE_PROJECTION_EXPORTS:
+        import importlib
+
+        proj_mod = importlib.import_module("planfile.cross_store_projection")
+        value = getattr(proj_mod, name)
         globals()[name] = value
         return value
     if name in _TESTQL_EXPORTS:
