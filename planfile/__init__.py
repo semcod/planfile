@@ -309,6 +309,12 @@ class Planfile:
         blob = f"{ticket.name} {ticket.description or ''} {' '.join(labels)}".lower()
         return domain not in blob
 
+    def _get_ticket_read_only(self, ticket_id: str) -> "Ticket | None":
+        """Read a ticket without triggering SQLite index repair on read paths."""
+        if hasattr(self, "store") and "get_ticket" not in getattr(self, "__dict__", {}):
+            return self.store.get_ticket(ticket_id, repair_index=False)
+        return self.get_ticket(ticket_id)
+
     def runnability_skip_reason(
         self,
         ticket: "Ticket",
@@ -337,7 +343,7 @@ class Planfile:
             dep = (
                 ticket_by_id.get(blocked_id)
                 if ticket_by_id is not None
-                else self.get_ticket(blocked_id)
+                else self._get_ticket_read_only(blocked_id)
             )
             dep_status = (dep.status.value if dep and hasattr(dep.status, "value") else str(dep.status)) if dep else None
             if not dep or dep_status not in self._DEP_SATISFIED_STATES:
@@ -393,7 +399,7 @@ class Planfile:
             if dependency not in ticket_by_id and dependency in locations
         }
         for dependency in dependency_ids:
-            archived = self.get_ticket(dependency)
+            archived = self._get_ticket_read_only(dependency)
             if archived is not None:
                 ticket_by_id[dependency] = archived
         return ticket_by_id

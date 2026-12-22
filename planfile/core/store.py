@@ -2972,9 +2972,10 @@ class Store(StoreFileMixin, TicketStoreMixin):
         if self.ticket_index_enabled():
             try:
                 return self.indexed_ticket(ticket_id, repair=repair_index)
-            except TicketIndexContentionError:
-                # SQLite is only an acceleration layer. Source contention must
-                # not make an exact durable-source lookup unavailable.
+            except (TicketIndexContentionError, StoreLockTimeoutError):
+                # SQLite is only an acceleration layer. Source contention or index
+                # rebuild lock timeouts must not make an exact durable-source lookup
+                # unavailable.
                 pass
         located = self._locate_ticket_source(ticket_id)
         if located is not None:

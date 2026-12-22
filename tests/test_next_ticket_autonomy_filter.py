@@ -133,3 +133,27 @@ def test_next_ticket_resolves_dependencies_from_one_loaded_snapshot(monkeypatch)
     monkeypatch.setattr(pf, "get_ticket", unexpected_lookup)
 
     assert pf.next_ticket().id == "RUN"
+
+
+def test_next_ticket_resolves_archived_dependency_without_index_repair(tmp_path, monkeypatch):
+    monkeypatch.delenv("CURRENT_GOAL", raising=False)
+    pf = Planfile(tmp_path)
+    dep = pf.create_ticket(name="Completed historical dep", status="done")
+    assert pf.store.move_ticket(dep.id, "history-2026-12-01") is True
+    with pf.store.mutation_lock():
+        pf.store._write_yaml_atomic(
+            pf.store._history_locations_path,
+            {"schema": "planfile.history-locations/v1", "tickets": {dep.id: "history-2026-12-01"}},
+        )
+    runnable = pf.create_ticket(name="Runnable dependent", blocked_by=[dep.id], priority="high")
+
+    def forbid_index_repair(*_args, **_kwargs):
+        raise AssertionError("read-only next_ticket must not trigger ensure_ticket_index")
+
+    monkeypatch.setattr(pf.store, "ensure_ticket_index", forbid_index_repair)
+
+    nxt = pf.next_ticket(sprint="current")
+    assert nxt is not None and nxt.id == runnable.id
+    report = pf.runnable_report(sprint="current")
+    assert report["selected"] == runnable.id
+
