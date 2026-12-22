@@ -360,3 +360,88 @@ def test_get_ticket_and_api_next_ticket_survive_rebuild_lock_contention(tmp_path
             holder_m.terminate()
             holder_m.join(5)
 
+
+def test_sqlite_contention_degrades_ticket_reads_and_list_without_500(tmp_path, monkeypatch):
+    import sqlite3
+
+    from starlette.testclient import TestClient
+
+    from planfile import Planfile
+    from planfile.api import server as api_server
+    from planfile.core.sqlite_index import SQLiteTicketIndex
+    from planfile.core.store import TicketIndexContentionError
+
+    monkeypatch.delenv("CURRENT_GOAL", raising=False)
+    pf = Planfile(tmp_path)
+    ticket = pf.create_ticket(
+        name="SQLite busy ticket",
+        execution={"state": "ready", "queue": "default"},
+    )
+    pf.store.configure_ticket_index(True)
+    pf.store.ensure_ticket_index(force=True)
+    monkeypatch.setattr(api_server, "get_planfile", lambda: pf)
+    api_server._TICKET_LIST_RESPONSE_CACHE.clear()
+    api_server._TICKET_LIST_LATEST.clear()
+
+    def _busy_error(*_args, **_kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    index = pf.store._sqlite_ticket_index()
+    for method_name in ("get_ticket", "list_summaries", "render_payloads"):
+        monkeypatch.setattr(SQLiteTicketIndex, method_name, _busy_error)
+
+    with pytest.raises(TicketIndexContentionError, match="ticket_index_sqlite_busy"):
+        pf.store._run_indexed_read(lambda: index.get_ticket(ticket.id))
+
+    loaded = pf.store.get_ticket(ticket.id, repair_index=True)
+    assert loaded is not None and loaded.id == ticket.id
+
+    with TestClient(api_server.app, raise_server_exceptions=False) as client:
+        one = client.get(f"/tickets/{ticket.id}")
+        assert one.status_code == 200, one.text
+        assert one.json()["id"] == ticket.id
+
+        nxt = client.get("/tickets/next")
+        assert nxt.status_code == 200, nxt.text
+        assert nxt.json()["id"] == ticket.id
+
+        api_server._TICKET_LIST_RESPONSE_CACHE.clear()
+        api_server._TICKET_LIST_LATEST.clear()
+        summary = client.get("/tickets?status=open&view=summary")
+        assert summary.status_code == 200, summary.text
+        assert any(item["id"] == ticket.id for item in summary.json())
+
+        api_server._TICKET_LIST_RESPONSE_CACHE.clear()
+        api_server._TICKET_LIST_LATEST.clear()
+        full = client.get("/tickets?status=open&view=full")
+        assert full.status_code == 503, full.text
+        assert full.json() == {"detail": "ticket_index_repair_pending"}
+
+        monkeypatch.setattr(SQLiteTicketIndex, "payload_page_metrics", _busy_error)
+        api_server._TICKET_LIST_RESPONSE_CACHE.clear()
+        api_server._TICKET_LIST_LATEST.clear()
+        full_metrics = client.get("/tickets?status=open&view=full")
+        assert full_metrics.status_code == 503, full_metrics.text
+        assert full_metrics.json() == {"detail": "ticket_index_repair_pending"}
+
+        def _lock_timeout(*_args, **_kwargs):
+            raise StoreLockTimeoutError("planfile_store_lock_timeout")
+
+        monkeypatch.setattr(pf.store, "indexed_ticket_summaries", _lock_timeout)
+        api_server._TICKET_LIST_RESPONSE_CACHE.clear()
+        api_server._TICKET_LIST_LATEST.clear()
+        summary_timeout = client.get("/tickets?status=open&view=summary")
+        assert summary_timeout.status_code == 200, summary_timeout.text
+        assert any(item["id"] == ticket.id for item in summary_timeout.json())
+
+        monkeypatch.setattr(pf.store, "indexed_ticket_json_metrics", _lock_timeout)
+        api_server._TICKET_LIST_RESPONSE_CACHE.clear()
+        api_server._TICKET_LIST_LATEST.clear()
+        full_timeout = client.get("/tickets?status=open&view=full")
+        assert full_timeout.status_code == 503, full_timeout.text
+        assert full_timeout.json() == {"detail": "ticket_index_repair_pending"}
+
+        monkeypatch.setattr(pf, "discover_tickets", _lock_timeout)
+        discovery_timeout = client.get("/tickets/discovery?mode=queue&queue=default")
+        assert discovery_timeout.status_code == 503, discovery_timeout.text
+
