@@ -1,0 +1,78 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-431",
+  "summary": "Depend on procache instead of subactor-procache",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-431/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "pyproject.toml",
+    "tests/test_release_availability.py",
+    "uv.lock"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "87bc2b9b33e54b0e44e992267c4807fea61bcadb",
+    "outcome": "Planfile installs procache 0.2.0 or newer, with the shared quota gate.",
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 1
+    },
+    "runtimeDependencies": [
+      "procache"
+    ],
+    "nonGoals": [
+      "Changing cache behavior or import lines.",
+      "Releasing planfile."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Replace the distribution subactor-procache with its successor procache; both provide the module procache.",
+      "components": [
+        {
+          "name": "dependencies",
+          "paths": [
+            "pyproject.toml",
+            "uv.lock",
+            "tests/test_release_availability.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "rollback": "Revert the commit and reinstall subactor-procache 0.1.0.",
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      }
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests"
+        ],
+        "evidence": "The full suite passes with procache 0.2.0 from the lock file."
+      }
+    ]
+  }
+}

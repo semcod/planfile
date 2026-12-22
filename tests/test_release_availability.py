@@ -129,4 +129,4 @@ def test_published_requirements_are_accepted_by_pypi_and_cover_procache():
         for path in (root / "planfile").rglob("*.py")
     )
     if imports_procache:
-        assert "subactor-procache" in {_requirement_name(req) for req in project["dependencies"]}
+        assert "procache" in {_requirement_name(req) for req in project["dependencies"]}
