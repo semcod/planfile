@@ -353,3 +353,35 @@ def test_local_reconciliation_skips_workspace_index(tmp_path, monkeypatch):
     report = reconcile_in_progress(pf, workspace_root=tmp_path)
     assert [item["id"] for item in report["decisions"]] == [ticket.id]
     assert pf.get_ticket(ticket.id).status.value == "in_progress"
+
+
+def test_reconcile_binds_github_string_issue_id_only_for_matching_repo(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    repo = ws / "semcod" / "demo"
+    _init_git_repo(repo, remote_slug="semcod/demo")
+    ticket_dir = repo / "project" / "ticket-010"
+    ticket_dir.mkdir(parents=True)
+    (ticket_dir / "README.md").write_text("# Ticket 010\n\nCloses #330\n", encoding="utf-8")
+    _git(repo, "add", "project/ticket-010/README.md")
+    _git(repo, "commit", "-m", "Land #330")
+
+    pf = Planfile(repo)
+    matching = pf.create_ticket(name="Match issue 330")
+    pf.start_ticket(matching.id, assigned_to="agent:worker")
+    pf.update_ticket(
+        matching.id,
+        sync={"github": {"id": "330", "key": "semcod/demo#330", "repository": "semcod/demo"}},
+    )
+    report = reconcile_in_progress(pf, apply=True)
+    assert report["counts"]["merged_to_done"] == 1
+    assert pf.get_ticket(matching.id).status.value == "done"
+
+    pf2 = Planfile(repo)
+    foreign = pf2.create_ticket(name="Different repo issue 330")
+    pf2.start_ticket(foreign.id, assigned_to="agent:worker")
+    pf2.update_ticket(
+        foreign.id,
+        sync={"github": {"id": "330", "key": "other/repo#330", "repository": "other/repo"}},
+    )
+    report2 = reconcile_in_progress(pf2, workspace_root=ws, apply=False)
+    assert report2["decisions"][0]["classification"] == "unobserved"

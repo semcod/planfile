@@ -130,3 +130,39 @@ def test_distinguishes_local_imported_and_unconfigured_tickets(project):
         (pf.create_ticket("Missing target", integration=["github"]), "not_configured"),
     ]:
         assert client.get(endpoint(ticket.id)).json()["state"] == state
+
+
+def test_publication_status_reports_store_issue_revision_and_direction(project):
+    from planfile.core.claim_receipts import authoritative_store_identity
+
+    pf, client = project
+    store_id = authoritative_store_identity(pf.store)
+
+    outbound_id = create(client, key="pub-identity-out")
+    pf.update_ticket(
+        outbound_id,
+        sync={"github": {"id": "330", "key": "acme/app#330", "url": "https://github.com/acme/app/issues/330"}},
+    )
+    out_status = client.get(endpoint(outbound_id)).json()
+    assert out_status["store_identity"] == store_id
+    assert out_status["repository"] == "acme/app"
+    assert out_status["issue_number"] == 330
+    assert out_status["revision"] == pf.get_ticket(outbound_id).updated_at.isoformat()
+    assert out_status["sync_direction"] == "outbound"
+
+    inbound = pf.create_ticket("Inbound", labels=["github-issue-ingest:v1"])
+    in_status = client.get(endpoint(inbound.id)).json()
+    assert in_status["store_identity"] == store_id
+    assert in_status["sync_direction"] == "inbound"
+
+    local = pf.create_ticket("Local", integration=[])
+    assert client.get(endpoint(local.id)).json()["sync_direction"] == "none"
+
+    pr_bound_id = create(client, key="pub-identity-pr")
+    pf.update_ticket(
+        pr_bound_id,
+        sync={"github": {"id": "99", "url": "https://github.com/acme/app/pull/99"}},
+    )
+    pr_status = client.get(endpoint(pr_bound_id)).json()
+    assert pr_status["issue_number"] is None
+    assert "url" not in pr_status

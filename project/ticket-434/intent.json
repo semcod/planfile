@@ -1,0 +1,31 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-434",
+  "summary": "Reconcile closed GitHub issues with verified central ticket evidence (PLF-37181)",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-434/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/groups/ticket/reconcile.py",
+    "planfile/contracts.py",
+    "planfile/reconcile.py",
+    "planfile/reconcile_github_closures.py",
+    "planfile/sync/publication_status.py",
+    "tests/test_api_ticket_publication_status.py",
+    "tests/test_reconcile_github_closures.py",
+    "tests/test_reconcile_in_progress.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}

@@ -15,6 +15,7 @@ EXECUTABLE_QUEUE_SCHEMA: Final = "planfile.executable-queue/v1"
 CROSS_STORE_READINESS_SCHEMA: Final = "planfile.cross-store-readiness/v1"
 RECONCILE_REPORT_SCHEMA: Final = "planfile.in-progress-reconciliation/v1"
 RECONCILE_MERGE_EVIDENCE_SCHEMA: Final = "planfile.reconcile-merge-evidence/v1"
+GITHUB_ISSUE_CLOSURE_RECONCILE_SCHEMA: Final = "planfile.github-issue-closure-reconciliation/v1"
 
 
 def _canonical_json(payload: dict[str, Any]) -> str:
@@ -213,6 +214,7 @@ class ExecutableQueueSummaryV1(BaseModel):
 __all__ = [
     "CROSS_STORE_READINESS_SCHEMA",
     "EXECUTABLE_QUEUE_SCHEMA",
+    "GITHUB_ISSUE_CLOSURE_RECONCILE_SCHEMA",
     "RECONCILE_MERGE_EVIDENCE_SCHEMA",
     "RECONCILE_REPORT_SCHEMA",
     "TICKET_PROPOSAL_SCHEMA_ID",

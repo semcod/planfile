@@ -865,11 +865,17 @@ def _extract_ticket_bindings(
 
     sync = data.get("sync")
     if isinstance(sync, Mapping):
+        from planfile.sync.publication_status import extract_github_issue_binding
+
+        bound_repo, bound_issue = extract_github_issue_binding(data)
+        if (
+            bound_issue is not None
+            and bound_issue in obs.issue_to_native
+            and (bound_repo is None or obs.repository_slug is None or bound_repo == obs.repository_slug)
+        ):
+            native_tickets.update(obs.issue_to_native[bound_issue])
         gh = sync.get("github")
         if isinstance(gh, Mapping):
-            issue_num = gh.get("issue_number") or gh.get("number")
-            if isinstance(issue_num, int) and issue_num in obs.issue_to_native:
-                native_tickets.update(obs.issue_to_native[issue_num])
             for pr_key in ("pr_number", "pull_request"):
                 pr_val = gh.get(pr_key)
                 if isinstance(pr_val, int) and pr_val > 0:
@@ -1135,6 +1141,7 @@ def _apply_merge_transition(
     *,
     now_iso: str,
     actor: str,
+    extra_receipt: Mapping[str, Any] | None = None,
 ) -> tuple[bool, str]:
     from planfile.core.store import (
         ImmutableTerminalReopenError,
@@ -1158,6 +1165,10 @@ def _apply_merge_transition(
         receipt_payload["headSha"] = evidence.head_sha
     if evidence.native_ticket_id:
         receipt_payload["nativeTicketId"] = evidence.native_ticket_id
+    if extra_receipt:
+        for key, value in extra_receipt.items():
+            if value is not None:
+                receipt_payload[key] = value
 
     try:
         updated = pf.complete_ticket(
