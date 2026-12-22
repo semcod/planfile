@@ -36,6 +36,7 @@ from planfile.cli.groups.ticket.commands import (
     ticket_waves,
 )
 from planfile.cli.groups.ticket.reconcile import (
+    ticket_cross_store_project,
     ticket_cross_store_readiness,
     ticket_executable_queue,
     ticket_reconcile,
@@ -89,5 +90,6 @@ def register_ticket_commands(app: typer.Typer) -> None:
     ticket_app.command("reconcile")(ticket_reconcile)
     ticket_app.command("executable-queue")(ticket_executable_queue)
     ticket_app.command("cross-store-readiness")(ticket_cross_store_readiness)
+    ticket_app.command("cross-store-project")(ticket_cross_store_project)
 
     app.add_typer(ticket_app, name="ticket")

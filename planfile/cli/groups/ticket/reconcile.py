@@ -322,3 +322,128 @@ def ticket_cross_store_readiness(
 
     if fail_on_cycle and report.get("has_cycles"):
         raise typer.Exit(1)
+
+
+def _render_projection_table(report: dict[str, Any]) -> None:
+    summary = report["summary"]
+    console.print(
+        f"[bold]{report['schema']}[/bold] — ok={report['ok']} "
+        f"total={summary['total_tickets']} ready={summary['ready_count']} "
+        f"held={summary['held_count']} satisfied={summary['satisfied_count']}"
+    )
+    table = Table(show_header=True)
+    table.add_column("Source Ref", style="cyan", no_wrap=True)
+    table.add_column("Target ID", no_wrap=True)
+    table.add_column("Stage")
+    table.add_column("Detail")
+    for item in report.get("items") or []:
+        detail = item.get("action") or (
+            ", ".join(item.get("missing_qualification") or item.get("missing_dependencies") or ["ok"])
+        )
+        table.add_row(
+            str(item.get("ref") or ""),
+            str(item.get("target_ticket_id") or "-"),
+            str(item.get("stage_state") or "-"),
+            str(detail),
+        )
+    console.print(table)
+
+
+def ticket_cross_store_project(
+    spec_file: str = typer.Option(
+        ...,
+        "--spec-file",
+        "-s",
+        help="JSON file containing qualified cross-store projection specs",
+    ),
+    workspace_root: str = typer.Option(
+        ".",
+        "--workspace-root",
+        "-w",
+        help="Workspace directory for resolving qualified repository and workspace stores",
+    ),
+    target_project: str | None = typer.Option(
+        None,
+        "--target-project",
+        "-t",
+        help="Local target Planfile repository directory",
+    ),
+    target_api_url: str | None = typer.Option(
+        None,
+        "--target-api-url",
+        "-u",
+        help="Target Planfile HTTP API base URL (e.g. http://127.0.0.1:18769)",
+    ),
+    group_label: str | None = typer.Option(
+        None,
+        "--group-label",
+        "-g",
+        help="Group label added to projected target tickets",
+    ),
+    apply: bool = typer.Option(
+        False,
+        "--apply",
+        help="Apply idempotent projections to target store (default: dry-run)",
+    ),
+    inspect_only: bool = typer.Option(
+        False,
+        "--inspect-only",
+        help="Run read-only queue readback and missing qualification diagnostics",
+    ),
+    fmt: str = typer.Option(
+        "table",
+        "--format",
+        "-f",
+        help="Output format: table, json, or yaml",
+    ),
+    fail_on_mismatch: bool = typer.Option(
+        False,
+        "--fail-on-mismatch",
+        help="Exit with code 1 when any binding, criteria, status, or dependency mismatch exists",
+    ),
+) -> None:
+    """Project qualified source tickets into a central queue or inspect queue alignment."""
+    if fmt.strip().lower() not in {"table", "json", "yaml"}:
+        console.print(f"[red]Unsupported format: {fmt} (choose table, json, or yaml)[/red]")
+        raise typer.Exit(2)
+    if inspect_only and apply:
+        console.print("[red]--inspect-only cannot be combined with --apply[/red]")
+        raise typer.Exit(2)
+
+    try:
+        payload = json.loads(Path(spec_file).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        console.print(f"[red]Failed to read spec file '{spec_file}': {exc}[/red]")
+        raise typer.Exit(2) from exc
+
+    from planfile.cross_store_projection import (
+        inspect_cross_store_queue,
+        sync_cross_store_projections,
+    )
+
+    try:
+        if inspect_only:
+            report = inspect_cross_store_queue(
+                payload,
+                target_planfile=target_project,
+                target_api_url=target_api_url,
+                workspace_root=workspace_root,
+            )
+        else:
+            report = sync_cross_store_projections(
+                payload,
+                target_planfile=target_project,
+                target_api_url=target_api_url,
+                workspace_root=workspace_root,
+                group_label=group_label,
+                apply=apply,
+            )
+    except (ValueError, RuntimeError) as exc:
+        console.print(f"[red]Cross-store projection error: {exc}[/red]")
+        raise typer.Exit(2) from exc
+
+    if not _emit_structured(report, fmt):
+        _render_projection_table(report)
+
+    if fail_on_mismatch and not report.get("ok"):
+        raise typer.Exit(1)
