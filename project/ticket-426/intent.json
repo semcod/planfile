@@ -1,0 +1,81 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-426",
+  "summary": "Query sprint=all view=full and widen timeout in HTTP cross-store projection adapter",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-426/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cross_store_projection.py",
+    "tests/test_cross_store_projection.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "55042b1058a02c924f9d6b66fc78abd87d830d34",
+    "targetBranch": "main",
+    "outcome": "Ensure HTTP cross-store projection lookups query sprint=all&view=full so archived done/blocked tickets are reused without duplicates, and widen timeout to 60s.",
+    "nonGoals": [
+      "Do not modify server.py routes or retry mutating POST/PATCH requests automatically on timeout."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Update _HttpTargetAdapter.find_by_dedupe_label and _default_http_request in planfile/cross_store_projection.py plus mock server regression assertions in tests/test_cross_store_projection.py.",
+      "components": [
+        {
+          "name": "cross-store-projection-http-adapter",
+          "paths": [
+            "planfile/cross_store_projection.py",
+            "tests/test_cross_store_projection.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the bugfix PR."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "PYTHONPATH=. .venv/bin/python -B -m pytest -q tests/test_cross_store_projection.py tests/test_cross_store_dependencies.py tests/test_executable_queue.py"
+        ],
+        "evidence": "Tests verify archived history-* lookup, two-pass HTTP idempotency (created=0, updated=0, duplicates=0), and inspect_cross_store_queue ok=true."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh --base main",
+          "wellman check"
+        ],
+        "evidence": "Governance and Wellmanifest standards pass cleanly."
+      }
+    ]
+  }
+}
