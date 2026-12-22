@@ -674,6 +674,62 @@ def _save_sync_state_metadata(
     save_fn({}, **kwargs)
 
 
+def _remote_updated_at(ext_ticket: Any) -> datetime | None:
+    """Return the provider's own update time, or None when it is missing or ambiguous."""
+    raw = (
+        ext_ticket.get("updated_at")
+        if isinstance(ext_ticket, dict)
+        else getattr(ext_ticket, "updated_at", None)
+    )
+    if isinstance(raw, str):
+        try:
+            raw = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if not isinstance(raw, datetime) or raw.tzinfo is None:
+        return None
+    return raw.astimezone(timezone.utc)
+
+
+def _oldest_update_first(tickets: list) -> tuple[list, bool]:
+    """Order tickets by remote update time; False when any ticket has no usable time."""
+    times = [_remote_updated_at(ticket) for ticket in tickets]
+    if any(value is None for value in times):
+        return tickets, False
+    order = sorted(range(len(tickets)), key=lambda index: times[index])
+    return [tickets[index] for index in order], True
+
+
+def _save_interrupted_inbound_cursor(
+    sync_state: Any,
+    *,
+    first_unfinished: Any,
+    since: datetime | None,
+    sync_started_at: datetime,
+    quarantined_tickets: list[dict[str, str]],
+) -> None:
+    """Let the next run continue at the first ticket this run did not finish.
+
+    Requires tickets ordered by remote update time. The provider's ``since``
+    filter is inclusive, and the overlap added here is the one that
+    ``_resolve_incremental_since`` subtracts, so the next window starts exactly
+    at ``first_unfinished``. The cursor never moves back or past this run.
+    """
+    resume_at = _remote_updated_at(first_unfinished)
+    if resume_at is None or (since is not None and resume_at <= since):
+        return
+    cursor = min(
+        resume_at + timedelta(seconds=_INCREMENTAL_SINCE_OVERLAP_SECONDS), sync_started_at
+    )
+    _save_sync_state_metadata(
+        sync_state,
+        inbound_cursor_at=cursor.isoformat(),
+        quarantined_inbound_tickets=(
+            quarantined_tickets if (since is None or quarantined_tickets) else None
+        ),
+    )
+
+
 def _is_isolatable_ticket_conflict(exc: Exception) -> bool:
     """Return True when an inbound per-ticket conflict can be safely quarantined."""
     if type(exc).__name__ == "TicketUpdatedAtConflictError":
@@ -1246,6 +1302,21 @@ def sync_from_external(
         ]
         completed_tickets: list[str] = []
         deferred_reconciliation_error: ValueError | None = None
+        first_deferred: Any = None
+        resumable = False
+        if integration_name == "github" and is_unscoped and not dry_run and sdk_store is not None:
+            work_tickets, resumable = _oldest_update_first(work_tickets)
+
+        def save_progress(unfinished: Any) -> None:
+            if resumable:
+                _save_interrupted_inbound_cursor(
+                    sync_state,
+                    first_unfinished=unfinished if first_deferred is None else first_deferred,
+                    since=since,
+                    sync_started_at=sync_started_at,
+                    quarantined_tickets=quarantined_tickets,
+                )
+
         for idx, ext_ticket in enumerate(work_tickets):
             if deadline is not None:
                 deadline.set_stage("local_projection")
@@ -1272,6 +1343,7 @@ def sync_from_external(
                             updated_count,
                             sections=sections,
                         )
+                    save_progress(ext_ticket)
                     raise
             try:
                 imported_count, updated_count = _process_external_ticket(
@@ -1294,10 +1366,14 @@ def sync_from_external(
                     isolate_ticket_conflicts=isolate_ticket_conflicts,
                     quarantined_tickets=quarantined_tickets,
                 )
+            except SyncDeadlineExceededError:
+                save_progress(ext_ticket)
+                raise
             except ValueError as exc:
                 if str(exc) == "inbound_terminal_transition_requires_execution_reconciliation":
                     if deferred_reconciliation_error is None:
                         deferred_reconciliation_error = exc
+                        first_deferred = ext_ticket
                     continue
                 raise
             completed_tickets.append(_ticket_trace_id(ext_ticket))
