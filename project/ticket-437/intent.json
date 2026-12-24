@@ -1,0 +1,75 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-437",
+  "summary": "Add idempotent variant backlog fixture without execution or deploy PASS (PF-01)",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-437/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/variant_backlog.py",
+    "tests/test_variant_backlog.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "b320df3b7e1829f142ba37ba049c4ed3356fe018",
+    "targetBranch": "main",
+    "outcome": "Add deterministic idempotent variant backlog projection blocking duplicate writes and never claiming deploy PASS without deployment (PF-01).",
+    "nonGoals": [
+      "No hardware actuation, live LLM calls, network dispatch, or runtime deployment."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add deterministic idempotent variant backlog projection blocking duplicate writes and never claiming deploy PASS without deployment (PF-01).",
+      "components": [
+        {
+          "name": "ticket-437",
+          "paths": [
+            "planfile/variant_backlog.py",
+            "tests/test_variant_backlog.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Add planfile/variant_backlog.py."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q tests/test_variant_backlog.py"
+        ],
+        "evidence": "tests/test_variant_backlog.py"
+      }
+    ]
+  }
+}
