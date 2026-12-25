@@ -21,6 +21,7 @@ TransitionCode = Literal[
     "ok",
     "ticket_not_found",
     "invalid_transition",
+    "version_conflict",
     "lock_timeout",
     "store_error",
 ]
@@ -32,6 +33,7 @@ TransitionOperation = Literal[
     "ready",
     "block",
     "note",
+    "reprioritize",
 ]
 
 
@@ -95,6 +97,86 @@ class PlanfileClient:
         """Return the next ticket; selecting whether to execute it is caller policy."""
 
         return self._backend.next_ticket(sprint=sprint, queue=queue)
+
+    def discover(
+        self,
+        *,
+        mode: Literal["issue", "queue"],
+        repository: str | None = None,
+        issue: int | None = None,
+        queue: str | None = None,
+        state: str | None = None,
+        limit: int = 50,
+        cursor: str | None = None,
+        view: Literal["summary", "full"] = "summary",
+    ) -> dict[str, Any]:
+        """Read one bounded cursor page from the existing store discovery API.
+
+        Discovery never repairs indexes, creates a second queue or claims work.
+        """
+
+        return self._backend.discover_tickets(
+            mode=mode,
+            repository=repository,
+            issue=issue,
+            queue=queue,
+            state=state,
+            limit=limit,
+            cursor=cursor,
+            view=view,
+        )
+
+    def reprioritize(
+        self,
+        ticket_id: str,
+        priority: str,
+        *,
+        expected_updated_at: str,
+        reason: str | None = None,
+        actor: str | None = None,
+    ) -> TicketTransitionResult:
+        """Change only ticket priority using mandatory ``expected_updated_at`` CAS.
+
+        Status, scope (``files``), execution state and assignee/executor remain
+        untouched. Returns the post-write ticket snapshot as readback.
+        """
+
+        if not isinstance(expected_updated_at, str) or not expected_updated_at.strip():
+            return TicketTransitionResult(
+                operation="reprioritize",
+                code="invalid_transition",
+                attempts=1,
+                error="expected_updated_at_required",
+            )
+        from planfile.core.store import (
+            StoreLockTimeoutError,
+            TicketUpdatedAtConflictError,
+        )
+        from planfile.sync.priority import normalize_inbound_priority
+
+        try:
+            normalized = normalize_inbound_priority(
+                {"id": ticket_id, "priority": priority}
+            )
+        except ValueError as exc:
+            return TicketTransitionResult(
+                operation="reprioritize",
+                code="invalid_transition",
+                attempts=1,
+                error=str(exc),
+            )
+        return self._apply(
+            "reprioritize",
+            lambda: self._backend.update_ticket(
+                ticket_id,
+                priority=normalized,
+                reason=reason,
+                actor=actor,
+                expected_updated_at=expected_updated_at,
+            ),
+            conflict_exc=TicketUpdatedAtConflictError,
+            lock_exc=StoreLockTimeoutError,
+        )
 
     def claim(
         self,
@@ -230,11 +312,17 @@ class PlanfileClient:
         self,
         operation: TransitionOperation,
         mutation: Callable[[], Any],
+        *,
+        conflict_exc: type[BaseException] | None = None,
+        lock_exc: type[BaseException] | None = None,
     ) -> TicketTransitionResult:
+        lock_errors: tuple[type[BaseException], ...] = (
+            (FileLockTimeout, lock_exc) if lock_exc is not None else (FileLockTimeout,)
+        )
         for attempt in range(1, self._lock_retry_attempts + 1):
             try:
                 ticket = mutation()
-            except FileLockTimeout as exc:
+            except lock_errors as exc:
                 if attempt < self._lock_retry_attempts:
                     self._sleep(self._lock_retry_delay_seconds * attempt)
                     continue
@@ -260,6 +348,16 @@ class PlanfileClient:
                     attempts=attempt,
                     error=str(exc),
                 )
+            except BaseException as exc:
+                if conflict_exc is not None and isinstance(exc, conflict_exc):
+                    return TicketTransitionResult(
+                        operation=operation,
+                        code="version_conflict",
+                        retryable=False,
+                        attempts=attempt,
+                        error=str(exc),
+                    )
+                raise
 
             if ticket is None:
                 return TicketTransitionResult(

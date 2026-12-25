@@ -1,0 +1,25 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-438",
+  "summary": "Add bounded CAS reprioritize and discover adapters to PlanfileClient (tc-03)",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P0",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-438/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/client.py",
+    "tests/test_client_reprioritize.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}
