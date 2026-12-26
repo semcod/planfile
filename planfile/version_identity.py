@@ -8,7 +8,7 @@ import re
 import sys
 from pathlib import Path
 
-RUNTIME_VERSION_CONSTANT = "0.1.129"
+RUNTIME_VERSION_CONSTANT = "0.1.130"
 
 SUPPORTED_AUTONOMY_SCHEMAS: dict[str, str] = {
     "ticket": "planfile.ticket/v1",
