@@ -61,7 +61,7 @@ def save_strategy_to_json(strategy: Strategy, file_path: str | Path) -> None:
         strategy: Strategy instance
         file_path: Path to save JSON file
     """
-    data = planfile.model_dump()
+    data = strategy.model_dump()
     save_to_json(data, file_path)
 
 

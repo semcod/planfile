@@ -232,9 +232,9 @@ def merge_strategy_with_tasks(
 
     # Merge tasks
     for category, patterns in additional_tasks.items():
-        if category not in planfile.tasks:
-            planfile.tasks[category] = []
-        planfile.tasks[category].extend(patterns)
+        if category not in strategy.tasks:
+            strategy.tasks[category] = []
+        strategy.tasks[category].extend(patterns)
 
     return strategy
 
