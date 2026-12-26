@@ -196,6 +196,7 @@ def test_non_forced_rebuild_does_not_double_rebuild_and_backs_off_exponentially(
 
 def test_sqlite_contention_during_rebuild_uses_exponential_backoff(tmp_path, monkeypatch):
     import sqlite3
+
     from planfile.core import index_repair
     from planfile.core.store import TicketIndexContentionError
 
