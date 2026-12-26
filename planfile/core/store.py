@@ -89,6 +89,8 @@ class Store(StoreFileMixin, TicketStoreMixin):
     IMMUTABLE_TERMINAL_STATUSES = {"done", "canceled"}
     TERMINAL_STATUSES = {"done", "canceled", "failed", "blocked"}
     LOCK_TIMEOUT_SECONDS = 10.0
+    TICKET_INDEX_REBUILD_DEFER_BASE_SECONDS = 5.0
+    TICKET_INDEX_REBUILD_DEFER_MAX_SECONDS = 60.0
 
     def __init__(self, directory: str | Path, *, operational: bool | None = None):
         self.project_dir = ensure_project_root(directory)
@@ -100,6 +102,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
             else is_operational_store_enabled(self.project_dir)
         )
         self._ticket_index_rebuild_deferred_until = 0.0
+        self._ticket_index_rebuild_contention_count = 0
         self._ticket_index_signature_cache: tuple[float, tuple, tuple] | None = None
         self._ticket_index_signature_cache_lock = RLock()
         self._bind_base_dir(
@@ -2204,9 +2207,23 @@ class Store(StoreFileMixin, TicketStoreMixin):
                 except sqlite3.DatabaseError:
                     repaired = None
                 if repaired is not None:
-                    self._ticket_index_rebuild_deferred_until = 0.0
+                    self._reset_ticket_index_rebuild_deferral()
                     return repaired
             return self._rebuild_ticket_index_unlocked(index, force=force)
+
+    def _reset_ticket_index_rebuild_deferral(self) -> None:
+        self._ticket_index_rebuild_deferred_until = 0.0
+        self._ticket_index_rebuild_contention_count = 0
+
+    def _defer_ticket_index_rebuild(self) -> float:
+        self._ticket_index_rebuild_contention_count += 1
+        exponent = min(self._ticket_index_rebuild_contention_count - 1, 8)
+        delay = min(
+            self.TICKET_INDEX_REBUILD_DEFER_BASE_SECONDS * (2**exponent),
+            self.TICKET_INDEX_REBUILD_DEFER_MAX_SECONDS,
+        )
+        self._ticket_index_rebuild_deferred_until = time.monotonic() + delay
+        return delay
 
     def require_current_ticket_index(self, *, signature: tuple | None = None) -> dict:
         """Validate the projection without rebuilding it on the caller's thread.
@@ -2232,9 +2249,11 @@ class Store(StoreFileMixin, TicketStoreMixin):
             reconcile_index,
         )
 
-        for _attempt in range(2):
+        max_attempts = 2 if force else 1
+        for _attempt in range(max_attempts):
             signature_before = self._ticket_index_signature()
             if not force and index.is_current(signature_before):
+                self._reset_ticket_index_rebuild_deferral()
                 return index.status(signature_before) | {"rebuilt": False}
             locator_snapshot = capture_locator_snapshot(self, signature_before)
             try:
@@ -2245,7 +2264,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
                 from planfile.core.sqlite_index import _is_sqlite_contention
 
                 if _is_sqlite_contention(exc):
-                    self._ticket_index_rebuild_deferred_until = time.monotonic() + 5.0
+                    self._defer_ticket_index_rebuild()
                     raise TicketIndexContentionError("ticket_index_rebuild_busy") from exc
                 index.reset()
                 count = index.rebuild(self._ticket_index_records(), signature_before)
@@ -2262,11 +2281,15 @@ class Store(StoreFileMixin, TicketStoreMixin):
                         raise
                     reconciled = None
                 if reconciled is not None:
-                    self._ticket_index_rebuild_deferred_until = 0.0
+                    self._reset_ticket_index_rebuild_deferral()
                     return reconciled
-                force = True
-                continue
-            self._ticket_index_rebuild_deferred_until = 0.0
+                if force:
+                    continue
+                self._defer_ticket_index_rebuild()
+                raise TicketIndexContentionError(
+                    "ticket_index_sources_changed_during_rebuild"
+                )
+            self._reset_ticket_index_rebuild_deferral()
             if not force and locator_snapshot is not None:
                 persist_locator_snapshot(index, signature_after, locator_snapshot)
             return index.status(signature_after) | {
@@ -2275,8 +2298,8 @@ class Store(StoreFileMixin, TicketStoreMixin):
             }
         # YAML remains authoritative. Immediate repeated rebuilds during a
         # write burst amplify contention and can exhaust an API worker. Give
-        # callers a bounded window to read the durable files directly.
-        self._ticket_index_rebuild_deferred_until = time.monotonic() + 5.0
+        # callers a bounded, exponentially growing window to read durable files.
+        self._defer_ticket_index_rebuild()
         raise TicketIndexContentionError(
             "ticket_index_sources_changed_during_rebuild"
         )
