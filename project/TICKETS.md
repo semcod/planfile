@@ -337,4 +337,5 @@ This file indexes governance tickets without taking ownership of
 | **ticket-440** | [`README.md`](./ticket-440/README.md) | - | - | - | - | - |
 | **ticket-441** | [`README.md`](./ticket-441/README.md) | - | - | - | - | - |
 | **ticket-442** | [`README.md`](./ticket-442/README.md) | - | - | - | - | - |
+| **ticket-443** | [`README.md`](./ticket-443/README.md) | - | - | - | - | - |
 <!-- AUTO:TICKET_INDEX:END -->
