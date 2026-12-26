@@ -26,13 +26,13 @@ StrategyV2 = Strategy
 def load_yaml(file_path: str | Path) -> dict[str, Any]:
     """
     Load YAML file and return as dictionary.
-    
+
     Args:
         file_path: Path to YAML file
-    
+
     Returns:
         Dictionary with YAML content
-    
+
     Raises:
         FileNotFoundError: If file doesn't exist
         yaml.YAMLError: If YAML is invalid
@@ -49,13 +49,13 @@ def load_yaml(file_path: str | Path) -> dict[str, Any]:
             content = yaml.load(f, Loader=FastLoader)
             return content or {}
         except yaml.YAMLError as e:
-            raise yaml.YAMLError(f"Invalid YAML in {path}: {e}")
+            raise yaml.YAMLError(f"Invalid YAML in {path}: {e}") from e
 
 
 def save_yaml(data: dict[str, Any], file_path: str | Path) -> None:
     """
     Save dictionary to YAML file.
-    
+
     Args:
         data: Dictionary to save
         file_path: Path to save YAML file
@@ -69,7 +69,7 @@ def save_yaml(data: dict[str, Any], file_path: str | Path) -> None:
         data_size = sys.getsizeof(data)
         if data_size > PORT_50 * PORT_1024 * PORT_1024:  # 50MB threshold
             print(f"Warning: Large data structure detected ({data_size/PORT_1024/PORT_1024:.1f}MB)")
-    except:
+    except Exception:
         pass
 
     # Use safe_dump to prevent issues with circular references
@@ -86,13 +86,13 @@ def save_yaml(data: dict[str, Any], file_path: str | Path) -> None:
 def load_strategy_yaml(file_path: str | Path) -> Strategy:
     """
     Load strategy from YAML file.
-    
+
     Args:
         file_path: Path to strategy YAML file
-    
+
     Returns:
         Strategy instance
-    
+
     Raises:
         ValidationError: If strategy is invalid
     """
@@ -106,7 +106,7 @@ def load_strategy_yaml(file_path: str | Path) -> Strategy:
     try:
         return StrategyV2(**data)
     except Exception as e:
-        raise _format_validation_error(e, file_path)
+        raise _format_validation_error(e, file_path) from e
 
 
 def _transform_task_patterns(data: dict) -> None:
@@ -114,7 +114,7 @@ def _transform_task_patterns(data: dict) -> None:
     if "tasks" not in data:
         return
 
-    for category, patterns in data["tasks"].items():
+    for _category, patterns in data["tasks"].items():
         for pattern in patterns:
             # Convert model_hints if present
             if "model_hints" in pattern:
@@ -165,7 +165,7 @@ def _format_validation_error(e: Exception, file_path: str | Path) -> ValueError:
 def save_strategy_yaml(strategy: Strategy | dict, file_path: str | Path) -> None:
     """
     Save strategy to YAML file.
-    
+
     Args:
         strategy: Strategy instance or dictionary
         file_path: Path to save YAML file
@@ -177,7 +177,7 @@ def save_strategy_yaml(strategy: Strategy | dict, file_path: str | Path) -> None
 
     # Convert enums to strings
     if "tasks" in data:
-        for category, patterns in data["tasks"].items():
+        for _category, patterns in data["tasks"].items():
             for pattern in patterns:
                 if "type" in pattern:
                     pattern["type"] = pattern["type"].value
@@ -188,10 +188,10 @@ def save_strategy_yaml(strategy: Strategy | dict, file_path: str | Path) -> None
 def load_tasks_yaml(file_path: str | Path) -> dict[str, list[TaskPattern]]:
     """
     Load task patterns from YAML file.
-    
+
     Args:
         file_path: Path to tasks YAML file
-    
+
     Returns:
         Dictionary of task patterns by category
     """
@@ -220,11 +220,11 @@ def merge_strategy_with_tasks(
 ) -> Strategy:
     """
     Merge additional task patterns into a planfile.
-    
+
     Args:
         strategy: Base strategy
         tasks_file: Path to additional tasks YAML file
-    
+
     Returns:
         Strategy with merged tasks
     """
@@ -297,10 +297,10 @@ def _validate_task_patterns(data: dict, issues: list[str]) -> None:
 def validate_strategy_schema(file_path: str | Path) -> list[str]:
     """
     Validate strategy YAML file and return list of issues.
-    
+
     Args:
         file_path: Path to strategy YAML file
-    
+
     Returns:
         List of validation issues (empty if valid)
     """
