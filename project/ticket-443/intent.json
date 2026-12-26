@@ -1,0 +1,75 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-443",
+  "summary": "Keep sharded reconcile_index scoped when metadata.yaml is rewritten",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P0",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-443/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/core/index_repair.py",
+    "tests/test_index_repair.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "8a361a8635f46dbb83092d199db5ae924e0e1bdc",
+    "targetBranch": "main",
+    "outcome": "Prevent spurious full 1.2 GB SQLite ticket index rebuilds when sharded metadata.yaml is rewritten with identical sprint envelope data alongside changed ticket shards.",
+    "nonGoals": [
+      "Modifying live container data, locks, or archive sprints.",
+      "Changing MAX_REPAIR_TICKETS or skipping sprint creation/deletion when metadata.yaml is added or removed."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Skip in-place metadata.yaml rewrites (present in both before_sources and after_sources) in index_repair._changed_ticket_shards_for_sprint so changed ticket shards stay scoped without triggering full archive rebuilds.",
+      "components": [
+        {
+          "name": "sharded-ticket-index-repair",
+          "paths": [
+            "planfile/core/index_repair.py",
+            "tests/test_index_repair.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the merge commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest tests/test_index_repair.py tests/test_index_rebuild_contention.py -q",
+          "./project/governance-check.sh --actor agent"
+        ],
+        "evidence": "Regression tests prove metadata.yaml mtime bumps keep reconcile_index shard-scoped within MAX_REPAIR_TICKETS and new/removed metadata.yaml still falls back."
+      }
+    ]
+  }
+}

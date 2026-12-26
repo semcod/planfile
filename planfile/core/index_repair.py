@@ -459,9 +459,18 @@ def _changed_ticket_shards_for_sprint(
         return None
     changed_shards: set[str] = set()
     for path_str in sprint_changed:
-        if Path(path_str).name == "manifest.json":
+        name = Path(path_str).name
+        if name == "manifest.json":
             # ShardedYamlStorage always rewrites manifest.json on ticket upsert/delete.
             continue
+        if name == "metadata.yaml":
+            # Sprint envelope metadata does not carry ticket rows in SQLite.
+            # Skip in-place rewrites so changed ticket shards stay scoped, while
+            # sprint creation/deletion (absent from either side) falls back.
+            key = (sprint, path_str)
+            if key in before_sources and key in after_sources:
+                continue
+            return None
         if not _is_ticket_shard_path(path_str):
             return None
         changed_shards.add(path_str)
