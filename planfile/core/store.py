@@ -3161,6 +3161,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
                 actor=actor,
                 expected_updated_at=expected_updated_at,
                 expected_snapshot=expected_snapshot,
+                _proposal_rebind=False,
                 **updates,
             )
             if ticket is not None and ticket.status == "done":
@@ -3407,8 +3408,14 @@ class Store(StoreFileMixin, TicketStoreMixin):
         actor: str | None = None,
         expected_updated_at: str | None = None,
         expected_snapshot: dict | None = None,
+        _proposal_rebind: bool = False,
         **updates,
     ) -> Ticket | None:
+        # A reviewed provenance correction has no ticket-lifecycle effects.
+        if _proposal_rebind and (
+            set(updates) != {"source"} or expected_snapshot is None or not expected_updated_at
+        ):
+            raise ValueError("invalid_proposal_rebind")
         index_was_current = self._begin_index_mutation()
         if self._uses_sharded_storage():
             return self._update_ticket_sharded_unlocked(
@@ -3418,6 +3425,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
                 expected_updated_at=expected_updated_at,
                 expected_snapshot=expected_snapshot,
                 _index_was_current=index_was_current,
+                _proposal_rebind=_proposal_rebind,
                 **updates,
             )
 
@@ -3476,7 +3484,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
                     )
                     operational_dsl = self._detach_history_dsl(entry)
                     history.append(entry)
-                    candidate["history"] = history[-200:]
+                    candidate["history"] = history if _proposal_rebind else history[-200:]
                 model = self._validate_ticket_update(previous, candidate, set(serialized_updates))
                 tickets[ticket_id] = candidate
                 self._write_yaml_atomic(sprint_file, data, allow_unicode=True)
@@ -3486,7 +3494,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
                     self._yaml_cache.pop(str(sprint_file), None)
                 archive_report = (
                     self._archive_completed_unlocked()
-                    if sprint_file == self._sprint_file("current")
+                    if not _proposal_rebind and sprint_file == self._sprint_file("current")
                     else {"archived": 0}
                 )
                 if model is not None and not archive_report.get("archived"):
@@ -3505,6 +3513,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
         expected_updated_at: str | None = None,
         expected_snapshot: dict | None = None,
         _index_was_current: bool = False,
+        _proposal_rebind: bool = False,
         **updates,
     ) -> Ticket | None:
         storage = self._sharded_storage()
@@ -3555,7 +3564,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
             )
             operational_dsl = self._detach_history_dsl(entry)
             history.append(entry)
-            current["history"] = history[-200:]
+            current["history"] = history if _proposal_rebind else history[-200:]
 
         model = self._validate_ticket_update(previous, current, set(serialized_updates))
         storage.upsert_ticket(sprint, ticket_id, current)
@@ -3563,7 +3572,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
             self._append_operational_line(operational_dsl)
         self._invalidate_sharded_cache(sprint)
         archive_report = (
-            self._archive_completed_unlocked() if sprint == "current" else {"archived": 0}
+            self._archive_completed_unlocked() if not _proposal_rebind and sprint == "current" else {"archived": 0}
         )
         if model is not None and not archive_report.get("archived"):
             self._finish_index_mutation(
