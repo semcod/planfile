@@ -546,8 +546,13 @@ class Planfile:
         artifacts: list[str] | None = None,
         reason: str,
         actor: str,
+        expected_updated_at: str | None = None,
     ):
-        """Atomically append an idempotent external-effect receipt."""
+        """Atomically append a receipt, optionally guarding new writes by ticket revision.
+
+        An identical replay returns the current ticket and False even when the
+        original append advanced the revision before its response was lost.
+        """
 
         return self.store.append_ticket_evidence(
             ticket_id,
@@ -558,6 +563,7 @@ class Planfile:
             artifacts=artifacts,
             reason=reason,
             actor=actor,
+            expected_updated_at=expected_updated_at,
         )
 
     @staticmethod
