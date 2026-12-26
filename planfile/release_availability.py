@@ -5,11 +5,15 @@ from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
+import io
 import json
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.request
+import zipfile
 from pathlib import Path
 
 VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$")
@@ -151,6 +155,152 @@ def qualify_distribution_install(
     }
 
 
+def _measure_ticket_evidence_cas(site: Path, version: str) -> str:
+    """Run only in the isolated child, using the candidate as its first import root."""
+    import inspect
+    from contextlib import contextmanager
+    from importlib.metadata import distributions
+
+    (dist,) = distributions(path=[str(site)])
+    if dist.metadata["Name"] != "planfile" or dist.version != version:
+        return "wrong_distribution"
+    sys.path.insert(0, str(site))
+    import planfile
+    from planfile.core import store
+
+    if (
+        Path(planfile.__file__) != site / "planfile/__init__.py"
+        or Path(store.__file__) != site / "planfile/core/store.py"
+        or planfile.__version__ != version
+    ):
+        return "wrong_distribution"
+    if "expected_updated_at" not in inspect.signature(planfile.Planfile.append_ticket_evidence).parameters:
+        return "missing_revision_guard"
+
+    root = str(site.parent / "project")
+    client = planfile.Planfile(root)
+    ticket = client.create_ticket("Release capability probe")
+    original = ticket.updated_at.isoformat()
+    writer = planfile.Planfile(root)
+    lock = client.store.mutation_lock
+
+    @contextmanager
+    def edit_before_lock():
+        # A check done only on entry would miss this competing revision.
+        writer.update_ticket(ticket.id, expected_updated_at=original, description="Revised")
+        with lock():
+            yield
+
+    client.store.mutation_lock = edit_before_lock
+    args = {
+        "idempotency_key": "probe", "collection": "checks",
+        "actor": "release-check", "reason": "Verify conditional evidence",
+    }
+    journal = client.store._ticket_evidence_path(ticket.id)
+    try:
+        client.append_ticket_evidence(ticket.id, expected_updated_at=original, evidence={"revision": original}, **args)
+    except store.TicketUpdatedAtConflictError:
+        if journal.exists():
+            return "stale_write"
+    else:
+        return "stale_write"
+
+    current = writer.get_ticket(ticket.id)
+    receipt = {"revision": current.updated_at.isoformat()}
+    args["expected_updated_at"] = receipt["revision"]
+    first, added = writer.append_ticket_evidence(ticket.id, evidence=receipt, **args)
+    committed = journal.read_bytes()
+    if added is not True or first.updated_at == current.updated_at or len(committed.splitlines()) != 1:
+        return "append_failed"
+    restarted = planfile.Planfile(root)
+    replay, added = restarted.append_ticket_evidence(ticket.id, evidence=receipt, **args)
+    if added is not False or replay.updated_at != first.updated_at:
+        return "replay_failed"
+    try:
+        restarted.append_ticket_evidence(ticket.id, evidence={"revision": original}, **args)
+    except ValueError as error:
+        if str(error) != "evidence_idempotency_conflict":
+            return "conflict_failed"
+    else:
+        return "conflict_failed"
+    final = planfile.Planfile(root).get_ticket(ticket.id)
+    if (
+        journal.read_bytes() != committed
+        or final.updated_at != first.updated_at
+        or final.status != ticket.status
+        or final.description != "Revised"
+        or final.outputs.result["checks"] != [{**receipt, "idempotency_key": "probe"}]
+    ):
+        return "readback_failed"
+    return "verified"
+
+
+def _probe_wheel(payload: bytes, version: str) -> str:
+    """Unpack the pinned purelib SDK in a private directory with existing interpreter dependencies."""
+    with tempfile.TemporaryDirectory(prefix="planfile-cas-") as work:
+        site = Path(work) / "site"
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            info = f"planfile-{version}.dist-info/"
+            required = {"planfile/__init__.py", "planfile/core/store.py", info + "WHEEL", info + "METADATA"}
+            names = archive.namelist()
+            if (
+                not required.issubset(names)
+                or len(names) != len(set(names))
+                or any(not name.startswith(("planfile/", info)) or ".." in name.split("/") for name in names)
+                or b"Root-Is-Purelib: true" not in archive.read(info + "WHEEL").splitlines()
+            ):
+                return "wrong_distribution"
+            archive.extractall(site)
+
+        # Load the checker from this release, never from the wheel under measurement.
+        command = (
+            "import runpy, sys; from pathlib import Path; "
+            "probe = runpy.run_path(sys.argv[1])['_measure_ticket_evidence_cas']; "
+            "print(probe(Path(sys.argv[2]), sys.argv[3]))"
+        )
+        child = subprocess.run(
+            [sys.executable, "-I", "-B", "-c", command, str(Path(__file__).resolve()), str(site), version],
+            cwd=work, stdin=subprocess.DEVNULL, capture_output=True, timeout=60, check=False,
+            env={
+                "HOME": work, "TMPDIR": work, "GIT_CEILING_DIRECTORIES": work,
+                "PLANFILE_OPERATIONAL_STORE": "0", "PLANFILE_MIRROR_WRITE": "0",
+            },
+        )
+        if child.returncode == 0 and child.stdout in {
+            b"verified\n", b"wrong_distribution\n", b"missing_revision_guard\n", b"stale_write\n",
+            b"append_failed\n", b"replay_failed\n", b"conflict_failed\n", b"readback_failed\n",
+        }:
+            return child.stdout.decode("ascii").strip()
+        return "probe_failed"
+
+
+def qualify_ticket_evidence_cas(
+    wheel: Path | None, *, expected_sha256: str | None, version: str,
+) -> dict[str, object]:
+    """Measure an owner-approved wheel. A digest supplied by the artifact itself is not a trust root."""
+    result: dict[str, object] = {
+        "schema": "planfile.ticket-evidence-cas/v1", "version": version,
+        "ok": False, "status": "pin_required", "grants_authority": False,
+    }
+    if wheel is None or not isinstance(expected_sha256, str) or not re.fullmatch("[0-9a-f]{64}", expected_sha256):
+        return result
+    if not wheel.is_file():
+        result["status"] = "wheel_unavailable"
+        return result
+    try:
+        # Compare and unpack the same snapshot even if a download path is replaced.
+        payload = wheel.read_bytes()
+        result["wheel_sha256"] = hashlib.sha256(payload).hexdigest()
+        if result["wheel_sha256"] != expected_sha256:
+            result["status"] = "digest_mismatch"
+            return result
+        result["status"] = _probe_wheel(payload, version)
+    except (OSError, KeyError, ValueError, RuntimeError, zipfile.BadZipFile, subprocess.SubprocessError):
+        result["status"] = "probe_failed"
+    result["ok"] = result["status"] == "verified"
+    return result
+
+
 def version_key(value: str) -> tuple[int, int, int]:
     match = VERSION.fullmatch(value)
     if not match:
@@ -171,6 +321,8 @@ def check(
     offline: bool = False,
     runtime_version: str | None = None,
     clean_env_result: dict[str, object] | None = None,
+    evidence_wheel: Path | None = None,
+    expected_wheel_sha256: str | None = None,
 ) -> dict[str, object]:
     project = _load_toml(root / "pyproject.toml")
     metadata = json.loads((root / "planfile/release-metadata.json").read_text())
@@ -209,7 +361,16 @@ def check(
         errors.append("loaded runtime __version__ does not match pyproject")
 
     qualification = qualify_distribution_install(root, clean_env_result=clean_env_result)
+    extras = {}
+    if evidence_wheel is not None or expected_wheel_sha256 is not None:
+        cas = qualify_ticket_evidence_cas(
+            evidence_wheel, expected_sha256=expected_wheel_sha256, version=source_version,
+        )
+        extras["ticket_evidence_cas"] = cas
+        if not cas["ok"]:
+            errors.append(f"ticket evidence CAS: {cas['status']}")
     return {
+        **extras,
         "package": metadata["package"],
         "source_version": source_version,
         "published_version": observed["version"],
@@ -225,9 +386,14 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path(__file__).parents[1])
     parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--evidence-wheel", type=Path, help="Probe conditional evidence on a trusted Planfile wheel")
+    parser.add_argument("--expected-wheel-sha256", help="Independent owner-approved SHA-256 for --evidence-wheel")
     args = parser.parse_args()
     try:
-        result = check(args.root, offline=args.offline)
+        result = check(
+            args.root, offline=args.offline, evidence_wheel=args.evidence_wheel,
+            expected_wheel_sha256=args.expected_wheel_sha256,
+        )
     except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
         print(json.dumps({"ok": False, "errors": [str(error)]}))
         return 1
