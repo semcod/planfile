@@ -132,3 +132,130 @@ def test_sqlite_index_checkpoints_and_truncates_wal_after_rebuild_without_blocki
         elapsed = time.monotonic() - started
         assert rebuilt_under_reader["rebuilt"] is True
         assert elapsed < 2.0
+
+
+def test_non_forced_rebuild_does_not_double_rebuild_and_backs_off_exponentially(
+    tmp_path, monkeypatch
+):
+    from planfile.core import index_repair
+    from planfile.core.store import TicketIndexContentionError
+
+    pf = _setup_store(tmp_path)
+    pf.create_ticket(name="Contended ticket")
+    pf.store.configure_ticket_index(True)
+    index = pf.store._sqlite_ticket_index()
+    index_cls = type(index)
+
+    now = [100.0]
+    monkeypatch.setattr("planfile.core.store.time.monotonic", lambda: now[0])
+    monkeypatch.setattr(index_repair, "reconcile_index", lambda *args, **kwargs: None)
+    monkeypatch.setattr(index_repair, "capture_locator_snapshot", lambda *args, **kwargs: None)
+
+    calls = {"rebuild": 0}
+    orig_rebuild = index_cls.rebuild
+
+    def changing_sig():
+        calls["sig"] = calls.get("sig", 0) + 1
+        return ("sig", calls["sig"])
+
+    def counting_rebuild(self, records, sig):
+        calls["rebuild"] += 1
+        return orig_rebuild(self, records, sig)
+
+    monkeypatch.setattr(pf.store, "_ticket_index_signature", changing_sig)
+    monkeypatch.setattr(index_cls, "is_current", lambda self, _sig: False)
+    monkeypatch.setattr(index_cls, "rebuild", counting_rebuild)
+
+    expected_delays = [5.0, 10.0, 20.0, 40.0, 60.0, 60.0]
+    for step, expected_delay in enumerate(expected_delays, start=1):
+        with pytest.raises(
+            TicketIndexContentionError,
+            match="ticket_index_sources_changed_during_rebuild",
+        ):
+            pf.store.ensure_ticket_index(force=False)
+        assert calls["rebuild"] == step
+        assert pf.store._ticket_index_rebuild_deferred_until == now[0] + expected_delay
+        # Calling again before expiry defers without touching rebuild.
+        with pytest.raises(
+            TicketIndexContentionError,
+            match="ticket_index_rebuild_deferred_after_source_contention",
+        ):
+            pf.store.ensure_ticket_index(force=False)
+        assert calls["rebuild"] == step
+        now[0] += expected_delay
+
+    # A clean rebuild resets the backoff state.
+    stable_sig = ("stable",)
+    monkeypatch.setattr(pf.store, "_ticket_index_signature", lambda: stable_sig)
+    monkeypatch.setattr(index_cls, "is_current", lambda self, _sig: False)
+    result = pf.store.ensure_ticket_index(force=False)
+    assert result["rebuilt"] is True
+    assert pf.store._ticket_index_rebuild_deferred_until == 0.0
+    assert pf.store._ticket_index_rebuild_contention_count == 0
+
+
+def test_sqlite_contention_during_rebuild_uses_exponential_backoff(tmp_path, monkeypatch):
+    import sqlite3
+
+    from planfile.core import index_repair
+    from planfile.core.store import TicketIndexContentionError
+
+    pf = _setup_store(tmp_path)
+    pf.create_ticket(name="Busy rebuild ticket")
+    pf.store.configure_ticket_index(True)
+    index_cls = type(pf.store._sqlite_ticket_index())
+
+    now = [200.0]
+    monkeypatch.setattr("planfile.core.store.time.monotonic", lambda: now[0])
+    monkeypatch.setattr(index_repair, "reconcile_index", lambda *args, **kwargs: None)
+    monkeypatch.setattr(index_repair, "capture_locator_snapshot", lambda *args, **kwargs: None)
+    monkeypatch.setattr(index_cls, "is_current", lambda self, _sig: False)
+    monkeypatch.setattr(
+        index_cls,
+        "rebuild",
+        lambda self, *_args, **_kwargs: (_ for _ in ()).throw(
+            sqlite3.OperationalError("database is locked")
+        ),
+    )
+
+    with pytest.raises(TicketIndexContentionError, match="ticket_index_rebuild_busy"):
+        pf.store.ensure_ticket_index(force=False)
+    assert pf.store._ticket_index_rebuild_deferred_until == 205.0
+
+    now[0] = 205.0
+    with pytest.raises(TicketIndexContentionError, match="ticket_index_rebuild_busy"):
+        pf.store.ensure_ticket_index(force=False)
+    assert pf.store._ticket_index_rebuild_deferred_until == 215.0
+
+
+def test_forced_rebuild_keeps_bounded_second_attempt_on_source_change(tmp_path, monkeypatch):
+    from planfile.core import index_repair
+    from planfile.core.store import TicketIndexContentionError
+
+    pf = _setup_store(tmp_path)
+    pf.create_ticket(name="Forced rebuild ticket")
+    pf.store.configure_ticket_index(True)
+    index_cls = type(pf.store._sqlite_ticket_index())
+
+    monkeypatch.setattr(index_repair, "reconcile_index", lambda *args, **kwargs: None)
+    monkeypatch.setattr(index_repair, "capture_locator_snapshot", lambda *args, **kwargs: None)
+    calls = {"sig": 0, "rebuild": 0}
+    orig_rebuild = index_cls.rebuild
+
+    def changing_sig():
+        calls["sig"] += 1
+        return ("sig", calls["sig"])
+
+    def counting_rebuild(self, records, sig):
+        calls["rebuild"] += 1
+        return orig_rebuild(self, records, sig)
+
+    monkeypatch.setattr(pf.store, "_ticket_index_signature", changing_sig)
+    monkeypatch.setattr(index_cls, "rebuild", counting_rebuild)
+
+    with pytest.raises(
+        TicketIndexContentionError,
+        match="ticket_index_sources_changed_during_rebuild",
+    ):
+        pf.store.ensure_ticket_index(force=True)
+    assert calls["rebuild"] == 2

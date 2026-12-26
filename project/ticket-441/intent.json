@@ -1,0 +1,75 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-441",
+  "summary": "Back off ticket index rebuilds instead of double-rebuilding under write bursts",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P0",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-441/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/core/store.py",
+    "tests/test_index_rebuild_contention.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "cd061bc9e241d246f922a928c78866baec163b7b",
+    "targetBranch": "main",
+    "outcome": "Prevent non-forced ticket index rebuild livelocks under write bursts by skipping the immediate second full rebuild when source signatures change and applying capped exponential backoff (5s to 60s) on contention.",
+    "nonGoals": [
+      "Modifying live container data, locks, or archive sprints.",
+      "Changing force=True explicit maintenance rebuild convergence or reconcile_index semantics."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Keep max_attempts=1 for non-forced rebuilds in _rebuild_ticket_index_unlocked, retain max_attempts=2 for force=True, and replace flat 5.0s deferral with _defer_ticket_index_rebuild() (5s, 10s, 20s, 40s, 60s cap) reset on clean rebuild or reconcile.",
+      "components": [
+        {
+          "name": "sqlite-ticket-index-rebuild",
+          "paths": [
+            "planfile/core/store.py",
+            "tests/test_index_rebuild_contention.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the merge commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest tests/test_index_rebuild_contention.py tests/test_index_repair.py -q",
+          "./project/governance-check.sh --actor agent"
+        ],
+        "evidence": "Regression tests prove single-attempt non-forced rebuild, capped exponential backoff (5->60s), reset after recovery, and preserved force=True retry; governance gate passes."
+      }
+    ]
+  }
+}
