@@ -8,10 +8,10 @@ from planfile.models import Strategy
 def load_from_json(file_path: str | Path) -> dict[str, Any]:
     """
     Load JSON file and return as dictionary.
-    
+
     Args:
         file_path: Path to JSON file
-    
+
     Returns:
         Dictionary with JSON content
     """
@@ -27,7 +27,7 @@ def load_from_json(file_path: str | Path) -> dict[str, Any]:
 def save_to_json(data: dict[str, Any], file_path: str | Path) -> None:
     """
     Save dictionary to JSON file.
-    
+
     Args:
         data: Dictionary to save
         file_path: Path to save JSON file
@@ -42,10 +42,10 @@ def save_to_json(data: dict[str, Any], file_path: str | Path) -> None:
 def load_strategy_from_json(file_path: str | Path) -> Strategy:
     """
     Load strategy from JSON file.
-    
+
     Args:
         file_path: Path to strategy JSON file
-    
+
     Returns:
         Strategy instance
     """
@@ -56,12 +56,12 @@ def load_strategy_from_json(file_path: str | Path) -> Strategy:
 def save_strategy_to_json(strategy: Strategy, file_path: str | Path) -> None:
     """
     Save strategy to JSON file.
-    
+
     Args:
         strategy: Strategy instance
         file_path: Path to save JSON file
     """
-    data = planfile.model_dump()
+    data = strategy.model_dump()
     save_to_json(data, file_path)
 
 
@@ -173,7 +173,7 @@ def _md_metrics(results: dict[str, Any]) -> list[str]:
 def export_results_to_markdown(results: dict[str, Any], file_path: str | Path) -> None:
     """
     Export strategy results to Markdown file.
-    
+
     Args:
         results: Results from apply_strategy or review_strategy
         file_path: Path to save Markdown file
