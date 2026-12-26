@@ -3175,13 +3175,16 @@ class Store(StoreFileMixin, TicketStoreMixin):
 
     def _guard_expected_updated_at(
         self,
-        previous: dict,
+        previous: dict | Ticket,
         expected_updated_at: str | None,
     ) -> None:
         if expected_updated_at is None:
             return
-        projected = self._project_ticket_evidence(previous)
-        actual_updated_at = projected.get("updated_at")
+        # get_ticket() has already projected the journal into the Ticket model.
+        actual_updated_at = (
+            previous.updated_at if isinstance(previous, Ticket)
+            else self._project_ticket_evidence(previous).get("updated_at")
+        )
         actual_instant = self._updated_at_instant(actual_updated_at)
         expected_instant = self._updated_at_instant(expected_updated_at)
         if (
@@ -3233,13 +3236,14 @@ class Store(StoreFileMixin, TicketStoreMixin):
         artifacts: list[str] | None = None,
         reason: str,
         actor: str,
+        expected_updated_at: str | None = None,
     ) -> tuple[Ticket | None, bool]:
         """Append evidence without a client-side read/modify/write race.
 
-        Returns ``(ticket, recorded)``. A repeated idempotency key returns the
-        current ticket with ``recorded=False`` and performs no write. The check
-        and mutation share one store lock, so concurrent writers cannot append
-        the same external-effect receipt twice.
+        Returns ``(ticket, recorded)``. Under one lock, an identical replay
+        returns the current ticket with ``recorded=False``, a conflicting key or
+        payload raises ValueError, and only a new receipt checks ``expected_updated_at``.
+        A stale revision raises TicketUpdatedAtConflictError before any append.
         """
 
         key = str(idempotency_key or "").strip()
@@ -3287,8 +3291,8 @@ class Store(StoreFileMixin, TicketStoreMixin):
                 raise ValueError("evidence_collection_not_list")
 
             serialized_evidence = self._serialize_update_value(evidence)
-            if not run_event:
-                serialized_evidence.setdefault("idempotency_key", key)
+            if not run_event and serialized_evidence.setdefault("idempotency_key", key) != key:
+                raise ValueError("evidence_idempotency_conflict")
             for item in existing:
                 existing_key = item.get("event_id") if run_event else self._evidence_item_key(item)
                 if existing_key != key:
@@ -3300,6 +3304,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
                     raise ValueError("evidence_idempotency_conflict")
                 return current, False
 
+            self._guard_expected_updated_at(current, expected_updated_at)
             timestamp = datetime.now(timezone.utc).isoformat()
             event = {
                 "schema": "planfile.ticket-evidence-event/v1",
