@@ -122,6 +122,16 @@ def test_cross_owner_failures_are_a_deadlock(repo):
     assert text.endswith("CI-NOT-READY")
 
 
+def test_release_metadata_readiness_accepts_unpublished_candidate(repo):
+    path = repo / "planfile/release-metadata.json"
+    metadata = json.loads(path.read_text())
+    metadata["published"]["version"] = "1.2.2"
+    path.write_text(json.dumps(metadata))
+    result = cr.check_release_metadata(repo)
+    assert result.status == cr.PASS
+    assert "source 1.2.3" in result.detail
+
+
 def test_two_failures_with_the_same_owner_are_not_a_deadlock(repo):
     report = cr.Report(
         results=[cr.Result("a", cr.FAIL, "x", ("uv.lock",)), cr.Result("b", cr.FAIL, "y", ("pyproject.toml",))],

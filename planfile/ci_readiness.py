@@ -29,9 +29,10 @@ import importlib.util
 import json
 import subprocess
 import sys
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any
 
 PASS, FAIL, UNAVAILABLE = "pass", "fail", "unavailable"
 EXTERNAL = "external"
@@ -100,14 +101,14 @@ def check_release_metadata(root: Path, runner: Runner = _run) -> Result:
     fix = ("planfile/release-metadata.json",)
     try:
         checker = _load_module(root / "planfile/release_availability.py", "_pf_release_availability")
-        outcome = checker.check(root, offline=True)
+        outcome = checker.check(root, source_only=True)
     except (OSError, ImportError, KeyError, ValueError) as exc:
         return Result("release-metadata", UNAVAILABLE, f"{type(exc).__name__}: {exc}", fix)
     if outcome.get("ok"):
         return Result("release-metadata", PASS, f"source {outcome['source_version']} matches release metadata", fix)
     return Result(
         "release-metadata", FAIL, "; ".join(outcome.get("errors", [])) or "release metadata mismatch", fix,
-        "bring planfile/release-metadata.json to the version in pyproject.toml once it is published",
+        "align the source and runtime fields in planfile/release-metadata.json with pyproject.toml",
     )
 
 
