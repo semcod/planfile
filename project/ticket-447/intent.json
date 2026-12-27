@@ -1,0 +1,86 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-447",
+  "summary": "Bump planfile to 0.1.131 for PyPI release",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-447/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "VERSION",
+    "planfile/release-metadata.json",
+    "planfile/version_identity.py",
+    "pyproject.toml",
+    "uv.lock"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "46e6210829c251aea90b46ff57ffc4dbd1339732",
+    "targetBranch": "main",
+    "outcome": "planfile 0.1.131 version metadata matches the next PyPI release (including PR #661 / ticket-446) and passes release availability and governance checks.",
+    "nonGoals": [
+      "Do not change Planfile runtime behavior or dependencies.",
+      "Do not alter deployment.json central artifact digest."
+    ],
+    "complexity": "L",
+    "estimatedMinutes": 15,
+    "budgets": {
+      "maxImplementationFiles": 5,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Bump VERSION, pyproject.toml, planfile/version_identity.py, planfile/release-metadata.json, and uv.lock from 0.1.130 to 0.1.131 with no behavioral changes.",
+      "components": [
+        {
+          "name": "package-version",
+          "paths": [
+            "VERSION",
+            "pyproject.toml",
+            "uv.lock",
+            "planfile/release-metadata.json"
+          ]
+        },
+        {
+          "name": "runtime-identity",
+          "paths": [
+            "planfile/version_identity.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the version bump commit; yank PyPI 0.1.131 only if broken."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "./project/governance-check.sh",
+          "pytest -q tests/test_autonomy_version_and_payloads.py tests/test_release_availability.py tests/test_release_capabilities.py tests/test_ci_readiness.py tests/test_evidence_revision_clock.py"
+        ],
+        "evidence": "project/ticket-447/README.md"
+      }
+    ]
+  }
+}
