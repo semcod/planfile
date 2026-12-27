@@ -29,9 +29,10 @@ import importlib.util
 import json
 import subprocess
 import sys
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any
 
 PASS, FAIL, UNAVAILABLE = "pass", "fail", "unavailable"
 EXTERNAL = "external"
