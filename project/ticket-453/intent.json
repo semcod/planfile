@@ -1,0 +1,72 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-453",
+  "summary": "Run wheel capability tests in source-only scope",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "regression"
+  },
+  "allowedPaths": [
+    "project/ticket-453/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "tests/test_release_capabilities.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "8a37440664db97fa5e7e0658714f3aab360d3d37",
+    "targetBranch": "main",
+    "outcome": "The wheel capability tests accept a consistent release candidate that is not on PyPI yet.",
+    "nonGoals": [
+      "Do not change release_availability.py or the publication check tests.",
+      "Do not change the package version."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Use the source-only scope from PR #666 in the three tests that measure the wheel instead of the registry state.",
+      "components": [
+        {
+          "name": "release-capability-tests",
+          "paths": [
+            "tests/test_release_capabilities.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the test commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q tests/test_release_capabilities.py tests/test_release_availability.py"
+        ],
+        "evidence": "project/ticket-453/README.md"
+      }
+    ]
+  }
+}
