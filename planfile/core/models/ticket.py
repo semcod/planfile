@@ -17,9 +17,10 @@ from pydantic import (
     model_validator,
 )
 
+from planfile.cross_store_deps import normalize_external_blocked_by
+
 from .base import TicketStatus
 from .strategy import ModelHints
-from planfile.cross_store_deps import normalize_external_blocked_by
 
 TICKET_CONTRACT_VERSION = "planfile.ticket/v1"
 TicketHardness = Literal["XS", "S", "M", "L"]
@@ -311,6 +312,16 @@ class TicketOutputs(BaseModel):
     completion_receipt: dict[str, Any] | None = None
 
 
+class PriorityWriteReceipt(BaseModel):
+    """Receipt stored in the same canonical record as a keyed priority write."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
+    request_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
+    native_revision: AwareDatetime
+
+
 class Ticket(BaseModel):
     """Atomic unit of work in planfile."""
     id: str                            # "PLF-042"
@@ -391,6 +402,7 @@ class Ticket(BaseModel):
 
     sync: dict = Field(default_factory=dict)  # {"github": {"issue": 142}}
     history: list[dict] = Field(default_factory=list)
+    priority_write_receipts: list[PriorityWriteReceipt] | None = None
     execution_events: list[TicketRunEvent] | None = None
     # Canonical, reversible creation event. Subsequent replay events live in
     # events/operations.jsonl; history retains compact audit metadata.
