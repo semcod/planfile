@@ -33,6 +33,7 @@ from planfile.project_paths import (
     resolve_primary_project_root,
 )
 
+from .evidence_cursor import EvidencePage, read_evidence_page
 from .jsonl_tail import OPERATIONS_TAIL_MAX_BYTES, read_jsonl_tail
 from .models import TICKET_CONTRACT_VERSION, Ticket
 from .models.ticket import PriorityWriteReceipt
@@ -652,6 +653,26 @@ class Store(StoreFileMixin, TicketStoreMixin):
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", value):
             raise ValueError("evidence_ticket_id_invalid")
         return self._evidence_dir / f"{value}.jsonl"
+
+    def read_ticket_evidence_page(
+        self, ticket_id: str, *, cursor: str | None = None, limit: int = 100
+    ) -> EvidencePage | None:
+        """Read the canonical journal without repairing indexes or projecting evidence."""
+        from .claim_receipts import authoritative_store_identity
+
+        path = self._ticket_evidence_path(ticket_id)
+        located = self._locate_ticket_source(ticket_id)
+        if located is None:
+            return None
+        created_at = self._updated_at_instant(located[1].get("created_at"))
+        return read_evidence_page(
+            path,
+            store_identity=authoritative_store_identity(self),
+            ticket_id=ticket_id,
+            created_at=created_at.isoformat() if created_at else "",
+            cursor=cursor,
+            limit=limit,
+        )
 
     def _ticket_evidence_events(self, ticket_id: str) -> list[dict]:
         path = self._ticket_evidence_path(ticket_id)
