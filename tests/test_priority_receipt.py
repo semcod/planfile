@@ -9,6 +9,27 @@ from planfile.api import server
 from planfile.core.claim_receipts import ticket_revision
 
 
+def test_priority_receipt_capability_and_response_contract():
+    client = TestClient(server.app)
+    health = client.get("/health").json()
+    schema = client.get("/openapi.json").json()
+    capability = "ticket.update.priority_write_receipt.v1"
+    assert health["capabilities"].count(capability) == 1
+    assert schema["info"]["x-planfile-capabilities"] == health["capabilities"]
+
+    route = schema["paths"]["/tickets/{ticket_id}/update-if-current"]["post"]
+    response = route["responses"]["200"]["content"]["application/json"]["schema"]
+    models = {part["$ref"].split("/")[-1] for part in response["anyOf"]}
+    assert models == {"TicketConditionalWriteSnapshot", "TicketPriorityWriteResponse"}
+    components = schema["components"]["schemas"]
+    receipt = components["TicketPriorityWriteReceiptResponse"]
+    assert set(receipt["required"]) == {"request_id", "by", "native_revision"}
+    assert receipt["properties"]["native_revision"]["format"] == "date-time"
+    assert set(components["TicketPriorityWriteResponse"]["required"]) == {
+        "ticket_id", "replayed", "receipt"
+    }
+
+
 @pytest.fixture(params=["single-yaml", "sharded-yaml"])
 def store(request, tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
@@ -48,6 +69,7 @@ def test_replay_survives_reopen_and_later_update(store):
     request = _request(store)
     first = _call(store, request)
     assert first.status_code == 200
+    assert server.TicketPriorityWriteResponse.model_validate(first.json())
     assert first.json()["replayed"] is False
     committed = _read(store)
     assert first.json()["receipt"]["native_revision"] == ticket_revision(committed)
@@ -105,6 +127,7 @@ def test_unkeyed_patch_keeps_the_existing_response(store):
     del request["request_id"]
     response = _call(store, request)
     assert response.status_code == 200
+    assert server.TicketConditionalWriteSnapshot.model_validate(response.json())
     assert response.json()["id"] == store[1]
     assert response.json()["priority"] == "high"
     assert "priority_write_receipts" not in response.json()
