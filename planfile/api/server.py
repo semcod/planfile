@@ -43,6 +43,7 @@ try:
     from fastapi.middleware.cors import CORSMiddleware
     from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
     from pydantic import (
+        AwareDatetime,
         BaseModel,
         ConfigDict,
         Field,
@@ -127,6 +128,7 @@ app = FastAPI(
 API_CAPABILITIES = [
     "ticket.fail.expected_updated_at",
     "ticket.update.expected_updated_at",
+    "ticket.update.priority_write_receipt.v1",
     "ticket.complete.expected_updated_at",
     "ticket.create.dag_relationships",
     "ticket.update.dag_relationships",
@@ -165,6 +167,7 @@ def _custom_openapi() -> dict[str, Any]:
         "version_identifies_active_deployment": False,
     }
     info["x-planfile-schema-versions"] = identity["schema_versions"]
+    info["x-planfile-capabilities"] = list(API_CAPABILITIES)
     app.openapi_schema = schema
     return app.openapi_schema
 
@@ -522,6 +525,28 @@ class TicketUpdateIfCurrentRequest(TicketUpdate):
         default=None, pattern=r"^[A-Za-z0-9._:/-]{1,128}$",
         description="Priority-only replay key, retained for the last 50 keyed writes on this ticket.",
     )
+
+
+class TicketPriorityWriteReceiptResponse(BaseModel):
+    request_id: StrictStr
+    by: StrictStr
+    native_revision: AwareDatetime
+
+
+class TicketPriorityWriteResponse(BaseModel):
+    ticket_id: StrictStr
+    replayed: StrictBool
+    receipt: TicketPriorityWriteReceiptResponse
+
+
+class TicketConditionalWriteSnapshot(BaseModel):
+    """Fields shared by legacy unkeyed ticket responses."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: StrictStr
+    priority: StrictStr
+    updated_at: AwareDatetime
 
 
 class ComparativeFindingsAdmitRequest(BaseModel):
@@ -2325,7 +2350,21 @@ async def update_ticket(ticket_id: str, body: TicketUpdate, response: Response):
     return ticket.model_dump(mode="json", exclude_none=True)
 
 
-@app.post("/tickets/{ticket_id}/update-if-current", tags=["tickets"])
+@app.post(
+    "/tickets/{ticket_id}/update-if-current",
+    tags=["tickets"],
+    responses={
+        200: {
+            "model": TicketConditionalWriteSnapshot | TicketPriorityWriteResponse,
+            "description": (
+                "The updated ticket for an unkeyed request, or the native priority "
+                "receipt for a request with request_id. An exact keyed replay returns "
+                "the original receipt with replayed set to true."
+            ),
+        },
+        409: {"description": "Stale native revision or a retained request ID used with different input."},
+    },
+)
 async def update_ticket_if_current(
     ticket_id: str,
     body: TicketUpdateIfCurrentRequest,
