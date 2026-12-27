@@ -86,6 +86,7 @@ from planfile.core.models.ticket import (
 )
 from planfile.core.store import (
     ImmutableTerminalReopenError,
+    PriorityWriteRequestConflictError,
     StoreLockTimeoutError,
     TicketIndexContentionError,
     TicketUpdatedAtConflictError,
@@ -517,6 +518,10 @@ class TicketUpdate(BaseModel):
 
 class TicketUpdateIfCurrentRequest(TicketUpdate):
     expected_updated_at: StrictStr = Field(..., min_length=1, pattern=r"\S")
+    request_id: StrictStr | None = Field(
+        default=None, pattern=r"^[A-Za-z0-9._:/-]{1,128}$",
+        description="Priority-only replay key, retained for the last 50 keyed writes on this ticket.",
+    )
 
 
 class ComparativeFindingsAdmitRequest(BaseModel):
@@ -2328,7 +2333,48 @@ async def update_ticket_if_current(
 ):
     # A separate route prevents older servers silently ignoring the guard.
     # Keep validation, the store mutation lock and event delivery shared.
-    return await update_ticket(ticket_id, body, response)
+    if body.request_id is None:
+        return await update_ticket(ticket_id, body, response)
+    if body.priority is None or body.model_fields_set - {
+        "request_id", "priority", "expected_updated_at", "actor", "reason", "schema_version",
+    }:
+        raise HTTPException(422, "request_id_requires_priority_only")
+    pf = get_planfile()
+
+    def validate(current: Ticket) -> None:
+        _require_governed_history_metadata(current, body.actor, body.reason)
+        _validate_process_envelope(current.labels, current.inputs, require_for_legacy=False)
+
+    try:
+        result = await asyncio.to_thread(
+            pf.store.reprioritize_with_receipt,
+            ticket_id,
+            body.priority,
+            request_id=body.request_id,
+            expected_updated_at=body.expected_updated_at,
+            actor=body.actor or "",
+            reason=body.reason or "",
+            validate=validate,
+        )
+    except PriorityWriteRequestConflictError as exc:
+        raise HTTPException(409, "request_id_reused") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if result is None:
+        raise HTTPException(404, f"Ticket {ticket_id} not found")
+    ticket, receipt, replayed = result
+    response.headers["X-Planfile-Mutation-Stage"] = "deduplicated_readback" if replayed else "committed"
+    if not replayed:
+        await _broadcast_ticket_event("ticket.changed", "update", ticket)
+    return {
+        "ticket_id": ticket_id,
+        "replayed": replayed,
+        "receipt": {
+            "request_id": body.request_id,
+            "by": body.actor,
+            "native_revision": receipt.model_dump(mode="json")["native_revision"],
+        },
+    }
 
 
 @app.post("/tickets/{ticket_id}/evidence", tags=["tickets"])

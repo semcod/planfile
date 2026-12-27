@@ -12,6 +12,7 @@ import shutil
 import sqlite3
 import tempfile
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
@@ -34,6 +35,7 @@ from planfile.project_paths import (
 
 from .jsonl_tail import OPERATIONS_TAIL_MAX_BYTES, read_jsonl_tail
 from .models import TICKET_CONTRACT_VERSION, Ticket
+from .models.ticket import PriorityWriteReceipt
 from .store_files import StoreFileMixin
 from .store_tickets import TicketStoreMixin
 
@@ -62,6 +64,10 @@ class TicketIndexContentionError(RuntimeError):
 
 class TicketUpdatedAtConflictError(RuntimeError):
     """Raised when a ticket changed after the caller observed it."""
+
+
+class PriorityWriteRequestConflictError(RuntimeError):
+    """A retained priority request key was reused with different input."""
 
 
 class StoreLockTimeoutError(TimeoutError):
@@ -3160,6 +3166,8 @@ class Store(StoreFileMixin, TicketStoreMixin):
         is appended automatically, including optional `reason` (why) and `actor` (who / by whom).
         Use reason/actor (or _reason/_actor in **updates) for rich audit on status transitions.
         """
+        if "_priority_receipt" in updates:
+            raise ValueError("priority_write_receipts_are_store_managed")
         with self.mutation_lock():
             ticket = self._update_ticket_unlocked(
                 ticket_id,
@@ -3241,6 +3249,72 @@ class Store(StoreFileMixin, TicketStoreMixin):
         if prior is not None and now <= prior:
             now = prior + timedelta(microseconds=1)
         return now.isoformat()
+
+    def reprioritize_with_receipt(
+        self,
+        ticket_id: str,
+        priority: str,
+        *,
+        request_id: str,
+        expected_updated_at: str,
+        actor: str,
+        reason: str,
+        validate: Callable[[Ticket], None] | None = None,
+    ) -> tuple[Ticket, PriorityWriteReceipt, bool] | None:
+        """Apply and record a keyed priority change under the existing writer lock."""
+        from planfile.sync.priority import normalize_inbound_priority
+
+        if not isinstance(request_id, str) or not re.fullmatch(r"[A-Za-z0-9._:/-]{1,128}", request_id):
+            raise ValueError("invalid_priority_request_id")
+        if not isinstance(actor, str) or not actor.strip() or not isinstance(reason, str) or not reason.strip():
+            raise ValueError("priority_write_actor_and_reason_required")
+        expected = self._updated_at_instant(expected_updated_at)
+        if expected is None:
+            raise TicketUpdatedAtConflictError("ticket_updated_at_precondition_failed")
+        priority = normalize_inbound_priority({"id": ticket_id, "priority": priority})
+
+        def digest(parts: list[str]) -> str:
+            return hashlib.sha256(json.dumps(parts, separators=(",", ":")).encode()).hexdigest()
+
+        key = digest([actor, request_id])
+        request = digest([priority, expected.isoformat(), reason])
+        with self.mutation_lock():
+            current = self.get_ticket(ticket_id, repair_index=False)
+            if current is None:
+                return None
+            for record in current.priority_write_receipts or []:
+                if record.key_digest == key:
+                    if record.request_digest != request:
+                        raise PriorityWriteRequestConflictError("request_id_reused")
+                    return current, record, True
+            if validate is not None:
+                validate(current)
+            updated = self._update_ticket_unlocked(
+                ticket_id,
+                priority=priority,
+                expected_updated_at=expected_updated_at,
+                actor=actor,
+                reason=reason,
+                _priority_receipt=(key, request),
+            )
+            if updated is None or not updated.priority_write_receipts:
+                raise RuntimeError("priority_write_receipt_missing")
+            return updated, updated.priority_write_receipts[-1], False
+
+    @staticmethod
+    def _add_priority_write_receipt(
+        row: dict, request: tuple[str, str] | None
+    ) -> None:
+        if request is None:
+            return
+        key, fingerprint = request
+        record = {
+            "key_digest": key,
+            "request_digest": fingerprint,
+            "native_revision": row["updated_at"],
+        }
+        receipts = row.get("priority_write_receipts") or []
+        row["priority_write_receipts"] = [*receipts, record][-50:]
 
     def _guard_immutable_terminal_reopen(
         self,
@@ -3434,6 +3508,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
         expected_updated_at: str | None = None,
         expected_snapshot: dict | None = None,
         _proposal_rebind: bool = False,
+        _priority_receipt: tuple[str, str] | None = None,
         **updates,
     ) -> Ticket | None:
         # A reviewed provenance correction has no ticket-lifecycle effects.
@@ -3441,6 +3516,8 @@ class Store(StoreFileMixin, TicketStoreMixin):
             set(updates) != {"source"} or expected_snapshot is None or not expected_updated_at
         ):
             raise ValueError("invalid_proposal_rebind")
+        if "priority_write_receipts" in updates:
+            raise ValueError("priority_write_receipts_are_store_managed")
         index_was_current = self._begin_index_mutation()
         if self._uses_sharded_storage():
             return self._update_ticket_sharded_unlocked(
@@ -3451,6 +3528,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
                 expected_snapshot=expected_snapshot,
                 _index_was_current=index_was_current,
                 _proposal_rebind=_proposal_rebind,
+                _priority_receipt=_priority_receipt,
                 **updates,
             )
 
@@ -3492,6 +3570,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
                 candidate = dict(previous)
                 candidate.update(serialized_updates)
                 candidate["updated_at"] = updated_at
+                self._add_priority_write_receipt(candidate, _priority_receipt)
                 changed_keys = sorted(
                     key
                     for key, value in serialized_updates.items()
@@ -3539,6 +3618,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
         expected_snapshot: dict | None = None,
         _index_was_current: bool = False,
         _proposal_rebind: bool = False,
+        _priority_receipt: tuple[str, str] | None = None,
         **updates,
     ) -> Ticket | None:
         storage = self._sharded_storage()
@@ -3572,6 +3652,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
         current = dict(previous)
         current.update(serialized_updates)
         current["updated_at"] = updated_at
+        self._add_priority_write_receipt(current, _priority_receipt)
         changed_keys = sorted(
             key
             for key, value in serialized_updates.items()
