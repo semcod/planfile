@@ -319,31 +319,36 @@ def check(
     root: Path,
     *,
     offline: bool = False,
+    source_only: bool = False,
     runtime_version: str | None = None,
     clean_env_result: dict[str, object] | None = None,
     evidence_wheel: Path | None = None,
     expected_wheel_sha256: str | None = None,
 ) -> dict[str, object]:
+    """Validate source metadata, with a registry check unless source_only is set."""
     project = _load_toml(root / "pyproject.toml")
     metadata = json.loads((root / "planfile/release-metadata.json").read_text())
     source_version = str(project["project"]["version"])
+    source_version_key = version_key(source_version)
     runtime = metadata["runtime"]
-    declared_published = metadata["published"]
-    observed = (
-        {"version": str(declared_published["version"]), "python_requires": str(declared_published["python_requires"])}
-        if offline
-        else published_info(str(declared_published["index"]))
-    )
+    observed = None
+    if not source_only:
+        declared_published = metadata["published"]
+        observed = (
+            {"version": str(declared_published["version"]), "python_requires": str(declared_published["python_requires"])}
+            if offline
+            else published_info(str(declared_published["index"]))
+        )
     errors: list[str] = []
     if source_version != str(metadata["source"]["version"]):
         errors.append("source metadata does not match pyproject")
     if str(runtime["version"]) != source_version:
         errors.append("runtime version does not match source version")
-    if version_key(source_version) > version_key(observed["version"]):
+    if observed is not None and source_version_key > version_key(observed["version"]):
         errors.append(f"source version {source_version} is newer than published {observed['version']}")
     if str(project["project"].get("requires-python")) != str(runtime["python_requires"]):
         errors.append("runtime python_requires does not match pyproject")
-    if str(runtime["python_requires"]) != str(observed["python_requires"]):
+    if observed is not None and str(runtime["python_requires"]) != str(observed["python_requires"]):
         errors.append("published python_requires does not match runtime metadata")
 
     has_init = (root / "planfile/__init__.py").is_file()
@@ -372,9 +377,10 @@ def check(
     return {
         **extras,
         "package": metadata["package"],
+        "check_scope": "source" if source_only else "publication",
         "source_version": source_version,
-        "published_version": observed["version"],
-        "python_requires": observed["python_requires"],
+        "published_version": observed["version"] if observed is not None else None,
+        "python_requires": observed["python_requires"] if observed is not None else str(runtime["python_requires"]),
         "runtime_version_constant": effective_constant,
         "distribution_qualification": qualification,
         "errors": errors,
@@ -385,13 +391,15 @@ def check(
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path(__file__).parents[1])
-    parser.add_argument("--offline", action="store_true")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--offline", action="store_true", help="Check against the recorded registry metadata")
+    scope.add_argument("--source-only", action="store_true", help="Validate a source checkout before publication")
     parser.add_argument("--evidence-wheel", type=Path, help="Probe conditional evidence on a trusted Planfile wheel")
     parser.add_argument("--expected-wheel-sha256", help="Independent owner-approved SHA-256 for --evidence-wheel")
     args = parser.parse_args()
     try:
         result = check(
-            args.root, offline=args.offline, evidence_wheel=args.evidence_wheel,
+            args.root, offline=args.offline, source_only=args.source_only, evidence_wheel=args.evidence_wheel,
             expected_wheel_sha256=args.expected_wheel_sha256,
         )
     except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as error:

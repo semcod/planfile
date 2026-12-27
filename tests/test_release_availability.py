@@ -5,6 +5,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 try:
     import tomllib
 except ModuleNotFoundError:  # Python 3.10 uses the locked tomli dependency.
@@ -16,23 +18,42 @@ assert SPEC.loader is not None
 SPEC.loader.exec_module(CHECKER)
 
 
-def test_release_metadata_matches_published_offline_snapshot():
+def test_repository_source_matches_release_metadata():
     root = Path(__file__).parents[1]
-    result = CHECKER.check(root, offline=True)
+    result = CHECKER.check(root, source_only=True)
     assert result["ok"] is True, result["errors"]
+    assert result["check_scope"] == "source"
     # The release number belongs to pyproject.toml; a test that repeats it breaks on every bump.
     declared = tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]
     assert result["source_version"] == declared
 
 
-def test_newer_source_version_is_rejected(tmp_path):
+def test_unpublished_candidate_passes_source_validation_only(tmp_path, monkeypatch):
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "planfile"\nversion = "0.1.127"\nrequires-python = ">=3.10"\n')
     (tmp_path / "planfile").mkdir()
     metadata = {"package": "planfile", "source": {"version": "0.1.127"}, "runtime": {"version": "0.1.127", "python_requires": ">=3.10"}, "published": {"index": "unused", "version": "0.1.126", "python_requires": ">=3.10"}}
     (tmp_path / "planfile/release-metadata.json").write_text(json.dumps(metadata))
+
+    def unexpected_registry_access(url):
+        pytest.fail(f"source validation contacted the registry at {url}")
+
+    monkeypatch.setattr(CHECKER, "published_info", unexpected_registry_access)
+    source = CHECKER.check(tmp_path, source_only=True)
+    assert source["ok"] is True
+    assert source["check_scope"] == "source"
+    assert source["published_version"] is None
+    assert source["python_requires"] == ">=3.10"
+
     result = CHECKER.check(tmp_path, offline=True)
     assert result["ok"] is False
+    assert result["check_scope"] == "publication"
+    assert result["published_version"] == "0.1.126"
     assert "newer than published" in result["errors"][0]
+
+    monkeypatch.setattr(
+        CHECKER, "published_info", lambda url: {"version": "0.1.127", "python_requires": ">=3.10"},
+    )
+    assert CHECKER.check(tmp_path)["ok"] is True
 
 
 def test_stale_runtime_init_constant_is_detected(tmp_path):
@@ -52,7 +73,8 @@ def test_stale_runtime_init_constant_is_detected(tmp_path):
     assert any("does not match pyproject" in err for err in result["errors"])
 
 
-def test_stale_version_identity_constant_is_detected(tmp_path):
+@pytest.mark.parametrize("source_only", [False, True])
+def test_stale_version_identity_constant_is_detected(tmp_path, source_only):
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "planfile"\nversion = "0.1.127"\nrequires-python = ">=3.10"\n')
     (tmp_path / "planfile").mkdir()
     (tmp_path / "planfile/__init__.py").write_text(
@@ -67,7 +89,7 @@ def test_stale_version_identity_constant_is_detected(tmp_path):
         "published": {"index": "unused", "version": "0.1.127", "python_requires": ">=3.10"},
     }
     (tmp_path / "planfile/release-metadata.json").write_text(json.dumps(metadata))
-    result = CHECKER.check(tmp_path, offline=True)
+    result = CHECKER.check(tmp_path, offline=not source_only, source_only=source_only)
     assert result["ok"] is False
     assert result["runtime_version_constant"] == "0.1.126"
     assert any("does not match pyproject" in err for err in result["errors"])
