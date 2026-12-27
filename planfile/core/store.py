@@ -696,7 +696,10 @@ class Store(StoreFileMixin, TicketStoreMixin):
         result = dict(outputs.get("result") or {})
         notes = list(outputs.get("notes") or [])
         artifacts = list(outputs.get("artifacts") or [])
-        latest = str(projected.get("updated_at") or "")
+        # A model dump can end in Z while journal timestamps use +00:00.
+        # Compare instants but preserve the winning token as it was recorded.
+        latest = projected.get("updated_at")
+        latest_instant = self._updated_at_instant(latest)
         for event in events:
             collection = str(event.get("collection") or "")
             evidence = event.get("evidence")
@@ -711,7 +714,10 @@ class Store(StoreFileMixin, TicketStoreMixin):
                 result[collection] = values
             notes = list(dict.fromkeys([*notes, *(str(item) for item in event.get("notes") or [] if str(item))]))
             artifacts = list(dict.fromkeys([*artifacts, *(str(item) for item in event.get("artifacts") or [] if str(item))]))
-            latest = max(latest, str(event.get("timestamp") or ""))
+            timestamp = event.get("timestamp")
+            instant = self._updated_at_instant(timestamp)
+            if instant is not None and (latest_instant is None or instant > latest_instant):
+                latest, latest_instant = timestamp, instant
         if events:
             outputs["result"] = result
             outputs["notes"] = notes
@@ -3099,7 +3105,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
         previous_state = cls._execution_state(previous)
         current_state = cls._execution_state(current)
         entry = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": current["updated_at"],
             "action": "update",
             "source": "planfile.store",
             "changes": changed_keys,
@@ -3201,25 +3207,40 @@ class Store(StoreFileMixin, TicketStoreMixin):
         self,
         previous: dict | Ticket,
         expected_updated_at: str | None,
-    ) -> None:
-        if expected_updated_at is None:
-            return
+    ) -> datetime | None:
+        """Check the precondition and return the effective time under the same lock."""
         # get_ticket() has already projected the journal into the Ticket model.
         actual_updated_at = (
             previous.updated_at if isinstance(previous, Ticket)
             else self._project_ticket_evidence(previous).get("updated_at")
         )
         actual_instant = self._updated_at_instant(actual_updated_at)
+        if expected_updated_at is None:
+            return actual_instant
         expected_instant = self._updated_at_instant(expected_updated_at)
         if (
             actual_instant is not None
             and expected_instant is not None
             and actual_instant == expected_instant
         ):
-            return
+            return actual_instant
         if str(actual_updated_at or "") == str(expected_updated_at):
-            return
+            return actual_instant
         raise TicketUpdatedAtConflictError("ticket_updated_at_precondition_failed")
+
+    def _next_updated_at(
+        self, ticket_id: str, previous: dict | Ticket, expected_updated_at: str | None = None
+    ) -> str:
+        """Retire the current CAS token even if the wall clock stalls or steps back."""
+        # Older sprint mappings may only have an ID on the outer key. Supply
+        # it for the journal lookup without changing the raw snapshot.
+        if isinstance(previous, dict) and "id" not in previous:
+            previous = {**previous, "id": ticket_id}
+        prior = self._guard_expected_updated_at(previous, expected_updated_at)
+        now = datetime.now(timezone.utc)
+        if prior is not None and now <= prior:
+            now = prior + timedelta(microseconds=1)
+        return now.isoformat()
 
     def _guard_immutable_terminal_reopen(
         self,
@@ -3328,8 +3349,12 @@ class Store(StoreFileMixin, TicketStoreMixin):
                     raise ValueError("evidence_idempotency_conflict")
                 return current, False
 
-            self._guard_expected_updated_at(current, expected_updated_at)
-            timestamp = datetime.now(timezone.utc).isoformat()
+            if run_event:
+                # Execution observations never advance the ticket revision.
+                self._guard_expected_updated_at(current, expected_updated_at)
+                timestamp = datetime.now(timezone.utc).isoformat()
+            else:
+                timestamp = self._next_updated_at(ticket_id, current, expected_updated_at)
             event = {
                 "schema": "planfile.ticket-evidence-event/v1",
                 "timestamp": timestamp,
@@ -3440,7 +3465,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
                 previous = dict(tickets[ticket_id])
                 if expected_snapshot is not None and previous != expected_snapshot:
                     raise ValueError(f"stale_ticket_snapshot: {ticket_id}")
-                self._guard_expected_updated_at(previous, expected_updated_at)
+                updated_at = self._next_updated_at(ticket_id, previous, expected_updated_at)
                 # Extract history metadata (reason=why the change, actor/by=who performed it)
                 # Support both named params (from high-level methods) and _-prefixed or bare in updates
                 history_reason = (
@@ -3466,7 +3491,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
                     serialized_updates["execution"] = execution_update
                 candidate = dict(previous)
                 candidate.update(serialized_updates)
-                candidate["updated_at"] = datetime.now(timezone.utc).isoformat()
+                candidate["updated_at"] = updated_at
                 changed_keys = sorted(
                     key
                     for key, value in serialized_updates.items()
@@ -3524,7 +3549,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
         previous = dict(ticket_data)
         if expected_snapshot is not None and previous != expected_snapshot:
             raise ValueError(f"stale_ticket_snapshot: {ticket_id}")
-        self._guard_expected_updated_at(previous, expected_updated_at)
+        updated_at = self._next_updated_at(ticket_id, previous, expected_updated_at)
         history_reason = reason or updates.pop("reason", None) or updates.pop("_reason", None)
         history_actor = actor or updates.pop("actor", None) or updates.pop("_actor", None)
         serialized_updates = {
@@ -3546,7 +3571,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
 
         current = dict(previous)
         current.update(serialized_updates)
-        current["updated_at"] = datetime.now(timezone.utc).isoformat()
+        current["updated_at"] = updated_at
         changed_keys = sorted(
             key
             for key, value in serialized_updates.items()
@@ -3659,7 +3684,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
 
                 moved_ticket = dict(previous_ticket)
                 moved_ticket["sprint"] = to_sprint
-                moved_ticket["updated_at"] = datetime.now(timezone.utc).isoformat()
+                moved_ticket["updated_at"] = self._next_updated_at(ticket_id, previous_ticket)
                 history = list(moved_ticket.get("history") or [])
                 entry = self._build_history_entry(
                     previous_ticket,
@@ -3716,7 +3741,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
                 previous_ticket = dict(source_tickets[ticket_id])
                 moved_ticket = dict(previous_ticket)
                 moved_ticket["sprint"] = to_sprint
-                moved_ticket["updated_at"] = datetime.now(timezone.utc).isoformat()
+                moved_ticket["updated_at"] = self._next_updated_at(ticket_id, previous_ticket)
                 history = list(moved_ticket.get("history") or [])
                 entry = self._build_history_entry(
                     previous_ticket,
