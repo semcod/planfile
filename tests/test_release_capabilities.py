@@ -39,7 +39,7 @@ def test_pinned_wheel_exercises_real_store_without_inheriting_live_state(tmp_pat
     monkeypatch.setenv("PLANFILE_MIRROR_WRITE", "1")
     monkeypatch.setenv("PYTHONPATH", str(ROOT))
     monkeypatch.setattr(sys, "argv", [
-        "release-check", "--root", str(ROOT), "--offline",
+        "release-check", "--root", str(ROOT), "--source-only",
         "--evidence-wheel", str(wheel), "--expected-wheel-sha256", pin,
     ])
     assert checker.main() == 0
@@ -62,12 +62,12 @@ def test_forged_import_report_cannot_qualify_legacy_or_unguarded_sdk(tmp_path, c
         "ok": True, "network_disabled": True, "all_public_dependencies_imported": True,
         "ticket_evidence_cas": {"ok": True, "status": "verified", "wheel_sha256": pin},
     }
-    basic = checker.check(ROOT, offline=True, clean_env_result=imported)
+    basic = checker.check(ROOT, source_only=True, clean_env_result=imported)
     assert basic["ok"] is True
     assert "ticket_evidence_cas" not in basic
     assert basic["distribution_qualification"]["status"] == "qualified"
     measured = checker.check(
-        ROOT, offline=True, clean_env_result=imported,
+        ROOT, source_only=True, clean_env_result=imported,
         evidence_wheel=wheel, expected_wheel_sha256=pin,
     )
     assert measured["distribution_qualification"] == basic["distribution_qualification"]
