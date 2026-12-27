@@ -68,6 +68,12 @@ from planfile.api.standby import (
     read_only_rejection_payload,
 )
 from planfile.core.comparative_findings import ComparativeFindingProposal
+from planfile.core.evidence_cursor import (
+    MAX_CURSOR_SIZE,
+    MAX_PAGE_SIZE,
+    EvidenceCursorError,
+    EvidencePage,
+)
 from planfile.core.models import (
     HealthRefactorContract,
     Ticket,
@@ -133,6 +139,7 @@ API_CAPABILITIES = [
     "ticket.create.dag_relationships",
     "ticket.update.dag_relationships",
     "ticket.execution_events.append.v1",
+    "ticket.evidence.metadata_cursor.v1",
     "findings.comparative.admit",
     "ticket.store_lock_timeout.retryable_503",
     "ticket.discovery.current_scoped_pages",
@@ -2414,6 +2421,27 @@ async def update_ticket_if_current(
             "native_revision": receipt.model_dump(mode="json")["native_revision"],
         },
     }
+
+
+@app.get("/tickets/{ticket_id}/evidence/page", tags=["tickets"], response_model=EvidencePage)
+def get_ticket_evidence_page(
+    ticket_id: str,
+    response: Response,
+    cursor: str | None = Query(None, min_length=1, max_length=MAX_CURSOR_SIZE),
+    limit: int = Query(100, ge=1, le=MAX_PAGE_SIZE),
+) -> EvidencePage:
+    """Read evidence metadata in journal order and return a separate resume cursor."""
+    pf = get_planfile()
+    try:
+        page = pf.store.read_ticket_evidence_page(ticket_id, cursor=cursor, limit=limit)
+    except EvidenceCursorError as exc:
+        raise HTTPException(exc.status, str(exc), headers=NO_STORE_HEADERS) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc), headers=NO_STORE_HEADERS) from exc
+    if page is None:
+        raise HTTPException(404, "ticket_not_found", headers=NO_STORE_HEADERS)
+    response.headers.update(NO_STORE_HEADERS)
+    return page
 
 
 @app.post("/tickets/{ticket_id}/evidence", tags=["tickets"])
