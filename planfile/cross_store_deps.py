@@ -170,6 +170,7 @@ def _lightweight_origin_slug(repo_dir: Path) -> str | None:
 
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GIT_CEILING_DIRECTORIES"] = str(repo_dir.resolve().parent)
     try:
         proc = subprocess.run(
             ["git", "-C", str(repo_dir), "config", "--get", "remote.origin.url"],
@@ -473,7 +474,7 @@ def evaluate_cross_store_graph(
         _observe_node(node_refs[key])
 
     # Include any stored external_blocked_by edges without creating ghost local deps.
-    for key in sorted(list(local_tickets_by_node)):
+    for key in sorted(local_tickets_by_node):
         dep_ref = node_refs[key]
         ticket = local_tickets_by_node[key]
         for raw_ext in getattr(ticket, "external_blocked_by", None) or []:

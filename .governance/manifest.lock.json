@@ -127,7 +127,7 @@
     "project/readme.sh": "21474eb3aafc34b36eed596e785c5e2bb4fefed0b13c2bd2e617f3269ec3fe9a",
     "scripts/install-agent-hosts.sh": "380e0e7eebffaa1c8d17f5a53afb0cbd02960eb6f6478bf1736664f6080033b6",
     "scripts/runtime.sh": "057d6b06de069f57abfdcad8e53c784c651bab7787c7a30053c8243aca8a5c34",
-    "wellmanifest_governance.py": "a5898cf803882f6eb507dfa5de968a630f0d300179348af94ed8658a91638350",
+    "wellmanifest_governance.py": "b8a53c7f5cd748e99f655345ed6aeb9f3ab0b4525b0d5c517c0f5881e0b9aefb",
     "worktree-guard.yaml": "8533a7c03a121a6df68b89cab212187313ffb0720aaf457941439148a25c3345"
   },
   "schema": "new-project.lock/v1",

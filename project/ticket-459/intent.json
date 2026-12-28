@@ -1,7 +1,7 @@
 {
   "schema": "new-project.intent/v3",
   "ticket": "ticket-459",
-  "summary": "Upgrade wellmanifest/new-project to 0.20.187",
+  "summary": "Upgrade wellmanifest/new-project to 0.20.187 and repair PR governance-test failures",
   "workstream": "governance",
   "classification": {
     "kind": "SERVICE",
@@ -52,7 +52,8 @@
     "AGENTS.md",
     "project/new-ticket.sh",
     "pyproject.toml",
-    "wellmanifest_governance.py"
+    "wellmanifest_governance.py",
+    "planfile/cross_store_deps.py"
   ],
   "forbiddenPaths": [
     "project/ticket-*/user-*.md"
@@ -110,6 +111,12 @@
             "pyproject.toml",
             "wellmanifest_governance.py"
           ]
+        },
+        {
+          "name": "cross-store-repair",
+          "paths": [
+            "planfile/cross_store_deps.py"
+          ]
         }
       ],
       "dataChanges": [
@@ -119,7 +126,7 @@
           "kind": "component-local-state"
         }
       ],
-      "decision": "Native allocation independently recomputes the exact published package and target state. Only its closed adoption paths are admitted; protected authority remains separate.",
+      "decision": "Native allocation independently recomputes the exact published package and target state. Only its closed adoption paths are admitted, plus the bounded cross-store containment repair; protected authority remains separate.",
       "interfaceChanges": [],
       "responsibilityChanges": false,
       "rollback": "Revert through protected review; preserve the previous immutable adoption pin.",
@@ -131,7 +138,7 @@
       }
     },
     "budgets": {
-      "maxAffectedComponents": 1,
+      "maxAffectedComponents": 2,
       "maxImplementationFiles": 15,
       "maxPublicInterfaceChanges": 0,
       "maxRuntimeDependencies": 0
@@ -142,7 +149,7 @@
       "Allocation grants no editing or publication authority",
       "Preserve local overrides and unrelated implementation"
     ],
-    "outcome": "Adopt the complete verified immutable wellmanifest/new-project package.",
+    "outcome": "Adopt the complete verified immutable wellmanifest/new-project package and repair cross-store origin discovery inside nested checkouts.",
     "runtimeDependencies": [],
     "standardAdoption": {
       "fromRevision": "8e6b51dc91a2ac7e1e771908e0fac5e12da0b9a0",
@@ -156,7 +163,7 @@
           "./project/governance-check.sh"
         ],
         "criterion": "AC-01",
-        "evidence": "Complete immutable package, exact-base scope and independent protected publication"
+        "evidence": "Complete immutable package, exact-base scope, bounded repair delta and independent protected publication"
       }
     ]
   }

@@ -245,6 +245,30 @@ def _run_governance_gate(session: object) -> None:
         )
 
 
+def pytest_configure(config: object) -> None:
+    """Keep pytest temp directories from inheriting an enclosing Git repository."""
+    import tempfile
+
+    base = os.environ.get("TMPDIR") or os.environ.get("TEMP") or os.environ.get("TMP")
+    if not base:
+        base = tempfile.gettempdir()
+    option_base = getattr(getattr(config, "option", None), "basetemp", None)
+    if isinstance(option_base, (str, os.PathLike)) and str(option_base):
+        base = str(option_base)
+    try:
+        resolved = str(Path(base).resolve())
+    except OSError:
+        return
+    existing = [
+        entry
+        for entry in os.environ.get("GIT_CEILING_DIRECTORIES", "").split(os.pathsep)
+        if entry
+    ]
+    if resolved not in existing:
+        existing.append(resolved)
+    os.environ["GIT_CEILING_DIRECTORIES"] = os.pathsep.join(existing)
+
+
 def pytest_sessionstart(session: object) -> None:
     """Run the gate and report a rejection as a structured pytest exit."""
     try:

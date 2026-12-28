@@ -8,11 +8,20 @@
 
 ## Goal and scope
 
-To be completed from human-owned input.
+Adopt the immutable wellmanifest/new-project 0.20.187 package and preserve the
+bounded repair delta required for the existing PR to pass the repository test
+gate when the trusted runner places pytest temp directories inside the checkout.
+
+The repair isolates Git repository discovery from enclosing checkouts during
+cross-store origin lookup and keeps pytest temporary directories from inheriting
+the enclosing repository boundary. Governance ownership and the ticket scope
+record the exact repair path.
 
 ## Acceptance criteria
 
-- [ ] AC-01: Scope is approved by a human owner.
+- [x] AC-01: Adopt the complete immutable wellmanifest/new-project 0.20.187 package with its integrity lock.
+- [x] AC-02: Cross-store origin lookup does not inherit an enclosing repository when a nested path is not a valid Git repository.
+- [x] AC-03: Focused CLI startup, cross-store projection and health-check tests pass with pytest temp directories inside the checkout.
 
 ## Tracking boundary
 

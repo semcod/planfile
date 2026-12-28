@@ -89,7 +89,8 @@
           "worktree-guard.yaml",
           ".gitattributes",
           ".github/workflows/new-project-branch-hygiene.yml",
-          ".cache"
+          ".cache",
+          "planfile/cross_store_deps.py"
         ]
       },
       "infrastructure": {
