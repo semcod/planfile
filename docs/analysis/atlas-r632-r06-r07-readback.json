@@ -1,0 +1,120 @@
+{
+  "schema": "atlas.r632.r06-r07.readback/v1",
+  "observed_at": "2026-12-28T15:47:46+01:00",
+  "release": "Atlas r6.32",
+  "tracks": ["R06", "R07"],
+  "execution_authority": false,
+  "auto_import": false,
+  "production_hold": true,
+  "pip_commands_executed": 0,
+  "owner_repository": "semcod/planfile",
+  "source_revision": "90e09c76f40c63724d89a6e8ccd8dfa59e63aa8a",
+  "r06_package_metadata_audit": {
+    "packages": {
+      "planfile": {
+        "repo": "semcod/planfile",
+        "head": "90e09c7",
+        "tag": "v0.1.132",
+        "source_version": "0.1.132",
+        "pypi_name": "planfile",
+        "pypi_version": "0.1.132",
+        "installed": {
+          "miniconda3": "0.1.132",
+          "pyenv": "0.1.132",
+          "semcod_planfile_venv": "0.1.131",
+          "urireactor_venv": "0.1.129"
+        },
+        "finding": "miniconda3 is already on 0.1.132 (earlier 0.1.131 note is stale); residual drift remains only in isolated venvs (0.1.131 and 0.1.129)."
+      },
+      "regix": {
+        "repo": "semcod/regix",
+        "head": "7526467",
+        "tag": "v0.1.34",
+        "source_version": "0.1.34",
+        "pypi_name": "regix",
+        "pypi_version": "0.1.34",
+        "installed": {
+          "miniconda3": "0.1.15"
+        },
+        "finding": "miniconda3 lags 19 patch releases behind source/PyPI (0.1.15 vs 0.1.34)."
+      },
+      "subactor-subllm": {
+        "repo": "subactor/subllm",
+        "head": "8dd08cb",
+        "tag": "v1.14.0",
+        "source_version": "1.14.0",
+        "pypi_name": "subactor-subllm",
+        "pypi_version": "1.4.2",
+        "unrelated_pypi_name_subllm_version": "0.4.0",
+        "finding": "PyPI Trusted Publisher gap confirmed independently: distribution subactor-subllm is at 1.4.2 on PyPI vs v1.14.0 in source/tag (owner-only PyPI publisher decision; no login or publish performed)."
+      },
+      "taskinity": {
+        "repo": "taskinity/python",
+        "head": "d97b451",
+        "tag": "v0.4.5",
+        "pypi_name": "taskinity",
+        "pypi_version": "0.4.5",
+        "installed": { "pyenv": "0.4.5" }
+      },
+      "wellman": {
+        "repo": "wellmanifest/wellman",
+        "head": "dc019c5",
+        "tag": "v0.29.1",
+        "source_version": "0.29.1",
+        "pypi_name": "wellman",
+        "pypi_version": "0.29.1",
+        "installed": { "miniconda3": "0.23.3" }
+      }
+    },
+    "miniconda3_systemd_blast_radius": {
+      "unit_and_dropin_references": 154,
+      "critical_services_sample": [
+        "uritime-urtlog-api.service",
+        "subactor-hostguard.service",
+        "faktury.service",
+        "heyasa.service",
+        "willmux-https.service",
+        "subllm-cursor-api.service"
+      ],
+      "recommendation": "Never run unisolated pip install --upgrade in miniconda3; test upgrades in isolated staging venvs first."
+    }
+  },
+  "r07_oqllm_telemetry_research": {
+    "local_private_repos_present": {
+      "semcod/agent-telemetry": { "head": "31ec071", "version": "0.1.0-dev", "dirty": 0, "pytest": "120 passed, 2 skipped in 0.87s", "schema": "semcod.agent-telemetry/observation/v1" },
+      "subactor/subllm": { "head": "8dd08cb", "version": "1.14.0", "dirty": 0 },
+      "oqllm/user": { "head": "9d1a37b", "dirty": 0, "syncs_from": "http://127.0.0.1:8788/v1/usage" },
+      "oqllm/oqllm": { "head": "a79557a", "dirty": 0 },
+      "semcod/costs": { "head": "68a675b", "dirty": 0 },
+      "twinerd/twinerd": { "head": "7e55b8f", "dirty": 21 },
+      "twinerd/hostguard": { "head": "33e176e", "dirty": 0 }
+    },
+    "reusable_observation_contract": {
+      "source": "semcod/agent-telemetry/agent_telemetry/observation.py",
+      "schema": "semcod.agent-telemetry/observation/v1",
+      "token_kinds": ["input", "cached_input", "cache_write_input", "output", "reasoning_output", "total"],
+      "unknown_semantics": "count(value) accepts only non-negative int; everything else resolves to None (UNKNOWN).",
+      "non_goals": ["No session control", "No private history/prompt/cookie copying", "No second billing ledger", "No generic remote executor"]
+    },
+    "synthetic_status_view_example": {
+      "schema": "semcod.agent-telemetry/observation/v1",
+      "kind": "status_snapshot",
+      "synthetic": true,
+      "provider": "synthetic-provider",
+      "session_state": "active",
+      "model": "synthetic-model-v1",
+      "observed_at": "2026-12-28T15:47:46Z",
+      "quota_source": "official_api_header_or_unknown",
+      "quota_denominator": "requests_per_day",
+      "usage": 42,
+      "limit": null,
+      "reliability": "unknown",
+      "redacted_fields": ["tokens", "cookies", "prompts", "code_files"]
+    }
+  },
+  "not_run": [
+    "Any pip upgrade inside miniconda3 or repo virtualenvs",
+    "Any PyPI Trusted Publisher configuration or login",
+    "Any live private session read or external provider quota query"
+  ]
+}
