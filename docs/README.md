@@ -7,6 +7,7 @@ GitHub sync policy: [Main store sync architecture and campaign opt-in policy](an
 GitHub sync fleet audit: [Planfile to GitHub synchronization drift across ~/github/*/* (2026-11-21)](analysis/planfile-github-sync-fleet-audit-2026-11-21.md).
 Execution audit: [Pochodzenie wykonania i zależności zadań Planfile](analysis/agent-execution-provenance.md).
 Discovery recurrence analysis: [PLF-34929 — nawrót gotowości kolejki Coding Agenta (2026-12-13)](analysis/PLF-34929-planfile-discovery-recurrence-2026-12-13.md).
+Atlas r6.29 S07 reconciliation: [Atlas r6.29 S07 read-only Planfile reconciliation across 104 projects and 14 candidates](analysis/atlas-r629-s07-planfile-reconciliation.md).
 
 For maintained documentation navigation, start with
 [`NAVIGATION.md`](information/navigation.md). The content below is a generated
