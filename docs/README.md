@@ -8,6 +8,7 @@ GitHub sync fleet audit: [Planfile to GitHub synchronization drift across ~/gith
 Execution audit: [Pochodzenie wykonania i zależności zadań Planfile](analysis/agent-execution-provenance.md).
 Discovery recurrence analysis: [PLF-34929 — nawrót gotowości kolejki Coding Agenta (2026-12-13)](analysis/PLF-34929-planfile-discovery-recurrence-2026-12-13.md).
 Atlas r6.29 S07 reconciliation: [Atlas r6.29 S07 read-only Planfile reconciliation across 104 projects and 14 candidates](analysis/atlas-r629-s07-planfile-reconciliation.md).
+Atlas r6.32 R06/R07 audit: [Atlas r6.32 R06 package metadata audit and R07 OQLLM telemetry research](analysis/atlas-r632-r06-r07-readback.md) ([JSON](analysis/atlas-r632-r06-r07-readback.json)).
 
 For maintained documentation navigation, start with
 [`NAVIGATION.md`](information/navigation.md). The content below is a generated
