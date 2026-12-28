@@ -1,0 +1,1048 @@
+{
+  "schema": "planfile.atlas-reconciliation-audit/v1",
+  "atlas_release": "r6.29",
+  "review_label": "S07",
+  "audited_at": "2026-12-28T13:30:00+01:00",
+  "mode": "read_only_no_import",
+  "auto_import": false,
+  "execution_authority": false,
+  "import_performed": false,
+  "sdk_versions": {
+    "cli_binary": "Planfile CLI version: 0.1.132",
+    "pyenv_python3": "0.1.132",
+    "miniconda_python": "0.1.131",
+    "semcod_planfile_venv": "0.1.131",
+    "urireactor_venv": "0.1.129"
+  },
+  "canonical_projects_total": 104,
+  "canonical_proposals_total": 256,
+  "total_local_tickets_scanned": 5468,
+  "repo_states": {
+    "OK": 95,
+    "REPO_MISSING_LOCALLY": 8,
+    "NO_PLANFILE_DIR": 1
+  },
+  "canonical_summary": {
+    "existing": 242,
+    "UNKNOWN": 14
+  },
+  "existing_status_breakdown": {
+    "open": 58,
+    "done": 163,
+    "review": 7,
+    "blocked": 2,
+    "in_progress": 12
+  },
+  "existing_title_diff_count": 0,
+  "missing_repos": [
+    {
+      "repo": "heyasa/pagevm-wasm",
+      "proposals": 2
+    },
+    {
+      "repo": "onitok/onitok",
+      "proposals": 6
+    },
+    {
+      "repo": "onmykey/hid",
+      "proposals": 2
+    },
+    {
+      "repo": "oqlos/org-metadata",
+      "proposals": 1
+    },
+    {
+      "repo": "prototypowanie/atlas",
+      "proposals": 0
+    },
+    {
+      "repo": "prototypowanie/paxlet",
+      "proposals": 1
+    },
+    {
+      "repo": "prototypowanie/uripot",
+      "proposals": 1
+    },
+    {
+      "repo": "tom-sapletta-com/onlydsl",
+      "proposals": 1
+    }
+  ],
+  "no_planfile_repos": [
+    {
+      "repo": "wellmanifest/project-evidence",
+      "proposals": 0,
+      "reason": "NO_PLANFILE_DIR"
+    }
+  ],
+  "ambiguous_items": [],
+  "reconcile_items": [],
+  "absent_items": [],
+  "candidates_summary": {
+    "absent": 10,
+    "UNKNOWN": 4
+  },
+  "candidates": [
+    {
+      "repo": "semcod/testwins",
+      "count": 7,
+      "local_state": "OK",
+      "local_tickets_count": 24,
+      "counts": {
+        "absent": 7
+      }
+    },
+    {
+      "repo": "uritime/urireflect",
+      "count": 4,
+      "local_state": "REPO_MISSING_LOCALLY",
+      "local_tickets_count": null,
+      "counts": {
+        "UNKNOWN": 4
+      }
+    },
+    {
+      "repo": "maskservice/c2004",
+      "count": 3,
+      "local_state": "OK",
+      "local_tickets_count": 2383,
+      "counts": {
+        "absent": 3
+      }
+    }
+  ],
+  "per_repo": [
+    {
+      "repo": "anonflow-com/anonflow-handoff",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 1,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "cotutorial/docs",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 4,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "digitaltwin-run/artifact2dsl",
+      "proposals": 2,
+      "local_state": "OK",
+      "local_tickets_count": 3,
+      "counts": {
+        "existing": 2
+      }
+    },
+    {
+      "repo": "digitaltwin-run/twin",
+      "proposals": 2,
+      "local_state": "OK",
+      "local_tickets_count": 12,
+      "counts": {
+        "existing": 2
+      }
+    },
+    {
+      "repo": "digitaltwin-run/twin-projects",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 2,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "digitaltwin-run/twinapi",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 2,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "digitaltwin-run/twinpart",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 3,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "digitaltwin-run/twinstudio",
+      "proposals": 2,
+      "local_state": "OK",
+      "local_tickets_count": 5,
+      "counts": {
+        "existing": 2
+      }
+    },
+    {
+      "repo": "heyasa/ecosystem-hi",
+      "proposals": 2,
+      "local_state": "OK",
+      "local_tickets_count": 2,
+      "counts": {
+        "existing": 2
+      }
+    },
+    {
+      "repo": "heyasa/pagevm-wasm",
+      "proposals": 2,
+      "local_state": "REPO_MISSING_LOCALLY",
+      "local_tickets_count": null,
+      "counts": {
+        "UNKNOWN": 2
+      }
+    },
+    {
+      "repo": "moditok/moditok",
+      "proposals": 3,
+      "local_state": "OK",
+      "local_tickets_count": 3,
+      "counts": {
+        "existing": 3
+      }
+    },
+    {
+      "repo": "onitok/onitok",
+      "proposals": 6,
+      "local_state": "REPO_MISSING_LOCALLY",
+      "local_tickets_count": null,
+      "counts": {
+        "UNKNOWN": 6
+      }
+    },
+    {
+      "repo": "onmykey/atlas-audio-bridge",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 1,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "onmykey/atlas-pi-audio",
+      "proposals": 11,
+      "local_state": "OK",
+      "local_tickets_count": 11,
+      "counts": {
+        "existing": 11
+      }
+    },
+    {
+      "repo": "onmykey/hid",
+      "proposals": 2,
+      "local_state": "REPO_MISSING_LOCALLY",
+      "local_tickets_count": null,
+      "counts": {
+        "UNKNOWN": 2
+      }
+    },
+    {
+      "repo": "oqllm/oqllm",
+      "proposals": 2,
+      "local_state": "OK",
+      "local_tickets_count": 9,
+      "counts": {
+        "existing": 2
+      }
+    },
+    {
+      "repo": "oqlos/dsllm",
+      "proposals": 8,
+      "local_state": "OK",
+      "local_tickets_count": 16,
+      "counts": {
+        "existing": 8
+      }
+    },
+    {
+      "repo": "oqlos/dsllm-browser",
+      "proposals": 2,
+      "local_state": "OK",
+      "local_tickets_count": 2,
+      "counts": {
+        "existing": 2
+      }
+    },
+    {
+      "repo": "oqlos/oql-scenario",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 11,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "oqlos/oqlos",
+      "proposals": 3,
+      "local_state": "OK",
+      "local_tickets_count": 4,
+      "counts": {
+        "existing": 3
+      }
+    },
+    {
+      "repo": "oqlos/oqlos-com",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 125,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "oqlos/org-metadata",
+      "proposals": 1,
+      "local_state": "REPO_MISSING_LOCALLY",
+      "local_tickets_count": null,
+      "counts": {
+        "UNKNOWN": 1
+      }
+    },
+    {
+      "repo": "oqlos/pay",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 2,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "oqlos/pay-oqlos-com",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 60,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "oqlos/pilcd",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 1,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "oqlos/usb-adc-dfr1184",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 3,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "oqlos/usb-adc-mcp2221",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 3,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "oqlos/user",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 62,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "personauth/docs",
+      "proposals": 3,
+      "local_state": "OK",
+      "local_tickets_count": 3,
+      "counts": {
+        "existing": 3
+      }
+    },
+    {
+      "repo": "personauth/php",
+      "proposals": 2,
+      "local_state": "OK",
+      "local_tickets_count": 2,
+      "counts": {
+        "existing": 2
+      }
+    },
+    {
+      "repo": "prototypowanie/artifact-resolver",
+      "proposals": 3,
+      "local_state": "OK",
+      "local_tickets_count": 3,
+      "counts": {
+        "existing": 3
+      }
+    },
+    {
+      "repo": "prototypowanie/atlas",
+      "proposals": 0,
+      "local_state": "REPO_MISSING_LOCALLY",
+      "local_tickets_count": null,
+      "counts": {}
+    },
+    {
+      "repo": "prototypowanie/atlas-agent",
+      "proposals": 19,
+      "local_state": "OK",
+      "local_tickets_count": 22,
+      "counts": {
+        "existing": 19
+      }
+    },
+    {
+      "repo": "prototypowanie/interaction-form",
+      "proposals": 3,
+      "local_state": "OK",
+      "local_tickets_count": 4,
+      "counts": {
+        "existing": 3
+      }
+    },
+    {
+      "repo": "prototypowanie/offer-studio",
+      "proposals": 4,
+      "local_state": "OK",
+      "local_tickets_count": 4,
+      "counts": {
+        "existing": 4
+      }
+    },
+    {
+      "repo": "prototypowanie/paxlet",
+      "proposals": 1,
+      "local_state": "REPO_MISSING_LOCALLY",
+      "local_tickets_count": null,
+      "counts": {
+        "UNKNOWN": 1
+      }
+    },
+    {
+      "repo": "prototypowanie/pay-szybkawycena-pl",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 1,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "prototypowanie/szybkawycena",
+      "proposals": 7,
+      "local_state": "OK",
+      "local_tickets_count": 7,
+      "counts": {
+        "existing": 7
+      }
+    },
+    {
+      "repo": "prototypowanie/uripot",
+      "proposals": 1,
+      "local_state": "REPO_MISSING_LOCALLY",
+      "local_tickets_count": null,
+      "counts": {
+        "UNKNOWN": 1
+      }
+    },
+    {
+      "repo": "semcod/apifit",
+      "proposals": 2,
+      "local_state": "OK",
+      "local_tickets_count": 8,
+      "counts": {
+        "existing": 2
+      }
+    },
+    {
+      "repo": "semcod/complementarity",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 1,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "semcod/flowguard",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 1,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "semcod/gitev",
+      "proposals": 4,
+      "local_state": "OK",
+      "local_tickets_count": 57,
+      "counts": {
+        "existing": 4
+      }
+    },
+    {
+      "repo": "semcod/koru",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 3984,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "semcod/planfile",
+      "proposals": 2,
+      "local_state": "OK",
+      "local_tickets_count": 349,
+      "counts": {
+        "existing": 2
+      }
+    },
+    {
+      "repo": "taskinity/api",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 2,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "taskinity/docs",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 1,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "taskinity/python",
+      "proposals": 7,
+      "local_state": "OK",
+      "local_tickets_count": 10,
+      "counts": {
+        "existing": 7
+      }
+    },
+    {
+      "repo": "taskinity/www",
+      "proposals": 2,
+      "local_state": "OK",
+      "local_tickets_count": 2,
+      "counts": {
+        "existing": 2
+      }
+    },
+    {
+      "repo": "tellmesh/uri2flow",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 5,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "tellmesh/uricontrol",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 4,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "tellmesh/uriresolver",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 3,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "tellmesh/urisys",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 8,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "tellmesh/urisys-automation-lab",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 4,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "tellmesh/uritransport",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 4,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "tom-sapletta-com/onlydsl",
+      "proposals": 1,
+      "local_state": "REPO_MISSING_LOCALLY",
+      "local_tickets_count": null,
+      "counts": {
+        "UNKNOWN": 1
+      }
+    },
+    {
+      "repo": "uritime/uribus",
+      "proposals": 5,
+      "local_state": "OK",
+      "local_tickets_count": 10,
+      "counts": {
+        "existing": 5
+      }
+    },
+    {
+      "repo": "uritime/uribus-mqtt",
+      "proposals": 2,
+      "local_state": "OK",
+      "local_tickets_count": 2,
+      "counts": {
+        "existing": 2
+      }
+    },
+    {
+      "repo": "uritime/urireactor",
+      "proposals": 4,
+      "local_state": "OK",
+      "local_tickets_count": 4,
+      "counts": {
+        "existing": 4
+      }
+    },
+    {
+      "repo": "uritime/urtlog",
+      "proposals": 4,
+      "local_state": "OK",
+      "local_tickets_count": 53,
+      "counts": {
+        "existing": 4
+      }
+    },
+    {
+      "repo": "wellmanifest/atlas-agent",
+      "proposals": 3,
+      "local_state": "OK",
+      "local_tickets_count": 3,
+      "counts": {
+        "existing": 3
+      }
+    },
+    {
+      "repo": "wellmanifest/auth-lifecycle",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 4,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/autonomy",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 5,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/code-dsl",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 4,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/complementarity",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 1,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/conversation-atlas",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 3,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/conversation-protocol",
+      "proposals": 4,
+      "local_state": "OK",
+      "local_tickets_count": 4,
+      "counts": {
+        "existing": 4
+      }
+    },
+    {
+      "repo": "wellmanifest/deployment",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 6,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/docs",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 27,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/dsl",
+      "proposals": 2,
+      "local_state": "OK",
+      "local_tickets_count": 42,
+      "counts": {
+        "existing": 2
+      }
+    },
+    {
+      "repo": "wellmanifest/gesture-control",
+      "proposals": 8,
+      "local_state": "OK",
+      "local_tickets_count": 8,
+      "counts": {
+        "existing": 8
+      }
+    },
+    {
+      "repo": "wellmanifest/hostguard",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 6,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/legal-lifecycle",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 4,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/lifecycle",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 2,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/llm",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 4,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/new-project",
+      "proposals": 2,
+      "local_state": "OK",
+      "local_tickets_count": 206,
+      "counts": {
+        "existing": 2
+      }
+    },
+    {
+      "repo": "wellmanifest/nl-dsl-llm",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 4,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/nohardcode",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 15,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/offer",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 5,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/oql",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 4,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/pcb",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 4,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/policy-dsl",
+      "proposals": 4,
+      "local_state": "OK",
+      "local_tickets_count": 40,
+      "counts": {
+        "existing": 4
+      }
+    },
+    {
+      "repo": "wellmanifest/portal",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 1,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/project-evidence",
+      "proposals": 0,
+      "local_state": "NO_PLANFILE_DIR",
+      "local_tickets_count": null,
+      "counts": {}
+    },
+    {
+      "repo": "wellmanifest/project-ssot",
+      "proposals": 2,
+      "local_state": "OK",
+      "local_tickets_count": 5,
+      "counts": {
+        "existing": 2
+      }
+    },
+    {
+      "repo": "wellmanifest/saas-lifecycle",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 5,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/sch",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 4,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/scope",
+      "proposals": 7,
+      "local_state": "OK",
+      "local_tickets_count": 7,
+      "counts": {
+        "existing": 7
+      }
+    },
+    {
+      "repo": "wellmanifest/secrets",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 5,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/semver",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 1,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/ssot",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 6,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/taskand",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 4,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/twin-lifecycle",
+      "proposals": 2,
+      "local_state": "OK",
+      "local_tickets_count": 5,
+      "counts": {
+        "existing": 2
+      }
+    },
+    {
+      "repo": "wellmanifest/urg",
+      "proposals": 4,
+      "local_state": "OK",
+      "local_tickets_count": 4,
+      "counts": {
+        "existing": 4
+      }
+    },
+    {
+      "repo": "wellmanifest/uribench",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 1,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/uriprocess",
+      "proposals": 2,
+      "local_state": "OK",
+      "local_tickets_count": 9,
+      "counts": {
+        "existing": 2
+      }
+    },
+    {
+      "repo": "wellmanifest/validation-attestation",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 5,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "wellmanifest/wellm",
+      "proposals": 2,
+      "local_state": "OK",
+      "local_tickets_count": 4,
+      "counts": {
+        "existing": 2
+      }
+    },
+    {
+      "repo": "wellmanifest/wellman",
+      "proposals": 2,
+      "local_state": "OK",
+      "local_tickets_count": 49,
+      "counts": {
+        "existing": 2
+      }
+    },
+    {
+      "repo": "wellmanifest/www",
+      "proposals": 1,
+      "local_state": "OK",
+      "local_tickets_count": 10,
+      "counts": {
+        "existing": 1
+      }
+    },
+    {
+      "repo": "prototypowanie/serwis-maszynowy",
+      "proposals": 8,
+      "local_state": "OK",
+      "local_tickets_count": 9,
+      "counts": {
+        "existing": 8
+      }
+    },
+    {
+      "repo": "semcod/agent-telemetry",
+      "proposals": 8,
+      "local_state": "OK",
+      "local_tickets_count": 8,
+      "counts": {
+        "existing": 8
+      }
+    },
+    {
+      "repo": "wellmanifest/opportunity-lifecycle",
+      "proposals": 7,
+      "local_state": "OK",
+      "local_tickets_count": 7,
+      "counts": {
+        "existing": 7
+      }
+    },
+    {
+      "repo": "prototypowanie/fabless",
+      "proposals": 13,
+      "local_state": "OK",
+      "local_tickets_count": 13,
+      "counts": {
+        "existing": 13
+      }
+    }
+  ]
+}
