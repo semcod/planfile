@@ -9,6 +9,7 @@ Execution audit: [Pochodzenie wykonania i zależności zadań Planfile](analysis
 Discovery recurrence analysis: [PLF-34929 — nawrót gotowości kolejki Coding Agenta (2026-12-13)](analysis/PLF-34929-planfile-discovery-recurrence-2026-12-13.md).
 Atlas r6.29 S07 reconciliation: [Atlas r6.29 S07 read-only Planfile reconciliation across 104 projects and 14 candidates](analysis/atlas-r629-s07-planfile-reconciliation.md).
 Atlas r6.32 R06/R07 audit: [Atlas r6.32 R06 package metadata audit and R07 OQLLM telemetry research](analysis/atlas-r632-r06-r07-readback.md) ([JSON](analysis/atlas-r632-r06-r07-readback.json)).
+Atlas r6.35 K03/K04 readback: [Atlas r6.35 K03 runtime usage observation and K04 synthetic agent-telemetry qualification](analysis/atlas-r635-k03-k04-runtime-and-telemetry-readback.md) ([JSON](analysis/atlas-r635-k03-k04-runtime-and-telemetry-readback.json)).
 
 For maintained documentation navigation, start with
 [`NAVIGATION.md`](information/navigation.md). The content below is a generated
