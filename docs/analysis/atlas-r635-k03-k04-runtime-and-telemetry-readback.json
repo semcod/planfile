@@ -1,0 +1,208 @@
+{
+  "schema": "semcod.planfile.atlas-k03-k04-readback/v1",
+  "generated_at": "2026-12-28T18:15:30Z",
+  "authority": {
+    "execution_authority": false,
+    "auto_import": false,
+    "production": "HOLD",
+    "upgrades_executed": 0,
+    "real_sessions_read": 0,
+    "secrets_accessed": 0
+  },
+  "revisions": {
+    "semcod/planfile": "974e16de2dbc9afe7d791cb6981441f4f53495df",
+    "semcod/agent-telemetry": "31ec071",
+    "uritime/urireactor_untouched_foreign_ticket": "ticket-051 (K06)"
+  },
+  "k03_runtime_observation": {
+    "binaries": {
+      "/home/tom/.local/bin/planfile": {
+        "shebang": "#!/home/tom/miniconda3/bin/python",
+        "version": "0.1.132"
+      },
+      "/home/tom/.local/bin/regix": {
+        "shebang": "#!/usr/bin/python3",
+        "version": "0.1.15",
+        "source_or_pypi_reference": "0.1.34"
+      },
+      "/home/tom/.local/bin/wellman": {
+        "shebang": "#!/home/tom/.local/share/uv/tools/wellman/bin/python",
+        "version": "0.29.1"
+      }
+    },
+    "environments": {
+      "/usr/bin/python3": {
+        "regix": "0.1.15"
+      },
+      "/home/tom/miniconda3/bin/python": {
+        "planfile": "0.1.132",
+        "regix": "0.1.15",
+        "wellman": "0.23.3",
+        "subactor-subllm": "1.14.0"
+      },
+      "/home/tom/.local/share/uv/tools/wellman/bin/python": {
+        "wellman": "0.29.1"
+      },
+      "/home/tom/github/semcod/planfile/.venv/bin/python": {
+        "planfile": "0.1.131"
+      },
+      "/home/tom/github/uritime/urireactor/.venv/bin/python": {
+        "planfile": "0.1.129"
+      },
+      "/home/tom/github/heyasa/heyasa/.venv/bin/python": {
+        "wellman": "0.21.0",
+        "subactor-subllm": "1.14.0"
+      }
+    },
+    "systemd_units": [
+      {
+        "unit": "planfile-fleet-sync.timer",
+        "active": "active",
+        "service_state": "inactive",
+        "consumer": "/home/tom/github/semcod/planfile/.venv/bin/planfile (0.1.131)"
+      },
+      {
+        "unit": "planfile-platform-github-sync.timer",
+        "active": "active",
+        "service_state": "inactive",
+        "consumer": "/home/tom/github/semcod/planfile/.venv/bin/planfile (0.1.131)"
+      },
+      {
+        "unit": "onedev-agent-planfile-sync.timer",
+        "active": "active",
+        "service_state": "inactive",
+        "consumer": "/home/tom/.local/bin/planfile -> miniconda3 (0.1.132)"
+      },
+      {
+        "unit": "twinerd-planfile-sync.timer",
+        "active": "active",
+        "service_state": "inactive",
+        "consumer": "/home/tom/.local/bin/planfile -> miniconda3 (0.1.132)"
+      },
+      {
+        "unit": "c2004-koru-autonomous.service",
+        "active": "active",
+        "consumer": "pinned runtime + KORU_PLANFILE_CMD drop-in override (/home/tom/.local/bin/planfile)"
+      },
+      {
+        "unit": "heyasa.service",
+        "active": "active",
+        "consumer": "/home/tom/github/heyasa/heyasa/.venv/bin/python (wellman=0.21.0, subactor-subllm=1.14.0)"
+      },
+      {
+        "unit": "koru-lane-{lockerless-com,meshmos,oqlos-web,personauth-com}.service",
+        "active": "active",
+        "consumer": "immutable PYTHONPATH subllm release tree (5a084da241a34676b86317296a1ab5374c5cc137)"
+      },
+      {
+        "unit": "oqllm-subllm-speech.service",
+        "active": "active",
+        "consumer": "immutable PYTHONPATH subllm release tree (5d0bab58cbc2bfa8f6895d87dc0080766ab96520)"
+      }
+    ],
+    "known_drift_vs_upstream": {
+      "regix_system_and_miniconda": "0.1.15 vs 0.1.34",
+      "wellman_miniconda": "0.23.3 vs 0.29.1",
+      "wellman_heyasa_venv": "0.21.0 vs 0.29.1",
+      "planfile_repo_venv": "0.1.131 vs 0.1.132",
+      "planfile_urireactor_venv": "0.1.129 vs 0.1.132",
+      "subactor_subllm_pypi_vs_local": "1.4.2 vs 1.14.0 (from prior R06 readback)"
+    }
+  },
+  "k04_synthetic_agent_telemetry": {
+    "test_runs": {
+      "base_python3_pytest": {
+        "result": "120 passed, 2 skipped in 1.08s",
+        "skipped": [
+          "tests/test_journal.py:15 (urtlog missing)",
+          "tests/test_panel.py:12 (urtlog missing)"
+        ]
+      },
+      "project_venv_pytest": {
+        "result": "171 passed in 6.86s",
+        "skipped": []
+      }
+    },
+    "schema": "semcod.agent-telemetry/observation/v1",
+    "advice_schema": "semcod.agent-telemetry/advice/v1",
+    "synthetic_panel_sessions": [
+      {
+        "backend": "synth-lab",
+        "state": "idle",
+        "evidence": "live",
+        "total_tokens": 42
+      },
+      {
+        "backend": "synth-lab-stale",
+        "state": "unknown",
+        "evidence": "historical",
+        "total_tokens": null
+      }
+    ],
+    "board_redaction_clean": true,
+    "count_fail_closed": {
+      "str_bad": null,
+      "negative": null,
+      "bool_true": null,
+      "int_42": 42
+    },
+    "advice_limits": {
+      "continue": {
+        "advice": "continue",
+        "authority": "none",
+        "reasons": [],
+        "valid_until": 1300.0
+      },
+      "save_near_limit": {
+        "advice": "save",
+        "authority": "none",
+        "reasons": ["near_limit"],
+        "valid_until": 1300.0
+      },
+      "ask_person_limit_reached": {
+        "advice": "ask_person",
+        "authority": "none",
+        "reasons": ["limit_reached"],
+        "valid_until": 1300.0
+      },
+      "unknown_old_observation": {
+        "advice": "unknown",
+        "authority": "none",
+        "reasons": ["old_observation"],
+        "valid_until": null
+      },
+      "unknown_use_unknown": {
+        "advice": "unknown",
+        "authority": "none",
+        "reasons": ["use_unknown"],
+        "valid_until": null
+      },
+      "unknown_permission_unknown": {
+        "advice": "unknown",
+        "authority": "none",
+        "reasons": ["permission_unknown"],
+        "valid_until": null
+      }
+    },
+    "advice_budget": {
+      "continue": {
+        "advice": "continue",
+        "authority": "none",
+        "reasons": [],
+        "valid_until": null
+      },
+      "ask_person_over_budget": {
+        "advice": "ask_person",
+        "authority": "none",
+        "reasons": ["estimate_over_budget"],
+        "valid_until": null
+      },
+      "unknown_incomplete": {
+        "advice": "unknown",
+        "authority": "none",
+        "reasons": ["estimate_incomplete"],
+        "valid_until": null
+      }
+    }
+  }
+}
