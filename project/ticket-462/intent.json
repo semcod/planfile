@@ -1,0 +1,90 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-462",
+  "summary": "Add read-only DockURI operations manifest for Planfile proposal reconcile",
+  "workstream": "integration",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-462/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "operations/dockuri.json",
+    "operations/test_dockuri_manifest.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "340df9306ea2ee35e819dfaad7b2b8c2db7caad2",
+    "targetBranch": "main",
+    "outcome": "Declare closed read-only DockURI catalog manifest operations/dockuri.json binding 5 existing Planfile proposal reconcile callables without adding CAS write mutations or granting execution/import authority.",
+    "nonGoals": [
+      "Modifying planfile/proposal_reconcile.py, CLI commands, pyproject.toml, or VERSION.",
+      "Adding proposal-level CAS write adapters or granting execution/import/publication authority."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add operations/dockuri.json (wellmanifest.dockuri/manifest/v1, catalog_only_no_execution_grant, grants_execution_authority=false) and Python 3.10-compatible operations/test_dockuri_manifest.py verifying strict JSON, secret-freedom, closed schemas, and live callable runtimeRefs.",
+      "components": [
+        {
+          "name": "dockuri-manifest",
+          "paths": [
+            "operations/dockuri.json",
+            "operations/test_dockuri_manifest.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Add read-only operations/dockuri.json catalog declaring proc://semcod-planfile/.../v1 URIs."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q operations/test_dockuri_manifest.py"
+        ],
+        "evidence": "operations/dockuri.json"
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "pytest -q operations/test_dockuri_manifest.py"
+        ],
+        "evidence": "operations/test_dockuri_manifest.py"
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "pytest -q operations/test_dockuri_manifest.py tests/test_proposal_reconcile.py"
+        ],
+        "evidence": "operations/test_dockuri_manifest.py"
+      }
+    ]
+  }
+}
