@@ -1,0 +1,98 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-460",
+  "summary": "Add read-only three-way TicketProposalV1 reconciliation and return package",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P0",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-460/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/proposal_reconcile.py",
+    "tests/test_proposal_reconcile.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "53702e538d20cc97b93418e21446a72568e584a0",
+    "targetBranch": "main",
+    "outcome": "Add read-only three-way TicketProposalV1 reconciliation, incremental index, verified synthetic source diffs, and atomic no-overwrite return ZIP packaging in planfile/proposal_reconcile.py with tests in tests/test_proposal_reconcile.py.",
+    "nonGoals": [
+      "No ticket mutations, automatic imports, repository crawling, or network I/O.",
+      "No changes to planfile/reconcile.py, planfile/__init__.py, or existing modules.",
+      "No new runtime dependencies or execution authority grants."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Implement a pure-stdlib module planfile/proposal_reconcile.py reusing planfile.contracts.TicketProposalV1 for native canonical proposal_hash and dedupe_key, paired with closed snapshot validation, three-way comparison, incremental classification, verified synthetic fixture diffs, and write-exclusive return ZIP archives.",
+      "components": [
+        {
+          "name": "proposal_reconcile",
+          "paths": [
+            "planfile/proposal_reconcile.py",
+            "tests/test_proposal_reconcile.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Add new module planfile/proposal_reconcile.py exporting SNAPSHOT_SCHEMA_V1, SNAPSHOT_SCHEMA_DRAFT, REPORT_SCHEMA_V1, APPROVED_SOURCE_SCHEMA_V1, APPROVED_SOURCE_SCHEMA_DRAFT, RETURN_PACKAGE_SCHEMA_V1, canonical_digest, validate_snapshot, build_snapshot_from_proposals, compare_snapshots, incremental_index, build_change_materials, and create_return_package."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "ruff check planfile/proposal_reconcile.py tests/test_proposal_reconcile.py"
+        ],
+        "evidence": "planfile/proposal_reconcile.py"
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -v tests/test_proposal_reconcile.py"
+        ],
+        "evidence": "tests/test_proposal_reconcile.py"
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python -m pytest -q tests/test_public_contracts.py tests/test_proposal_intake.py"
+        ],
+        "evidence": "tests/test_proposal_reconcile.py"
+      },
+      {
+        "criterion": "AC-04",
+        "commands": [
+          "bash project/governance-check.sh"
+        ],
+        "evidence": "project/ticket-460/intent.json"
+      }
+    ]
+  }
+}
