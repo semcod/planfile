@@ -51,6 +51,29 @@ DIFF_PAIRS: tuple[tuple[str, str], ...] = (
     ("local", "incoming"),
 )
 MAX_FIXTURE_SOURCE_BYTES = 100_000
+UNKNOWN_REVISION = "UNKNOWN"
+IMPACT_RADAR_MARKER = "\n\n**Ticket impact radar (advisory)**"
+
+_LOCAL_STATE_MAP: dict[str, str] = {
+    "open": "OPEN",
+    "todo": "OPEN",
+    "ready": "OPEN",
+    "pending": "OPEN",
+    "in_progress": "IN_PROGRESS",
+    "in-progress": "IN_PROGRESS",
+    "active": "IN_PROGRESS",
+    "running": "IN_PROGRESS",
+    "review": "REVIEW",
+    "in_review": "REVIEW",
+    "done": "DONE",
+    "completed": "DONE",
+    "closed": "DONE",
+    "canceled": "DONE",
+    "cancelled": "DONE",
+    "blocked": "BLOCKED",
+    "waiting_input": "BLOCKED",
+    "failed": "BLOCKED",
+}
 
 _DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 _REV_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -107,13 +130,19 @@ def validate_snapshot(snapshot: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
         raise ValueError("snapshot schema")
     scope = snapshot["scope"]
     revision = snapshot["revision"]
+    complete = snapshot["complete"]
+    if type(complete) is not bool:
+        raise ValueError("snapshot metadata")
+    revision_ok = (
+        isinstance(revision, str) and _REV_RE.fullmatch(revision) is not None
+    ) or (
+        not complete and (revision is None or revision == UNKNOWN_REVISION)
+    )
     if (
-        type(snapshot["complete"]) is not bool
-        or not isinstance(scope, str)
+        not isinstance(scope, str)
         or not _ID_RE.fullmatch(scope)
         or not scope.startswith("scope://")
-        or not isinstance(revision, str)
-        or not _REV_RE.fullmatch(revision)
+        or not revision_ok
     ):
         raise ValueError("snapshot metadata")
     tickets = snapshot["tickets"]
@@ -166,7 +195,7 @@ def build_snapshot_from_proposals(
     proposals: Sequence[TicketProposalV1 | Mapping[str, Any]],
     *,
     scope: str,
-    revision: str,
+    revision: str | None,
     complete: bool = True,
     states: Mapping[str, str] | None = None,
     evidence_hashes: Mapping[str, Sequence[str]] | None = None,
@@ -493,3 +522,319 @@ def create_return_package(
         for name in sorted(files):
             archive.writestr(name, files[name])
     return manifest
+
+
+def _extract_local_proposal_dict(
+    ticket: Mapping[str, Any],
+    dedupe_key: str,
+    fallback_proposal_id: str,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    labels = ticket.get("labels") or []
+    src = ticket.get("source") if isinstance(ticket.get("source"), Mapping) else {}
+    ctx = src.get("context") if isinstance(src.get("context"), Mapping) else {}
+    labels_clean = [
+        item for item in labels if isinstance(item, str) and not item.startswith("dedupe:")
+    ]
+    source_obj: dict[str, Any] = {
+        "tool": src.get("tool") or "scope-project-projection",
+        "tool_version": src.get("version") or "0.2",
+        "finding_id": ctx.get("finding_id") or fallback_proposal_id,
+    }
+    if ctx.get("artifact_digest") is not None:
+        source_obj["artifact_digest"] = ctx.get("artifact_digest")
+    prop: dict[str, Any] = {
+        "schema": "planfile.ticket-proposal.v1",
+        "proposal_id": ctx.get("proposal_id") or fallback_proposal_id,
+        "dedupe_key": dedupe_key,
+        "name": ticket.get("name") or "",
+        "description": ticket.get("description") or "",
+        "priority": ticket.get("priority") or "medium",
+        "source": source_obj,
+        "labels": labels_clean,
+        "files": list(ticket.get("files") or []),
+        "acceptance_criteria": list(ticket.get("acceptance_criteria") or []),
+        "evidence_refs": list(ctx.get("evidence_refs") or []),
+    }
+    return prop, dict(ctx)
+
+
+def _collect_ticket_evidence_hashes(
+    repo_path: Path,
+    ticket_id: str,
+    ticket: Mapping[str, Any],
+) -> list[str]:
+    outputs = ticket.get("outputs") if isinstance(ticket.get("outputs"), Mapping) else {}
+    hashes: set[str] = set()
+    for note in outputs.get("notes") or []:
+        hashes.add(hashlib.sha256(str(note).encode("utf-8")).hexdigest())
+    for artifact in outputs.get("artifacts") or []:
+        hashes.add(canonical_digest(artifact))
+    ev_file = repo_path / ".planfile" / "evidence" / f"{ticket_id}.jsonl"
+    if ev_file.exists() and ev_file.is_file() and not ev_file.is_symlink():
+        hashes.add(hashlib.sha256(ev_file.read_bytes()).hexdigest())
+    return sorted(hashes)
+
+
+def _iter_sprint_tickets(sprint_data: Any) -> list[Mapping[str, Any]]:
+    if not isinstance(sprint_data, Mapping):
+        return []
+    raw_tickets = sprint_data.get("tickets") or {}
+    items = raw_tickets.values() if isinstance(raw_tickets, Mapping) else raw_tickets
+    return [item for item in items if isinstance(item, Mapping) and item.get("id")]
+
+
+def read_local_proposal_bindings(
+    repo_dir: str | Path,
+    incoming_proposals: Sequence[TicketProposalV1 | Mapping[str, Any]],
+    *,
+    scope: str,
+    revision: str | None = None,
+    schema: str = SNAPSHOT_SCHEMA_V1,
+) -> dict[str, Any]:
+    """Read cross-sprint Planfile bindings into validated snapshots without mutations.
+
+    Reads ``current``, ``backlog``, and archived sprints via ``PlanfileStore``
+    read-only methods only (never rebuilds indexes or writes files).
+    """
+    from planfile.core.store import PlanfileStore
+
+    incoming_validated: list[TicketProposalV1] = []
+    incoming_by_key: dict[str, tuple[TicketProposalV1, bytes]] = {}
+    for entry in incoming_proposals:
+        if isinstance(entry, TicketProposalV1):
+            proposal = TicketProposalV1.model_validate(
+                entry.model_dump(mode="json", by_alias=True)
+            )
+            raw_bytes = proposal.canonical_json().encode("utf-8")
+        elif isinstance(entry, Mapping):
+            proposal = TicketProposalV1.model_validate(dict(entry))
+            raw_bytes = json.dumps(
+                dict(entry),
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+                allow_nan=False,
+            ).encode("utf-8")
+        else:
+            raise ValueError("expected TicketProposalV1 or mapping")
+        if proposal.dedupe_key in incoming_by_key:
+            raise ValueError("duplicate identity")
+        incoming_validated.append(proposal)
+        incoming_by_key[proposal.dedupe_key] = (proposal, raw_bytes)
+
+    repo_path = Path(repo_dir)
+    rev_is_hex = isinstance(revision, str) and _REV_RE.fullmatch(revision) is not None
+    effective_rev: str | None = revision if rev_is_hex else (
+        revision if revision is None or revision == UNKNOWN_REVISION else UNKNOWN_REVISION
+    )
+    if not rev_is_hex and revision not in (None, UNKNOWN_REVISION):
+        raise ValueError("snapshot metadata")
+    incoming_complete = rev_is_hex
+    incoming_raw_map = {key: raw for key, (_, raw) in incoming_by_key.items()}
+    incoming_snap = build_snapshot_from_proposals(
+        incoming_validated,
+        scope=scope,
+        revision=effective_rev if incoming_complete else (effective_rev or UNKNOWN_REVISION),
+        complete=incoming_complete,
+        raw_payloads=incoming_raw_map,
+        schema=schema,
+    )
+
+    if not repo_path.exists() or not (repo_path / ".planfile").exists():
+        availability = "UNKNOWN" if not repo_path.exists() else "PRESENT_NO_PLANFILE"
+        empty_rev = effective_rev or UNKNOWN_REVISION
+        empty_base: dict[str, Any] = {
+            "schema": schema,
+            "scope": scope,
+            "revision": empty_rev,
+            "complete": False,
+            "tickets": [],
+        }
+        empty_local: dict[str, Any] = {
+            "schema": schema,
+            "scope": scope,
+            "revision": empty_rev,
+            "complete": False,
+            "tickets": [],
+        }
+        validate_snapshot(empty_base)
+        validate_snapshot(empty_local)
+        return {
+            "scope": scope,
+            "repo_dir": str(repo_path),
+            "availability": availability,
+            "complete": False,
+            "revision": empty_rev,
+            "base": empty_base,
+            "local": empty_local,
+            "incoming": incoming_snap,
+            "bindings": {},
+            "authority": False,
+            "auto_import": False,
+        }
+
+    store = PlanfileStore(repo_path)
+    tickets_by_id: dict[str, tuple[str, Mapping[str, Any]]] = {}
+    for summary in store.list_sprint_summaries():
+        sprint_id = str(summary["id"])
+        for ticket in _iter_sprint_tickets(store.load_sprint(sprint_id)):
+            tid = str(ticket["id"])
+            if tid not in tickets_by_id:
+                tickets_by_id[tid] = (sprint_id, ticket)
+    for ticket in _iter_sprint_tickets(store.load_backlog()):
+        tid = str(ticket["id"])
+        if tid not in tickets_by_id:
+            tickets_by_id[tid] = ("backlog", ticket)
+
+    hits_by_key: dict[str, list[tuple[str, Mapping[str, Any]]]] = {}
+    for sprint_id, ticket in tickets_by_id.values():
+        labels = ticket.get("labels") or []
+        src = ticket.get("source") if isinstance(ticket.get("source"), Mapping) else {}
+        ctx = src.get("context") if isinstance(src.get("context"), Mapping) else {}
+        dks = {
+            item[len("dedupe:"):]
+            for item in labels
+            if isinstance(item, str) and item.startswith("dedupe:")
+        }
+        pid = ctx.get("proposal_id") or ctx.get("finding_id")
+        if isinstance(pid, str) and pid:
+            dks.add(f"scope:{pid}")
+        for dk in dks:
+            if dk in incoming_by_key:
+                hits_by_key.setdefault(dk, []).append((sprint_id, ticket))
+
+    base_rows: list[dict[str, Any]] = []
+    local_rows: list[dict[str, Any]] = []
+    bindings: dict[str, dict[str, Any]] = {}
+    snapshot_complete = rev_is_hex
+
+    for dk in sorted(incoming_by_key):
+        tp_in, _ = incoming_by_key[dk]
+        hits = hits_by_key.get(dk, [])
+        if not hits:
+            continue
+        if len(hits) > 1:
+            snapshot_complete = False
+            bindings[dk] = {
+                "identity_conflict": True,
+                "matched_ticket_ids": sorted(str(h[1].get("id")) for h in hits),
+                "matched_sprints": sorted(h[0] for h in hits),
+                "local_base_delta_kind": "IDENTITY_CONFLICT",
+            }
+            continue
+
+        sprint_id, ticket = hits[0]
+        tid = str(ticket["id"])
+        raw_status = str(ticket.get("status") or "unknown").lower()
+        local_state = _LOCAL_STATE_MAP.get(raw_status, "UNKNOWN")
+        local_prop_dict, ctx = _extract_local_proposal_dict(ticket, dk, tp_in.proposal_id)
+        tp_local = TicketProposalV1.model_validate(local_prop_dict)
+        local_raw_sha = hashlib.sha256(tp_local.canonical_json().encode("utf-8")).hexdigest()
+        ev_hashes = _collect_ticket_evidence_hashes(repo_path, tid, ticket)
+
+        base_hash = ctx.get("proposal_hash") if isinstance(ctx.get("proposal_hash"), str) else None
+        base_row: dict[str, Any] | None = None
+        delta_kind = "BASE_HASH_MISSING"
+        local_gaps: list[str] = []
+        if base_hash is not None and _DIGEST_RE.fullmatch(base_hash):
+            if tp_local.proposal_hash == base_hash:
+                delta_kind = "EXACT_MATCH"
+                base_row = {
+                    "proposal_id": tp_local.proposal_id,
+                    "dedupe_key": dk,
+                    "proposal_hash": tp_local.proposal_hash,
+                    "raw_sha256": local_raw_sha,
+                    "state": "OPEN",
+                    "evidence_hashes": [],
+                    "gap_codes": [],
+                }
+            elif IMPACT_RADAR_MARKER in str(local_prop_dict["description"]):
+                stripped = dict(local_prop_dict)
+                stripped["description"] = str(local_prop_dict["description"]).split(
+                    IMPACT_RADAR_MARKER, 1
+                )[0]
+                tp_stripped = TicketProposalV1.model_validate(stripped)
+                if tp_stripped.proposal_hash == base_hash:
+                    delta_kind = "IMPACT_RADAR_ONLY"
+                    base_row = {
+                        "proposal_id": tp_stripped.proposal_id,
+                        "dedupe_key": dk,
+                        "proposal_hash": tp_stripped.proposal_hash,
+                        "raw_sha256": hashlib.sha256(
+                            tp_stripped.canonical_json().encode("utf-8")
+                        ).hexdigest(),
+                        "state": "OPEN",
+                        "evidence_hashes": [],
+                        "gap_codes": [],
+                    }
+                else:
+                    delta_kind = "LOCAL_ADAPTATION"
+                    local_gaps.append("GAP-BASE-TEXT-UNAVAILABLE")
+            else:
+                delta_kind = "LOCAL_ADAPTATION"
+                local_gaps.append("GAP-BASE-TEXT-UNAVAILABLE")
+
+            if base_row is None:
+                base_row = {
+                    "proposal_id": tp_in.proposal_id,
+                    "dedupe_key": dk,
+                    "proposal_hash": base_hash,
+                    "raw_sha256": canonical_digest({
+                        "metadata_only_base_text_unavailable": True,
+                        "proposal_hash": base_hash,
+                    }),
+                    "state": "OPEN",
+                    "evidence_hashes": [],
+                    "gap_codes": ["GAP-BASE-TEXT-UNAVAILABLE"],
+                }
+
+        if base_row is not None:
+            base_rows.append(base_row)
+        local_rows.append({
+            "proposal_id": tp_local.proposal_id,
+            "dedupe_key": dk,
+            "proposal_hash": tp_local.proposal_hash,
+            "raw_sha256": local_raw_sha,
+            "state": local_state,
+            "evidence_hashes": ev_hashes,
+            "gap_codes": local_gaps,
+        })
+        bindings[dk] = {
+            "identity_conflict": False,
+            "native_ticket_id": tid,
+            "local_sprint": sprint_id,
+            "local_status_raw": raw_status,
+            "local_base_delta_kind": delta_kind,
+            "evidence_count": len(ev_hashes),
+        }
+
+    snap_rev = effective_rev if snapshot_complete else (effective_rev or UNKNOWN_REVISION)
+    base_snap: dict[str, Any] = {
+        "schema": schema,
+        "scope": scope,
+        "revision": snap_rev,
+        "complete": snapshot_complete,
+        "tickets": base_rows,
+    }
+    local_snap: dict[str, Any] = {
+        "schema": schema,
+        "scope": scope,
+        "revision": snap_rev,
+        "complete": snapshot_complete,
+        "tickets": local_rows,
+    }
+    validate_snapshot(base_snap)
+    validate_snapshot(local_snap)
+    return {
+        "scope": scope,
+        "repo_dir": str(repo_path),
+        "availability": "PRESENT",
+        "complete": snapshot_complete,
+        "revision": snap_rev,
+        "base": base_snap,
+        "local": local_snap,
+        "incoming": incoming_snap,
+        "bindings": bindings,
+        "authority": False,
+        "auto_import": False,
+    }

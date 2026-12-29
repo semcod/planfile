@@ -1,0 +1,108 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-461",
+  "summary": "Add read-only proposal-reconcile CLI, UNKNOWN revision handling, and cross-sprint dedupe readback",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-461/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/extra_commands.py",
+    "planfile/cli/groups/proposal_reconcile.py",
+    "planfile/proposal_reconcile.py",
+    "tests/test_proposal_reconcile.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "151e1e12fa0389940264c2b889b0e8639a58322e",
+    "targetBranch": "main",
+    "outcome": "Allow revision=None or 'UNKNOWN' in incomplete snapshots, add read-only cross-sprint read_local_proposal_bindings in planfile/proposal_reconcile.py, and expose the read-only 'planfile proposal-reconcile' CLI subcommand with tests.",
+    "nonGoals": [
+      "No ticket mutations, automatic imports, index rebuilds, repository crawling, or network I/O.",
+      "No changes to planfile/reconcile.py, planfile/__init__.py, or existing ticket lifecycle APIs.",
+      "No new runtime dependencies or execution authority grants."
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 45,
+    "budgets": {
+      "maxImplementationFiles": 4,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 2,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Extend planfile/proposal_reconcile.py with UNKNOWN_REVISION handling for incomplete snapshots and a strictly read-only cross-sprint PlanfileStore reader (read_local_proposal_bindings), then wire a thin Typer CLI wrapper in planfile/cli/groups/proposal_reconcile.py registered from planfile/cli/extra_commands.py.",
+      "components": [
+        {
+          "name": "proposal_reconcile",
+          "paths": [
+            "planfile/proposal_reconcile.py",
+            "tests/test_proposal_reconcile.py"
+          ]
+        },
+        {
+          "name": "cli_proposal_reconcile",
+          "paths": [
+            "planfile/cli/groups/proposal_reconcile.py",
+            "planfile/cli/extra_commands.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Export UNKNOWN_REVISION, IMPACT_RADAR_MARKER, and read_local_proposal_bindings from planfile.proposal_reconcile; allow revision=None or 'UNKNOWN' when complete=False.",
+        "Register read-only CLI command 'planfile proposal-reconcile'."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "ruff check planfile/proposal_reconcile.py planfile/cli/groups/proposal_reconcile.py planfile/cli/extra_commands.py tests/test_proposal_reconcile.py"
+        ],
+        "evidence": "planfile/proposal_reconcile.py"
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -v tests/test_proposal_reconcile.py"
+        ],
+        "evidence": "tests/test_proposal_reconcile.py"
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python -m pytest -q tests/test_public_contracts.py tests/test_proposal_intake.py"
+        ],
+        "evidence": "tests/test_proposal_reconcile.py"
+      },
+      {
+        "criterion": "AC-04",
+        "commands": [
+          "bash project/governance-check.sh"
+        ],
+        "evidence": "project/ticket-461/intent.json"
+      }
+    ]
+  }
+}

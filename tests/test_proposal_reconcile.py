@@ -12,19 +12,26 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
+from typer.testing import CliRunner
 
+from planfile.cli.commands import _build_app
 from planfile.contracts import TicketProposalV1
+from planfile.core.store import PlanfileStore
 from planfile.proposal_reconcile import (
     APPROVED_SOURCE_SCHEMA_V1,
+    IMPACT_RADAR_MARKER,
     REPORT_SCHEMA_V1,
     RETURN_PACKAGE_SCHEMA_V1,
     SNAPSHOT_SCHEMA_DRAFT,
     SNAPSHOT_SCHEMA_V1,
+    UNKNOWN_REVISION,
     build_change_materials,
     build_snapshot_from_proposals,
     compare_snapshots,
     create_return_package,
     incremental_index,
+    read_local_proposal_bindings,
+    validate_snapshot,
 )
 
 
@@ -250,3 +257,308 @@ def test_native_ticket_proposal_v1_rejects_smuggled_authority_fields() -> None:
     bad["executor"] = "agent:unauthorized"
     with pytest.raises(ValidationError):
         build_snapshot_from_proposals([bad], scope="scope://github.com/semcod/planfile", revision="c" * 40)
+
+
+def test_incomplete_snapshot_accepts_unknown_or_none_revision() -> None:
+    scope = "scope://github.com/demo/missing"
+    for rev in (None, UNKNOWN_REVISION):
+        snap_incomplete = {
+            "schema": SNAPSHOT_SCHEMA_V1,
+            "scope": scope,
+            "revision": rev,
+            "complete": False,
+            "tickets": [],
+        }
+        assert validate_snapshot(snap_incomplete) == {}
+        report = compare_snapshots(
+            snap_incomplete,
+            snap_incomplete,
+            build_snapshot_from_proposals(
+                [_proposal_dict()],
+                scope=scope,
+                revision="d" * 40,
+                complete=True,
+            ),
+        )
+        assert report["decisions"][0]["outcome"] == "HOLD"
+        assert report["decisions"][0]["reason"] == "SNAPSHOT_INCOMPLETE"
+        assert incremental_index(
+            snap_incomplete,
+            build_snapshot_from_proposals([_proposal_dict()], scope=scope, revision="d" * 40),
+        )[0]["status"] == "UNKNOWN"
+
+        with pytest.raises(ValueError, match="snapshot metadata"):
+            validate_snapshot({
+                "schema": SNAPSHOT_SCHEMA_V1,
+                "scope": scope,
+                "revision": rev,
+                "complete": True,
+                "tickets": [],
+            })
+
+    with pytest.raises(ValueError, match="snapshot metadata"):
+        validate_snapshot({
+            "schema": SNAPSHOT_SCHEMA_V1,
+            "scope": scope,
+            "revision": "not-a-sha",
+            "complete": False,
+            "tickets": [],
+        })
+
+
+def _seed_planfile_ticket(
+    store: PlanfileStore,
+    sprint_id: str,
+    ticket_id: str,
+    proposal_dict: dict[str, Any],
+    *,
+    status: str,
+    description_override: str | None = None,
+    extra_label: str | None = None,
+) -> str:
+    tp = TicketProposalV1.model_validate(proposal_dict)
+    labels = list(proposal_dict.get("labels") or [])
+    if extra_label:
+        labels.append(extra_label)
+    labels.append(f"dedupe:{tp.dedupe_key}")
+    ticket = {
+        "id": ticket_id,
+        "name": proposal_dict["name"],
+        "status": status,
+        "priority": proposal_dict["priority"],
+        "sprint": sprint_id,
+        "description": (
+            description_override
+            if description_override is not None
+            else proposal_dict.get("description", "")
+        ),
+        "labels": labels,
+        "files": list(proposal_dict.get("files") or []),
+        "acceptance_criteria": list(proposal_dict.get("acceptance_criteria") or []),
+        "source": {
+            "tool": proposal_dict["source"]["tool"],
+            "version": proposal_dict["source"]["tool_version"],
+            "context": {
+                "proposal_id": tp.proposal_id,
+                "finding_id": proposal_dict["source"]["finding_id"],
+                "proposal_hash": tp.proposal_hash,
+                "evidence_refs": list(proposal_dict.get("evidence_refs") or []),
+            },
+        },
+        "outputs": {"notes": ["checked"], "artifacts": []},
+    }
+    if sprint_id == "backlog":
+        bl = store.load_backlog() or {"tickets": {}}
+        bl.setdefault("tickets", {})[ticket_id] = ticket
+        store.save_backlog(bl)
+    else:
+        sp = store.load_sprint(sprint_id) or {"id": sprint_id, "name": sprint_id, "status": "active", "tickets": {}}
+        sp.setdefault("tickets", {})[ticket_id] = ticket
+        store.save_sprint(sprint_id, sp)
+    return tp.proposal_hash
+
+
+def _snapshot_tree_digests(root: Path) -> dict[str, str]:
+    return {
+        str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sorted(root.rglob("*"))
+        if p.is_file()
+    }
+
+
+def test_read_local_proposal_bindings_cross_sprint_and_unknown_repo(tmp_path: Path) -> None:
+    scope = "scope://github.com/semcod/demo"
+    rev = "e" * 40
+    repo_dir = tmp_path / "demo"
+    repo_dir.mkdir()
+    store = PlanfileStore(repo_dir)
+    store.init()
+
+    p_exact = _proposal_dict(proposal_id="semcod/demo/t-1", dedupe_key="scope:semcod/demo/t-1")
+    p_exact["description"] = "Exact baseline description."
+    p_radar = _proposal_dict(proposal_id="semcod/demo/t-2", dedupe_key="scope:semcod/demo/t-2")
+    p_radar["description"] = "Radar baseline description."
+    p_adapt = _proposal_dict(proposal_id="semcod/demo/t-3", dedupe_key="scope:semcod/demo/t-3")
+    p_adapt["description"] = "Adapt baseline description."
+
+    _seed_planfile_ticket(store, "current", "PLF-001", p_exact, status="open")
+    _seed_planfile_ticket(
+        store,
+        "history-2026-12-24",
+        "PLF-002",
+        p_radar,
+        status="done",
+        description_override=p_radar["description"] + IMPACT_RADAR_MARKER + "\n\n- Score: `40/100`",
+    )
+    _seed_planfile_ticket(
+        store,
+        "backlog",
+        "PLF-003",
+        p_adapt,
+        status="open",
+        description_override="Locally rewritten scope.",
+    )
+
+    before_tree = _snapshot_tree_digests(repo_dir / ".planfile")
+
+    incoming_exact = copy.deepcopy(p_exact)
+    incoming_exact["priority"] = "critical"
+    incoming_radar = copy.deepcopy(p_radar)
+    incoming_radar["priority"] = "critical"
+    incoming_adapt = copy.deepcopy(p_adapt)
+    incoming_adapt["priority"] = "critical"
+
+    res = read_local_proposal_bindings(
+        repo_dir,
+        [incoming_exact, incoming_radar, incoming_adapt],
+        scope=scope,
+        revision=rev,
+    )
+    after_tree = _snapshot_tree_digests(repo_dir / ".planfile")
+    assert after_tree == before_tree
+    assert res["availability"] == "PRESENT"
+    assert res["complete"] is True
+    assert res["bindings"]["scope:semcod/demo/t-1"]["local_base_delta_kind"] == "EXACT_MATCH"
+    assert res["bindings"]["scope:semcod/demo/t-2"]["local_base_delta_kind"] == "IMPACT_RADAR_ONLY"
+    assert res["bindings"]["scope:semcod/demo/t-2"]["local_sprint"] == "history-2026-12-24"
+    assert res["bindings"]["scope:semcod/demo/t-3"]["local_base_delta_kind"] == "LOCAL_ADAPTATION"
+    assert res["bindings"]["scope:semcod/demo/t-3"]["local_sprint"] == "backlog"
+
+    report = compare_snapshots(res["base"], res["local"], res["incoming"])
+    by_id = {d["proposal_id"]: d for d in report["decisions"]}
+    assert by_id["semcod/demo/t-1"]["outcome"] == "REVIEW_UPDATE"
+    assert by_id["semcod/demo/t-2"]["outcome"] == "HOLD"
+    assert by_id["semcod/demo/t-2"]["reason"] == "ACTIVE_OR_DONE_READBACK_REQUIRED"
+    assert by_id["semcod/demo/t-3"]["outcome"] == "HOLD"
+    assert by_id["semcod/demo/t-3"]["reason"] == "BOTH_CHANGED_REVIEW_REQUIRED"
+
+    missing = read_local_proposal_bindings(
+        tmp_path / "does-not-exist",
+        [incoming_exact],
+        scope=scope,
+        revision=None,
+    )
+    assert missing["availability"] == "UNKNOWN"
+    assert missing["complete"] is False
+    assert missing["revision"] == UNKNOWN_REVISION
+    miss_report = compare_snapshots(missing["base"], missing["local"], missing["incoming"])
+    assert miss_report["decisions"][0]["outcome"] == "HOLD"
+    assert miss_report["decisions"][0]["reason"] == "SNAPSHOT_INCOMPLETE"
+
+
+def test_cli_proposal_reconcile_snapshot_project_and_errors(tmp_path: Path) -> None:
+    runner = CliRunner()
+    app = _build_app()
+
+    base_path = tmp_path / "base.json"
+    local_path = tmp_path / "local.json"
+    inc_path = tmp_path / "incoming.json"
+    base_path.write_text(json.dumps(_snap(_row("1", "a"))), encoding="utf-8")
+    local_path.write_text(json.dumps(_snap(_row("1", "a"))), encoding="utf-8")
+    inc_path.write_text(json.dumps(_snap(_row("1", "b"))), encoding="utf-8")
+
+    res_json = runner.invoke(
+        app,
+        [
+            "proposal-reconcile",
+            "--base",
+            str(base_path),
+            "--local",
+            str(local_path),
+            "--incoming",
+            str(inc_path),
+        ],
+    )
+    assert res_json.exit_code == 0, res_json.output
+    parsed = json.loads(res_json.output)
+    assert parsed["schema"] == REPORT_SCHEMA_V1
+    assert parsed["decisions"][0]["outcome"] == "REVIEW_UPDATE"
+    assert parsed["authority"] is False
+
+    res_jsonl = runner.invoke(
+        app,
+        [
+            "proposal-reconcile",
+            "--base",
+            str(base_path),
+            "--local",
+            str(local_path),
+            "--incoming",
+            str(inc_path),
+            "--jsonl",
+        ],
+    )
+    assert res_jsonl.exit_code == 0, res_jsonl.output
+    lines = [json.loads(line) for line in res_jsonl.output.splitlines() if line.strip()]
+    assert len(lines) == 1
+    assert lines[0]["outcome"] == "REVIEW_UPDATE"
+
+    zip_path = tmp_path / "return.zip"
+    res_zip = runner.invoke(
+        app,
+        [
+            "proposal-reconcile",
+            "--base",
+            str(base_path),
+            "--local",
+            str(local_path),
+            "--incoming",
+            str(inc_path),
+            "--return-package",
+            str(zip_path),
+        ],
+    )
+    assert res_zip.exit_code == 0, res_zip.output
+    assert zip_path.exists()
+    res_zip_dup = runner.invoke(
+        app,
+        [
+            "proposal-reconcile",
+            "--base",
+            str(base_path),
+            "--local",
+            str(local_path),
+            "--incoming",
+            str(inc_path),
+            "--return-package",
+            str(zip_path),
+        ],
+    )
+    assert res_zip_dup.exit_code == 1
+
+    # Project read-only mode against missing repo -> UNKNOWN / HOLD
+    proposals_path = tmp_path / "proposals.json"
+    proposals_path.write_text(json.dumps([_proposal_dict()]), encoding="utf-8")
+    res_proj = runner.invoke(
+        app,
+        [
+            "proposal-reconcile",
+            "--project",
+            str(tmp_path / "missing-repo"),
+            "--scope",
+            "scope://github.com/semcod/missing",
+            "--incoming",
+            str(proposals_path),
+        ],
+    )
+    assert res_proj.exit_code == 0, res_proj.output
+    proj_report = json.loads(res_proj.output)
+    assert proj_report["decisions"][0]["outcome"] == "HOLD"
+    assert proj_report["decisions"][0]["reason"] == "SNAPSHOT_INCOMPLETE"
+
+    # Mutually exclusive flags rejected
+    res_bad = runner.invoke(
+        app,
+        [
+            "proposal-reconcile",
+            "--project",
+            str(tmp_path),
+            "--scope",
+            "scope://github.com/semcod/demo",
+            "--base",
+            str(base_path),
+            "--incoming",
+            str(proposals_path),
+        ],
+    )
+    assert res_bad.exit_code == 1
