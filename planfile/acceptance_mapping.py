@@ -71,8 +71,9 @@ def _is_positive_int(value: Any) -> bool:
 def _parse_utc(value: Any) -> datetime.datetime | None:
     if not isinstance(value, str) or not _RFC3339_UTC_RE.fullmatch(value):
         return None
+    normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
     try:
-        dt = datetime.datetime.fromisoformat(value)
+        dt = datetime.datetime.fromisoformat(normalized)
     except ValueError:
         return None
     if dt.tzinfo is None:
