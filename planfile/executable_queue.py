@@ -141,6 +141,12 @@ def _check_autonomy_and_goal(ticket: Ticket | Mapping[str, Any]) -> tuple[str, s
             if lbl.startswith("needs-human"):
                 return lbl, "human_owned"
 
+        from planfile.autonomous_intake import autonomous_intake_skip_reason
+
+        intake_reason, intake_category = autonomous_intake_skip_reason(ticket)
+        if intake_reason:
+            return intake_reason, intake_category
+
     goal = (os.environ.get("CURRENT_GOAL") or "").strip()
     if goal:
         domain = goal.split(".")[0].lower()

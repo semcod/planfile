@@ -536,6 +536,98 @@ def create_ticket_table(tickets, gh_repo: str = "") -> Table:
         table.add_row(t.id, ext_str, f'[{sc}]{status_val}[/{sc}]', f'[{pc}]{t.priority}[/{pc}]', t.name, ', '.join(t.labels) if t.labels else '', source_str)
     return table
 
+def _unwrap_opt(val):
+    return val.default if hasattr(val, "default") else val
+
+
+def _parse_autonomous_intake_options(
+    autonomous_intake_raw: str | None,
+    repository: str | None,
+    executor: str | None,
+    operation: str | None,
+    *,
+    files: list[str] | None = None,
+    criteria: list[str] | None = None,
+    description: str | None = None,
+    name: str | None = None,
+) -> tuple[dict | None, dict | None]:
+    """Parse optional autonomous coding intake CLI flags without synthesizing authority."""
+    import json as _json
+    from pathlib import Path as _Path
+
+    raw = _unwrap_opt(autonomous_intake_raw)
+    repo = _unwrap_opt(repository)
+    exec_name = _unwrap_opt(executor)
+    op_name = _unwrap_opt(operation)
+    if raw is None and repo is None and exec_name is None and op_name is None:
+        return None, None
+
+    intake: dict = {}
+    if raw is not None:
+        text = str(raw).strip()
+        if text.startswith("@"):
+            payload_text = _Path(text[1:]).read_text(encoding="utf-8")
+        else:
+            payload_text = text
+        parsed = _json.loads(payload_text)
+        if not isinstance(parsed, dict):
+            raise typer.BadParameter(
+                "autonomous intake payload must be a JSON object",
+                param_hint="--autonomous-intake",
+            )
+        intake.update(parsed)
+
+    if repo is not None:
+        intake["repository"] = str(repo).strip()
+    if exec_name is not None or op_name is not None:
+        route = dict(intake["route"]) if isinstance(intake.get("route"), dict) else {}
+        if exec_name is not None:
+            route["executor"] = str(exec_name).strip()
+        if op_name is not None:
+            route["operation"] = str(op_name).strip()
+        intake["route"] = route
+    if files:
+        intake.setdefault("scope", list(files))
+    if criteria:
+        intake.setdefault("successCriteria", list(criteria))
+    if "goal" not in intake:
+        goal_text = (description or name or "").strip()
+        if goal_text:
+            intake["goal"] = goal_text
+
+    executor_payload: dict | None = None
+    if exec_name is not None:
+        executor_payload = {
+            "kind": "autonomous_coding",
+            "mode": "automatic",
+            "handler": str(exec_name).strip(),
+        }
+    return intake, executor_payload
+
+
+def _print_autonomous_admission(ticket) -> None:
+    outputs = getattr(ticket, "outputs", None)
+    record = getattr(outputs, "autonomous_admission", None) if outputs is not None else None
+    if not isinstance(record, dict):
+        return
+    decision = record.get("decision", "unknown")
+    reasons = record.get("reasons") or []
+    missing = record.get("missing_fields") or []
+    if record.get("admitted"):
+        console.print(
+            f"[green]✓[/green] Autonomous intake: {decision} "
+            f"(rev={record.get('revision')}, admissions={record.get('admission_count')})"
+        )
+    else:
+        detail = f"reasons={','.join(reasons)}" if reasons else "reasons=none"
+        if missing:
+            detail += f" missing={','.join(missing)}"
+        console.print(
+            f"[yellow]⚠[/yellow] Autonomous intake: {decision} "
+            f"(rev={record.get('revision')}, {detail}, grants_dispatch_authority=false)"
+        )
+
+
 def ticket_create(
     name: str = typer.Argument(..., help="Ticket name"),
     priority: str = typer.Option(
@@ -548,6 +640,21 @@ def ticket_create(
     description: str = typer.Option("", "-d", "--description"),
     files: list[str] | None = typer.Option(
         None, "--files", help="File(s) associated with this ticket"
+    ),
+    criteria: list[str] | None = typer.Option(
+        None, "-c", "--criteria", help="Success/acceptance criteria (repeatable)"
+    ),
+    autonomous_intake: str | None = typer.Option(
+        None, "--autonomous-intake", help="Autonomous coding intake JSON string or @file.json"
+    ),
+    repository: str | None = typer.Option(
+        None, "--repository", help="Target repository owner/name for autonomous intake"
+    ),
+    executor: str | None = typer.Option(
+        None, "--executor", help="Target autonomous executor handler"
+    ),
+    operation: str | None = typer.Option(
+        None, "--operation", help="Target autonomous operation name"
     ),
     integration: list[str] | None = typer.Option(
         None, "-i", "--integration", help="Integration(s) to sync with (e.g., github, gitlab)"
@@ -584,6 +691,7 @@ def ticket_create(
 ) -> None:
     """Create a new ticket."""
     from planfile import Planfile, TicketSource
+    from planfile.core.models.ticket import TicketExecutor, TicketInputs
     from planfile.integrations.config import IntegrationConfig
 
     if dedupe_key is not None and not dedupe_key.strip():
@@ -609,6 +717,18 @@ def ticket_create(
         )
         return
     pf = Planfile.auto_discover()
+    criteria_list = list(_unwrap_opt(criteria) or [])
+    files_list = list(_unwrap_opt(files) or [])
+    intake_payload, executor_payload = _parse_autonomous_intake_options(
+        autonomous_intake,
+        repository,
+        executor,
+        operation,
+        files=files_list or None,
+        criteria=criteria_list or None,
+        description=description,
+        name=name,
+    )
     ticket_data = {
         "name": name,
         "priority": priority,
@@ -617,10 +737,16 @@ def ticket_create(
         "labels": list(label) if label else [],
         "description": description,
     }
-    if files:
-        ticket_data["files"] = list(files)
+    if files_list:
+        ticket_data["files"] = files_list
+    if criteria_list:
+        ticket_data["acceptance_criteria"] = criteria_list
     if harness is not None:
         ticket_data["harness"] = harness
+    if intake_payload is not None:
+        ticket_data["inputs"] = TicketInputs(autonomous_intake=intake_payload)
+    if executor_payload is not None:
+        ticket_data["executor"] = TicketExecutor(**executor_payload)
 
     # A GitHub-bound checkout without any integration: under the default
     # ``configure`` policy, enable GitHub for its origin first, so this ticket and
@@ -704,6 +830,7 @@ def ticket_create(
     )
     action = "Created" if created else "Reused"
     console.print(f"[green]✓[/green] {action} {ticket.id}: {ticket.name}")
+    _print_autonomous_admission(ticket)
     # Still local-only after ``configure`` (it could not or would not change an
     # existing integration choice): say so, as under ``warn``.
     if local_only_repository and local_only_policy in ("warn", "configure"):
@@ -994,7 +1121,7 @@ def _emit_transition(pf, action, ticket, **details):
         pass
 
 
-def ticket_update(ticket_id: str=typer.Argument(..., help='Ticket ID'), status: str | None=typer.Option(None, help='New status'), priority: str | None=typer.Option(None, '-p', '--priority'), name: str | None=typer.Option(None, help='New name'), description: str | None=typer.Option(None, '-d', '--description', help='New description (replaces existing)'), note: str | None=typer.Option(None, '-n', '--note', help='Append a note to outputs.notes (additive, does NOT replace description)'), sync: bool | None=typer.Option(None, '--sync/--no-sync', help='Auto-sync to configured integrations after update (defaults to local-only; prints a notice for synced tickets unless --no-sync is set)'), sync_dry_run: bool=typer.Option(False, '--sync-dry-run', help='Preview sync without making changes'), harness: str | None=typer.Option(None, '--harness', help='Planned execution harness identifier')) -> None:
+def ticket_update(ticket_id: str=typer.Argument(..., help='Ticket ID'), status: str | None=typer.Option(None, help='New status'), priority: str | None=typer.Option(None, '-p', '--priority'), name: str | None=typer.Option(None, help='New name'), description: str | None=typer.Option(None, '-d', '--description', help='New description (replaces existing)'), note: str | None=typer.Option(None, '-n', '--note', help='Append a note to outputs.notes (additive, does NOT replace description)'), files: list[str] | None=typer.Option(None, '--files', help='File(s) associated with this ticket'), criteria: list[str] | None=typer.Option(None, '-c', '--criteria', help='Success/acceptance criteria (repeatable)'), autonomous_intake: str | None=typer.Option(None, '--autonomous-intake', help='Autonomous coding intake JSON string or @file.json'), repository: str | None=typer.Option(None, '--repository', help='Target repository owner/name for autonomous intake'), executor: str | None=typer.Option(None, '--executor', help='Target autonomous executor handler'), operation: str | None=typer.Option(None, '--operation', help='Target autonomous operation name'), sync: bool | None=typer.Option(None, '--sync/--no-sync', help='Auto-sync to configured integrations after update (defaults to local-only; prints a notice for synced tickets unless --no-sync is set)'), sync_dry_run: bool=typer.Option(False, '--sync-dry-run', help='Preview sync without making changes'), harness: str | None=typer.Option(None, '--harness', help='Planned execution harness identifier')) -> None:
     """Update ticket fields. `--note` appends without replacing other fields.
 
     Explicit --no-sync on a completed ticket records local-only intent and
@@ -1003,6 +1130,8 @@ def ticket_update(ticket_id: str=typer.Argument(..., help='Ticket ID'), status: 
     """
     from planfile import Planfile
     sync = sync.default if hasattr(sync, 'default') else sync
+    files_list = list(_unwrap_opt(files) or [])
+    criteria_list = list(_unwrap_opt(criteria) or [])
     pf = Planfile.auto_discover()
     updates = {}
     if status:
@@ -1015,10 +1144,39 @@ def ticket_update(ticket_id: str=typer.Argument(..., help='Ticket ID'), status: 
         updates['description'] = description
     if harness is not None:
         updates['harness'] = harness
+    if files_list:
+        updates['files'] = files_list
+    if criteria_list:
+        updates['acceptance_criteria'] = criteria_list
+    intake_patch, executor_payload = _parse_autonomous_intake_options(
+        autonomous_intake,
+        repository,
+        executor,
+        operation,
+        files=files_list or None,
+        criteria=criteria_list or None,
+        description=description,
+        name=name,
+    )
     current = None
+    if intake_patch is not None or executor_payload is not None:
+        current = pf.get_ticket(ticket_id)
+        if current is None:
+            console.print(f'[red]✗[/red] Ticket {ticket_id} not found.')
+            raise typer.Exit(1)
+        if intake_patch is not None:
+            base_inputs = current.inputs.model_dump(mode='json', exclude_none=True) if current.inputs else {}
+            existing_intake = dict(base_inputs.get('autonomous_intake') or {}) if isinstance(base_inputs.get('autonomous_intake'), dict) else {}
+            if isinstance(intake_patch.get('route'), dict) and isinstance(existing_intake.get('route'), dict):
+                intake_patch['route'] = {**existing_intake['route'], **intake_patch['route']}
+            base_inputs['autonomous_intake'] = {**existing_intake, **intake_patch}
+            updates['inputs'] = base_inputs
+        if executor_payload is not None:
+            updates['executor'] = executor_payload
     if note:
         # Read the ticket first so we can append to its existing notes.
-        current = pf.get_ticket(ticket_id)
+        if current is None:
+            current = pf.get_ticket(ticket_id)
         if current is None:
             console.print(f'[red]✗[/red] Ticket {ticket_id} not found.')
             raise typer.Exit(1)
@@ -1052,6 +1210,7 @@ def ticket_update(ticket_id: str=typer.Argument(..., help='Ticket ID'), status: 
         console.print(f'[red]✗[/red] Ticket {ticket_id} not found.')
         raise typer.Exit(1)
     console.print(f'[green]✓[/green] Updated {ticket.id}')
+    _print_autonomous_admission(ticket)
     _emit_transition(pf, 'update', ticket, note=note)
 
     if sync is True:

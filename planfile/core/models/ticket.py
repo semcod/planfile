@@ -384,6 +384,9 @@ class TicketInputs(BaseModel):
     # Structured process contract. Legacy clients may still embed v1 in the
     # description; governed v2 tickets use this field as the authority.
     process_manifest: dict[str, Any] | None = None
+    # Explicit autonomous coding ticket intake payload (wellmanifest/autonomy).
+    # None keeps legacy, human, and non-coding tickets completely unchanged.
+    autonomous_intake: dict[str, Any] | None = None
 
     @model_serializer(mode="wrap")
     def serialize_inputs(self, handler):
@@ -397,6 +400,7 @@ class TicketInputs(BaseModel):
             "provider", "patch_mode", "promotion_mode", "worktree",
             "max_patch_attempts", "verify_command", "verify_profile",
             "max_verify_retries", "allowed_tests", "health_refactor",
+            "autonomous_intake",
         ):
             if getattr(self, key) is None:
                 data.pop(key, None)
@@ -410,6 +414,7 @@ class TicketOutputs(BaseModel):
     notes: list[str] = Field(default_factory=list)
     result: Any = None
     completion_receipt: dict[str, Any] | None = None
+    autonomous_admission: dict[str, Any] | None = None
 
 
 class PriorityWriteReceipt(BaseModel):
