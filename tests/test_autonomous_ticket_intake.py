@@ -488,14 +488,13 @@ def test_parity_with_canonical_autonomy_cli_when_present() -> None:
         _valid_intake(ticketId="PLF-103", revision=2, scope=["planfile/autonomous_intake.py"]),
     ]
     probe = validate_via_canonical_autonomy_cli(cases[0])
-    if probe is None:
-        pytest.skip("Sibling wellmanifest/autonomy checkout is not available")
-    for doc in cases:
-        local = admit_intake_document(doc).to_dict()
-        canonical = validate_via_canonical_autonomy_cli(doc)
-        assert canonical is not None
-        assert local == canonical
-    # Also confirm build_intake_document never synthesizes operation on bare executor.
+    if probe is not None:
+        for doc in cases:
+            local = admit_intake_document(doc).to_dict()
+            canonical = validate_via_canonical_autonomy_cli(doc)
+            assert canonical is not None
+            assert local == canonical
+    # Always verify build_intake_document never synthesizes operation on bare executor.
     built = build_intake_document({
         "id": "PLF-104",
         "name": "No op",
