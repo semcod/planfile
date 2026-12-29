@@ -98,6 +98,7 @@ ignore = ["E501", "B008"]
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]
+".governance/**" = ["B007", "B023", "B905", "C420", "E402", "E701", "E702", "E731", "F401", "F402", "F841", "I001", "UP022", "UP035", "UP037"]
 
 [tool.mypy]
 python_version = "3.10"
@@ -115,14 +116,15 @@ warn_unreachable = true
 strict_equality = true
 
 [tool.wellmanifest]
-standard = "0.20.162"
-revision = "8e6b51dc91a2ac7e1e771908e0fac5e12da0b9a0"
+standard = "0.20.187"
+revision = "e7895913f0be893087defc5517ccdee5f36a7b0f"
 gate = "project/governance-check.sh"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-v --tb=short -p wellmanifest_governance"
 pythonpath = ["."]
+tmp_path_retention_policy = "none"
 
 [tool.black]
 line-length = 100
