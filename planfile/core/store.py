@@ -3400,6 +3400,18 @@ class Store(StoreFileMixin, TicketStoreMixin):
         if not str(reason or "").strip():
             raise ValueError("evidence_reason_required")
 
+        from planfile.core.models.ticket import (
+            CRITERION_ACCEPTANCE_COLLECTION,
+            RUN_EVENT_COLLECTION,
+            CriterionAcceptanceRecord,
+            TicketRunEvent,
+        )
+
+        if collection == CRITERION_ACCEPTANCE_COLLECTION and (
+            not isinstance(expected_updated_at, str) or not expected_updated_at.strip()
+        ):
+            raise ValueError("criterion_acceptance_expected_updated_at_required")
+
         with self.mutation_lock():
             index_was_current = self._begin_index_mutation()
             # Do not wait for a disposable-index rebuild while holding the
@@ -3408,7 +3420,6 @@ class Store(StoreFileMixin, TicketStoreMixin):
             current = self.get_ticket(ticket_id, repair_index=False)
             if current is None:
                 return None, False
-            from planfile.core.models.ticket import RUN_EVENT_COLLECTION, TicketRunEvent
 
             run_event = collection == RUN_EVENT_COLLECTION
             if run_event:
@@ -3421,6 +3432,42 @@ class Store(StoreFileMixin, TicketStoreMixin):
                     for item in current.execution_events or []
                 ]
             else:
+                if collection == CRITERION_ACCEPTANCE_COLLECTION:
+                    record = CriterionAcceptanceRecord.model_validate(evidence)
+                    if key != record.nonce:
+                        raise ValueError("criterion_acceptance_idempotency_nonce_mismatch")
+                    criteria_digests = {
+                        hashlib.sha256(item.encode("utf-8")).hexdigest()
+                        for item in (current.acceptance_criteria or [])
+                        if isinstance(item, str) and item.strip()
+                    }
+                    if record.criterion_sha256 not in criteria_digests:
+                        raise ValueError("criterion_acceptance_text_not_found_in_ticket")
+                    from planfile.acceptance_mapping import (
+                        _canonical_sha256,
+                        _resolve_ticket_scope,
+                    )
+
+                    ticket_scope = _resolve_ticket_scope(current.model_dump(mode="json"))
+                    if ticket_scope is not None and record.scope != ticket_scope:
+                        raise ValueError("criterion_acceptance_scope_mismatch")
+                    expected_receipt = {
+                        "isolated_projection_only": True,
+                        "ticket_id": ticket_id,
+                        "criterion_id": record.criterion_id,
+                        "criterion_version": record.criterion_version,
+                        "criterion_sha256": record.criterion_sha256,
+                        "evidence_sha256": record.evidence_sha256,
+                        "merge_commit": record.merge_commit,
+                        "attestation_id": record.attestation_id,
+                        "decision_ref": record.decision_ref,
+                        "reviewer_actor": record.reviewer_actor,
+                        "scope": record.scope,
+                        "decided_at": record.decided_at,
+                    }
+                    if record.receipt_digest != _canonical_sha256(expected_receipt):
+                        raise ValueError("criterion_acceptance_receipt_digest_mismatch")
+                    evidence = record.model_dump(mode="json", exclude_none=True)
                 result = current.outputs.result if current.outputs else None
                 if result is None:
                     result = {}
