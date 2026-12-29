@@ -14,7 +14,9 @@
     "project/TICKETS.md",
     "docs/README.md",
     "docs/analysis/atlas-r669-p0b-admission-qualification.json",
-    "docs/analysis/atlas-r669-p0b-admission-qualification.md"
+    "docs/analysis/atlas-r669-p0b-admission-qualification.md",
+    "docs/analysis/atlas-r669-readback.json",
+    "docs/analysis/atlas-r669-readback.md"
   ],
   "forbiddenPaths": [
     "project/ticket-*/user-*.md"

@@ -15,6 +15,7 @@ Documentation only; the reported defects are fixed under separate tickets.
 
 - [x] AC-01: Exact versions, commands, results and `NOT_RUN` cases are recorded.
 - [x] AC-02: Disposable stores only; no live queue write and no acceptance claimed.
+- [x] AC-03: One r6.69 readback covers the base, P0-B, P1 and UR-01 with separate statuses.
 
 ## Tracking boundary
 
