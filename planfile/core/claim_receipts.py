@@ -12,6 +12,7 @@ from typing import Any
 
 from filelock import FileLock
 
+from planfile.autonomous_intake import ensure_autonomous_admission
 from planfile.core.fastio import _atomic_write_text
 from planfile.core.models import Ticket, TicketExecution
 from planfile.sync.state import _canonical_identity_path, _discover_repository
@@ -351,6 +352,9 @@ def claim_ticket_with_receipt(
                     )
                 ):
                     raise ClaimConflictError("ticket_already_claimed")
+
+            # A claim without a lease changes no execution state the store could gate on.
+            ensure_autonomous_admission(ticket)
 
             lease_expires_at = now + timedelta(seconds=lease_seconds) if lease_seconds else None
             execution = pf._merge_model(

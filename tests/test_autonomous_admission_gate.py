@@ -1,0 +1,201 @@
+"""Held autonomous tickets cannot enter execution, and intake JSON is strict (ticket-473)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+import typer
+from fastapi.testclient import TestClient
+from typer.testing import CliRunner
+
+from planfile import Planfile, TicketExecution
+from planfile.api import server as api_server
+from planfile.autonomous_intake import (
+    INVALID_DOCUMENT_STRUCTURE,
+    AutonomousAdmissionError,
+    StrictIntakeJsonError,
+    admit_intake_document,
+    strict_intake_json_loads,
+)
+from planfile.cli.groups.ticket import register_ticket_commands
+from planfile.client import PlanfileClient
+from planfile.core import ticket_radar as radar
+
+VALID = {
+    "repository": "semcod/planfile",
+    "route": {"executor": "subactor-coding-agent", "operation": "code_implementation"},
+    "goal": "Refuse execution of held tickets",
+    "scope": ["planfile/autonomous_intake.py"],
+    "successCriteria": ["A held ticket is never claimed"],
+}
+HELD = {key: VALID[key] for key in ("repository", "route", "goal")}
+DUPLICATE = '{"goal": "first", ' + json.dumps(VALID)[1:]
+NAN = json.dumps({**VALID, "note": float("nan")})
+
+
+@pytest.fixture()
+def pf(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("PLANFILE_DISABLE_INDEX_MAINTENANCE", "1")
+    # The queue filter switch must not open the execution gate.
+    monkeypatch.setenv("PLANFILE_NO_AUTONOMY_FILTER", "1")
+    monkeypatch.setattr(
+        radar, "_bundle", Mock(side_effect=FileNotFoundError("optional producer absent"))
+    )
+    planfile = Planfile(str(tmp_path))
+    planfile.store.init()
+    monkeypatch.setattr(Planfile, "auto_discover", classmethod(lambda cls, *a, **k: planfile))
+    monkeypatch.setattr(api_server, "get_planfile", lambda: planfile)
+    return planfile
+
+
+@pytest.fixture()
+def cli():
+    app = typer.Typer()
+    register_ticket_commands(app)
+    return lambda *args: CliRunner().invoke(app, ["ticket", *args])
+
+
+def _create(pf, intake):
+    return pf.create_ticket("Coding ticket", inputs={"autonomous_intake": intake})
+
+
+def _snapshot(pf, ticket_id):
+    return pf.get_ticket(ticket_id).model_dump(mode="json")
+
+
+ENTRIES = {
+    "claim": lambda pf, tid: pf.claim_ticket(tid, assigned_to="worker"),
+    "claim_with_lease": lambda pf, tid: pf.claim_ticket_with_receipt(
+        tid, assigned_to="worker", lease_seconds=60, run_id="run-1", idempotency_key="key-1"
+    ),
+    "start": lambda pf, tid: pf.start_ticket(tid, assigned_to="worker"),
+    "status": lambda pf, tid: pf.update_ticket(tid, status="in_progress"),
+    "running_state": lambda pf, tid: pf.update_ticket(
+        tid, execution=TicketExecution(state="running")
+    ),
+}
+
+
+@pytest.mark.parametrize("entry", ENTRIES)
+def test_sdk_refuses_held_ticket_and_admits_it_after_correction(pf, entry) -> None:
+    ticket = _create(pf, HELD)
+    before = _snapshot(pf, ticket.id)
+    assert before["execution"]["state"] == "waiting_input"
+
+    with pytest.raises(AutonomousAdmissionError, match="^autonomous_intake:needs_input:"):
+        ENTRIES[entry](pf, ticket.id)
+    assert _snapshot(pf, ticket.id) == before
+    assert pf.get_claim_receipt(ticket.id) is None
+
+    corrected = pf.update_ticket(ticket.id, inputs={"autonomous_intake": VALID})
+    assert corrected.id == ticket.id
+    assert ENTRIES[entry](pf, ticket.id)
+
+
+def test_correction_and_start_in_one_update_is_judged_on_the_corrected_document(pf) -> None:
+    ticket = _create(pf, HELD)
+    started = pf.update_ticket(
+        ticket.id, inputs={"autonomous_intake": VALID}, status="in_progress"
+    )
+    assert started.outputs.autonomous_admission["admitted"] is True
+
+    other = _create(pf, VALID)
+    with pytest.raises(AutonomousAdmissionError):
+        pf.update_ticket(other.id, inputs={"autonomous_intake": HELD}, status="in_progress")
+    assert pf.get_ticket(other.id).outputs.autonomous_admission["admitted"] is True
+
+
+def test_other_tickets_and_non_execution_updates_are_unaffected(pf) -> None:
+    human = pf.create_ticket("Human task", labels=["actor:human"])
+    assert pf.claim_ticket(human.id, assigned_to="person", lease_seconds=60)
+    assert pf.start_ticket(human.id, assigned_to="person")
+
+    held = _create(pf, HELD)
+    assert pf.update_ticket(held.id, priority="high")
+    assert pf.update_ticket(held.id, status="canceled")
+
+
+def test_api_and_client_report_the_refusal(pf) -> None:
+    ticket = _create(pf, HELD)
+    before = _snapshot(pf, ticket.id)
+    client = TestClient(api_server.app)
+    url = f"/tickets/{ticket.id}"
+    for response in (
+        client.post(f"{url}/claim", json={"assigned_to": "worker", "lease_seconds": 60}),
+        client.post(f"{url}/start", json={"assigned_to": "worker"}),
+        client.patch(url, json={"status": "in_progress"}),
+    ):
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"].startswith("autonomous_intake:needs_input:")
+    result = PlanfileClient(backend=pf).claim(ticket.id, assigned_to="worker")
+    assert result.code == "invalid_transition"
+    assert _snapshot(pf, ticket.id) == before
+
+
+def test_cli_reports_the_refusal(pf, cli) -> None:
+    ticket = _create(pf, HELD)
+    before = _snapshot(pf, ticket.id)
+    for args in (
+        ("claim", ticket.id),
+        ("start", ticket.id),
+        ("update", ticket.id, "--status", "in_progress"),
+    ):
+        result = cli(*args)
+        assert result.exit_code == 1, result.output
+        assert "autonomous_intake:needs_input" in result.output
+    assert _snapshot(pf, ticket.id) == before
+
+
+@pytest.mark.parametrize("raw", [DUPLICATE, NAN, '{"a": 1e999}', "[" * 66 + "]" * 66, "{"])
+def test_strict_loader_refuses_ambiguous_json(raw) -> None:
+    with pytest.raises(StrictIntakeJsonError):
+        strict_intake_json_loads(raw)
+
+
+def test_strict_loader_and_checker_accept_a_valid_document() -> None:
+    document = strict_intake_json_loads(json.dumps({**VALID, "ticketId": "PLF-1", "revision": 1}))
+    assert admit_intake_document(document).admitted is True
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), [{"x": float("-inf")}]])
+def test_checker_rejects_non_finite_numbers(value) -> None:
+    decision = admit_intake_document({**VALID, "ticketId": "PLF-1", "revision": 1, "note": value})
+    assert decision.admitted is False
+    assert decision.reasons == (INVALID_DOCUMENT_STRUCTURE,)
+
+
+@pytest.mark.parametrize("raw", [DUPLICATE, NAN])
+def test_cli_create_and_update_refuse_ambiguous_json(pf, cli, raw) -> None:
+    count = len(pf.list_tickets())
+    assert cli("create", "Ambiguous", "--autonomous-intake", raw).exit_code == 2
+    assert len(pf.list_tickets()) == count
+
+    ticket = _create(pf, HELD)
+    before = _snapshot(pf, ticket.id)
+    assert cli("update", ticket.id, "--autonomous-intake", raw).exit_code == 2
+    assert _snapshot(pf, ticket.id) == before
+
+
+@pytest.mark.parametrize("raw", [DUPLICATE, NAN])
+def test_api_refuses_ambiguous_intake_only(pf, raw) -> None:
+    client = TestClient(api_server.app)
+    headers = {"content-type": "application/json"}
+    ticket = _create(pf, HELD)
+    before = _snapshot(pf, ticket.id)
+    body = '{"name": "Ambiguous", "inputs": {"autonomous_intake": ' + raw + "}}"
+    created = client.post("/tickets", content=body, headers=headers)
+    patched = client.patch(
+        f"/tickets/{ticket.id}",
+        content='{"inputs": {"autonomous_intake": ' + raw + "}}",
+        headers=headers,
+    )
+    for response in (created, patched):
+        assert response.status_code == 422, response.text
+        assert "invalid_autonomous_intake_json" in response.text
+    assert _snapshot(pf, ticket.id) == before
+
+    plain = client.post("/tickets", content='{"name": "a", "name": "b"}', headers=headers)
+    assert plain.status_code == 201, plain.text
