@@ -81,7 +81,8 @@
     "wellmanifest/wellman#259",
     "subactor/onedev-agent#1503",
     "subactor/coding-agent#566",
-    "semcod/fixos#341"
+    "semcod/fixos#341",
+    "subactor/onedev-agent#1504"
   ],
   "pullRequests": [
     {

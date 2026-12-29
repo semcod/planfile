@@ -71,11 +71,11 @@ Commity, skróty pakietów i stany PR-ów: [JSON](atlas-r669-release-and-admissi
 
 **Zależność między wydaniami.** Eksport w Wellmanie przyjmuje tylko Planfile 0.1.126, 0.1.127 i 0.1.129 ([wellman#259](https://github.com/wellmanifest/wellman/issues/259)). Pakiety nie zapisują commita źródłowego; wskazuje go opis PR-a.
 
-**OneDev.** Tickety 1192, 1292 i 1300 zajmują limit, ale mają zwolnione dzierżawy i nie mają PR-ów. Zatrzymały je głównie błędy środowiska wykonawcy. 1292 ma też własny błąd. Właścicielowi zaproponowano odroczenie 1192; decyzji brak.
+**OneDev.** Tickety 1192, 1292 i 1300 zajmują limit, ale mają zwolnione dzierżawy i nie mają PR-ów. Zatrzymały je głównie testy wrażliwe na głęboki katalog tymczasowy, który tworzy przypięty Wellman. Poprawka testów [onedev-agent#1504](https://github.com/subactor/onedev-agent/pull/1504) jest otwarta. 1292 ma też własny błąd. Właścicielowi zaproponowano odroczenie 1192; decyzji brak.
 
 <!-- docs:section hypotheses -->
 ## Hypotheses
-Po naprawie środowiska wykonawcy 1300 prawdopodobnie przejdzie bez zmian w kodzie.
+Po scaleniu #1504 i naprawie dwóch zależności na hoście (`subactor-procache`, `npm`) 1300 prawdopodobnie przejdzie bez zmian w swoim kodzie.
 
 <!-- docs:section limitations -->
 ## Limitations
@@ -86,7 +86,7 @@ Po naprawie środowiska wykonawcy 1300 prawdopodobnie przejdzie bez zmian w kodz
 <!-- docs:section recommendations -->
 ## Recommendations
 1. **Autonomy:** rozstrzygnąć F4 i to, kiedy zakres zadania jest wymagany.
-2. **Coding Agent:** poprawić przyjmowanie zadań i środowisko testów.
+2. **Coding Agent:** poprawić przyjmowanie zadań. **OneDev:** scalić #1504 i naprawić zależności na hoście.
 3. **Wellman:** zakwalifikować nowe wersje Planfile przed wydaniem 0.30.0.
 4. **Planfile:** wydać 0.1.133, ale nie wdrażać centralnie, dopóki 592 zadania nie mają planu przejścia.
 5. **CoTutorial:** po scaleniu numeru odświeżyć projekcję manifestu osobnym ticketem.
