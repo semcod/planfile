@@ -1,0 +1,86 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-470",
+  "summary": "Register project_criterion_acceptances in operations/dockuri.json",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-470/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "operations/dockuri.json",
+    "operations/test_dockuri_manifest.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "20f6c62c1c8ea0ef2fc667eea5d269d7b5381b8d",
+    "targetBranch": "main",
+    "outcome": "Register the pure read-only project_criterion_acceptances helper (planfile/acceptance_readback.py, PR #684) as the 7th catalog-only operation in operations/dockuri.json and update operations/test_dockuri_manifest.py with package-aware loading, const assertions, and positive/negative smoke tests.",
+    "nonGoals": [
+      "Do not modify planfile/* or mutate any live .planfile store.",
+      "Do not grant criterion acceptance or execution authority.",
+      "No runtime dependency additions."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Expose project_criterion_acceptances under proc://semcod-planfile/project-criterion-acceptances/v1 with writes_live_store=false, ledger_presence_equals_accepted=false, acceptance_granted=false, and production_gate=HOLD.",
+      "components": [
+        {
+          "name": "dockuri-manifest",
+          "paths": [
+            "operations/dockuri.json",
+            "operations/test_dockuri_manifest.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Register proc://semcod-planfile/project-criterion-acceptances/v1 in operations/dockuri.json."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the merge commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "ruff check operations/test_dockuri_manifest.py",
+          "pytest -q -o addopts=\"\" -p no:wellmanifest_governance operations/test_dockuri_manifest.py tests/test_acceptance_readback.py tests/test_acceptance_mapping.py tests/test_ticket_evidence.py tests/test_evidence_cursor.py"
+        ],
+        "evidence": "All 7 DockURI ops validate and acceptance readback/mapping/cursor/ticket_evidence tests pass."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "wellman check",
+          "PYTHONDONTWRITEBYTECODE=1 ./project/governance-check.sh"
+        ],
+        "evidence": "wellman 0 error(s) and GOV-PASS."
+      }
+    ]
+  }
+}

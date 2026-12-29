@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import importlib.util
+import importlib
 import json
 import re
 import sys
@@ -38,13 +38,8 @@ def _load_strict(path: Path) -> dict[str, Any]:
 
 
 def _load_module_from_path(rel_path: str) -> Any:
-    path = ROOT / rel_path
-    spec = importlib.util.spec_from_file_location(f"planfile_manifest_{path.stem}", path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    module_name = rel_path.removesuffix(".py").replace("/", ".")
+    return importlib.import_module(module_name)
 
 
 class PlanfileDockuriManifestTests(unittest.TestCase):
@@ -60,7 +55,7 @@ class PlanfileDockuriManifestTests(unittest.TestCase):
         self.assertIs(manifest["grants_execution_authority"], False)
 
         ops = manifest["operations"]
-        self.assertEqual(len(ops), 6)
+        self.assertEqual(len(ops), 7)
         ids = [op["id"] for op in ops]
         uris = [op["uri"] for op in ops]
         self.assertEqual(len(ids), len(set(ids)))
@@ -105,13 +100,46 @@ class PlanfileDockuriManifestTests(unittest.TestCase):
         self.assertEqual(out_props["acceptance_granted"], {"const": False})
         self.assertEqual(out_props["production_gate"], {"const": "HOLD"})
 
+        readback = by_id["project_criterion_acceptances"]
+        self.assertEqual(
+            readback["uri"],
+            "proc://semcod-planfile/project-criterion-acceptances/v1",
+        )
+        self.assertEqual(
+            readback["runtimeRef"],
+            "planfile/acceptance_readback.py:project_criterion_acceptances",
+        )
+        self.assertEqual(readback["effects"], ["pure"])
+        self.assertIn("acceptance-readback", readback["tags"])
+        self.assertIn("atlas-r663", readback["tags"])
+        self.assertIn("atlas-r664", readback["tags"])
+        r_in = readback["inputSchema"]
+        self.assertIs(r_in["additionalProperties"], False)
+        self.assertEqual(r_in["required"], ["records"])
+        r_props = readback["outputSchema"]["properties"]
+        self.assertEqual(
+            r_props["schema"],
+            {"const": "semcod.planfile/criterion-acceptance-readback/v1"},
+        )
+        self.assertEqual(r_props["authority"], {"const": "advisory_only"})
+        self.assertEqual(r_props["writes_live_store"], {"const": False})
+        self.assertEqual(r_props["grants_execution_authority"], {"const": False})
+        self.assertEqual(r_props["ledger_presence_equals_accepted"], {"const": False})
+        self.assertEqual(r_props["auto_import"], {"const": False})
+        self.assertEqual(r_props["acceptance_granted"], {"const": False})
+        self.assertEqual(r_props["production_gate"], {"const": "HOLD"})
+
     def test_runtime_refs_resolve_to_callables(self) -> None:
         manifest = _load_strict(MANIFEST_PATH)
         for op in manifest["operations"]:
             rel_path, symbol = op["runtimeRef"].split(":", 1)
             self.assertIn(
                 rel_path,
-                {"planfile/proposal_reconcile.py", "planfile/acceptance_mapping.py"},
+                {
+                    "planfile/proposal_reconcile.py",
+                    "planfile/acceptance_mapping.py",
+                    "planfile/acceptance_readback.py",
+                },
             )
             module = _load_module_from_path(rel_path)
             target = getattr(module, symbol, None)
@@ -184,6 +212,61 @@ class PlanfileDockuriManifestTests(unittest.TestCase):
         self.assertIs(res["writes_live_store"], False)
         self.assertIs(res["acceptance_granted"], False)
         self.assertEqual(res["production_gate"], "HOLD")
+
+    def test_project_criterion_acceptances_manifest_smoke(self) -> None:
+        manifest = _load_strict(MANIFEST_PATH)
+        entry = next(
+            op
+            for op in manifest["operations"]
+            if op["id"] == "project_criterion_acceptances"
+        )
+        rel_path, symbol = entry["runtimeRef"].split(":", 1)
+        fn = getattr(_load_module_from_path(rel_path), symbol)
+
+        base_rec = {
+            "collection": "criterion_acceptance",
+            "criterion_id": "org/repo/ur-01#primary:aaaaaaaaaaaaaaaa",
+            "criterion_version": 1,
+            "criterion_sha256": "a" * 64,
+            "evidence_sha256": "b" * 64,
+            "merge_commit": "1" * 40,
+            "attestation_id": "att-smoke-01",
+            "decision_ref": "decision://verifier/smoke-01",
+            "reviewer_actor": "human:verifier",
+            "author_actor": "agent:author",
+            "scope": "scope://github.com/org/repo",
+            "decided_at": "2026-12-29T16:05:00Z",
+            "nonce": "smoke-rb-01",
+            "receipt_digest": "sha256:" + ("c" * 64),
+        }
+
+        measured = fn([{**base_rec, "merged_at": "2026-12-29T16:00:00Z"}])
+        self.assertEqual(set(measured.keys()), set(entry["outputSchema"]["required"]))
+        self.assertTrue(measured["valid"])
+        self.assertEqual(measured["status"], "PROJECTED")
+        self.assertEqual(measured["acceptances"][0]["merge_to_accepted_seconds"], 300.0)
+        self.assertEqual(measured["acceptances"][0]["elapsed_status"], "MEASURED")
+        self.assertIs(measured["writes_live_store"], False)
+        self.assertIs(measured["ledger_presence_equals_accepted"], False)
+        self.assertIs(measured["acceptance_granted"], False)
+        self.assertEqual(measured["production_gate"], "HOLD")
+
+        unknown = fn([dict(base_rec, nonce="smoke-rb-02")])
+        self.assertTrue(unknown["valid"])
+        self.assertIsNone(unknown["acceptances"][0]["merge_to_accepted_seconds"])
+        self.assertEqual(
+            unknown["acceptances"][0]["elapsed_status"],
+            "UNKNOWN_MISSING_TIMESTAMP",
+        )
+
+        rejected = fn([{**base_rec, "nonce": "smoke-rb-03", "decision_kind": "pr_code_review"}])
+        self.assertFalse(rejected["valid"])
+        self.assertEqual(rejected["status"], "HOLD")
+        self.assertIn("pr_code_review_not_criterion_acceptance", rejected["findings"])
+        self.assertIs(rejected["writes_live_store"], False)
+        self.assertIs(rejected["ledger_presence_equals_accepted"], False)
+        self.assertIs(rejected["acceptance_granted"], False)
+        self.assertEqual(rejected["production_gate"], "HOLD")
 
 
 if __name__ == "__main__":
