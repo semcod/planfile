@@ -1,0 +1,75 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-465",
+  "summary": "Register evaluate_attestation_acceptance_mapping in operations/dockuri.json",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-465/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "operations/dockuri.json",
+    "operations/test_dockuri_manifest.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "dbe0e6e306d6d0362ca8862c4165314f3077390e",
+    "targetBranch": "main",
+    "outcome": "Register the pure evaluate_attestation_acceptance_mapping helper as the 6th catalog-only operation in operations/dockuri.json and update operations/test_dockuri_manifest.py with metadata assertions and a live smoke test.",
+    "nonGoals": [
+      "Do not modify planfile/acceptance_mapping.py or mutate any live store",
+      "No runtime dependency additions"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Expose evaluate_attestation_acceptance_mapping under proc://semcod-planfile/evaluate-attestation-acceptance-mapping/v1 with writes_live_store=false, acceptance_granted=false, and production_gate=HOLD.",
+      "components": [
+        {
+          "name": "dockuri-manifest",
+          "paths": [
+            "operations/dockuri.json",
+            "operations/test_dockuri_manifest.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket branch commit or close the pull request before merge."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "ruff check operations/test_dockuri_manifest.py",
+          "pytest -q -o addopts=\"\" -p no:wellmanifest_governance operations/test_dockuri_manifest.py tests/test_acceptance_mapping.py"
+        ],
+        "evidence": "project/ticket-465/README.md"
+      }
+    ]
+  }
+}

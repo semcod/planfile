@@ -165,6 +165,82 @@
           "files": {"type": "object"}
         }
       }
+    },
+    {
+      "id": "evaluate_attestation_acceptance_mapping",
+      "name": "evaluate_attestation_acceptance_mapping",
+      "uri": "proc://semcod-planfile/evaluate-attestation-acceptance-mapping/v1",
+      "desc": "Evaluate isolated Validation Attestation to Planfile criterion-acceptance mapping with replay, staleness, scope, fixture, and owner-authorization checks without mutating any live store or granting acceptance.",
+      "effects": ["pure"],
+      "runtimeRef": "planfile/acceptance_mapping.py:evaluate_attestation_acceptance_mapping",
+      "tags": ["planfile", "validation-attestation", "acceptance-mapping", "atlas-r661"],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ticket", "evidence_record", "attestation", "as_of"],
+        "properties": {
+          "ticket": {"type": "object"},
+          "evidence_record": {"type": "object"},
+          "attestation": {"type": "object"},
+          "as_of": {"type": "string"},
+          "owner_authorization": {"type": ["object", "null"]},
+          "seen_nonces": {"type": "array", "items": {"type": "string"}},
+          "seen_receipt_digests": {"type": ["object", "null"]}
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schema",
+          "valid",
+          "status",
+          "ready_for_owner_review",
+          "replay_detected",
+          "idempotent_replay",
+          "projected_planfile_receipt",
+          "receipt_digest",
+          "elapsed_merge_to_decision_seconds",
+          "findings",
+          "mapping_digest",
+          "authority",
+          "writes_live_store",
+          "grants_execution_authority",
+          "auto_import",
+          "acceptance_granted",
+          "production_gate"
+        ],
+        "properties": {
+          "schema": {"const": "semcod.planfile/attestation-acceptance-mapping/v1"},
+          "valid": {"type": "boolean"},
+          "status": {
+            "type": "string",
+            "enum": [
+              "HOLD",
+              "READY_FOR_OWNER_AUTHORIZATION",
+              "MAPPED_ISOLATED_PASS",
+              "REPLAY_IDEMPOTENT_NOOP"
+            ]
+          },
+          "ready_for_owner_review": {"type": "boolean"},
+          "replay_detected": {"type": "boolean"},
+          "idempotent_replay": {"type": "boolean"},
+          "projected_planfile_receipt": {"type": ["object", "null"]},
+          "receipt_digest": {
+            "type": ["string", "null"],
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "elapsed_merge_to_decision_seconds": {"type": ["integer", "null"]},
+          "findings": {"type": "array", "items": {"type": "string"}},
+          "mapping_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+          "authority": {"const": "advisory_only"},
+          "writes_live_store": {"const": false},
+          "grants_execution_authority": {"const": false},
+          "auto_import": {"const": false},
+          "acceptance_granted": {"const": false},
+          "production_gate": {"const": "HOLD"}
+        }
+      }
     }
   ]
 }
