@@ -16,6 +16,26 @@ Preparation only: no upload, no tag and no installation. The owner decides about
 
 - [x] AC-01: Every version source says 0.1.133, and the dependencies are unchanged.
 
+## Release record
+
+| | |
+| --- | --- |
+| Version | 0.1.133 (PyPI and the central container have 0.1.132 from `dc26c4e`) |
+| Source of the code | `main` `55e918d`; metadata commit `51c646f` |
+| Dependencies | unchanged since 0.1.132: typer, rich, pydantic, pydantic-settings, PyYAML, requests, httpx, filelock, python-dotenv, PyGithub, procache >=0.2.0 |
+| Trial wheel | `planfile-0.1.133-py3-none-any.whl`, SHA-256 `e9d5c0e7884f6ab0e9a7911e81679a52fef7d6514763cd050d64f20bcc1733e7`, not published |
+| Clean installation | PASS on Python 3.12; the intake module is present |
+| Full suite | 2844 passed, 12 skipped, 48 failed or errored because a parallel pytest run removed the shared temporary folder; the seven affected files pass when run alone (106 passed) |
+| Admission check (P0-B) | PASS on `581352f` for claim, start and duplicate keys |
+
+Open before publishing or installing:
+
+- Installing it in the central store stops claim and start for all 592 active autonomous tickets.
+- The Wellman export adapter does not accept this version yet: https://github.com/wellmanifest/wellman/issues/259
+- `onedev/local-verify` has failed on recent pull requests of this repository.
+
+The wheel does not contain its source commit. This table is the record until the build adds one. A published wheel must be built again from the merge commit.
+
 ## Tracking boundary
 
 This directory contains the minimal reviewed intent. Optional participant prose
