@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -24,6 +25,8 @@ CANONICAL_INTAKE_SCHEMA = "wellmanifest.autonomy/autonomous-ticket-intake/v1"
 COMPAT_INTAKE_SCHEMA = "wellmanifest.autonomy/ticket-intake/v1"
 INTAKE_SCHEMAS = frozenset({CANONICAL_INTAKE_SCHEMA, COMPAT_INTAKE_SCHEMA})
 ADMISSION_RECORD_SCHEMA = "wellmanifest.autonomy/ticket-admission-record/v1"
+
+MAX_INTAKE_JSON_DEPTH = 64
 
 TICKET_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{1,127}$")
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -132,6 +135,61 @@ class AutonomousIntakeDecision:
             "route": self.route,
             "fingerprint": self.fingerprint,
         }
+
+
+class StrictIntakeJsonError(ValueError):
+    """Raised when intake JSON is ambiguous or not standard JSON."""
+
+
+class AutonomousAdmissionError(ValueError):
+    """Raised when a ticket that is not admitted would enter execution."""
+
+
+def _reject_json_constant(token: str) -> Any:
+    raise StrictIntakeJsonError(f"non-standard JSON constant {token!r} is forbidden")
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise StrictIntakeJsonError(f"duplicate JSON object key {key!r}")
+        result[key] = value
+    return result
+
+
+def _document_defect(document: Any) -> str | None:
+    """Name the first value that standard JSON of bounded depth cannot carry."""
+    stack: list[tuple[Any, int]] = [(document, 0)]
+    while stack:
+        current, depth = stack.pop()
+        if depth > MAX_INTAKE_JSON_DEPTH:
+            return f"JSON nesting depth exceeds {MAX_INTAKE_JSON_DEPTH}"
+        if isinstance(current, float) and not math.isfinite(current):
+            return "non-finite JSON number is forbidden"
+        if isinstance(current, Mapping):
+            stack.extend((value, depth + 1) for value in current.values())
+        elif isinstance(current, (list, tuple)):
+            stack.extend((value, depth + 1) for value in current)
+    return None
+
+
+def strict_intake_json_loads(raw: str | bytes) -> Any:
+    """Parse intake JSON with the strictness of the canonical Autonomy loader."""
+    try:
+        parsed = json.loads(
+            raw,
+            parse_constant=_reject_json_constant,
+            object_pairs_hook=_reject_duplicate_keys,
+        )
+    except StrictIntakeJsonError:
+        raise
+    except (ValueError, RecursionError) as exc:
+        raise StrictIntakeJsonError(str(exc)) from exc
+    defect = _document_defect(parsed)
+    if defect is not None:
+        raise StrictIntakeJsonError(defect)
+    return parsed
 
 
 def _compute_fingerprint(data: Any) -> str:
@@ -324,7 +382,7 @@ def admit_intake_document(
     fingerprint = _compute_fingerprint(document)
     capabilities = _resolve_capabilities(supported_executors, supported_capabilities)
 
-    if not isinstance(document, dict):
+    if not isinstance(document, dict) or _document_defect(document) is not None:
         return AutonomousIntakeDecision(
             admitted=False,
             ticket_id=None,
@@ -756,6 +814,34 @@ def autonomous_intake_skip_reason(ticket_or_mapping: Any) -> tuple[str, str]:
     )
 
 
+def ensure_autonomous_admission(ticket_or_mapping: Any) -> None:
+    """Refuse execution of an autonomous coding ticket that is not admitted."""
+    reason, _ = autonomous_intake_skip_reason(ticket_or_mapping)
+    if reason:
+        raise AutonomousAdmissionError(reason)
+
+
+def requests_execution(previous: Mapping[str, Any], updates: Mapping[str, Any]) -> bool:
+    """Return True when an update moves a ticket into execution or leases it anew."""
+    if (
+        _normalized_status(updates.get("status")) == "in_progress"
+        and _normalized_status(previous.get("status")) != "in_progress"
+    ):
+        return True
+    execution = updates.get("execution")
+    if not isinstance(execution, Mapping):
+        return False
+    before = previous.get("execution")
+    before = before if isinstance(before, Mapping) else {}
+    if (
+        _normalized_status(execution.get("state")) == "running"
+        and _normalized_status(before.get("state")) != "running"
+    ):
+        return True
+    lease = execution.get("lease_expires_at")
+    return bool(lease) and lease != before.get("lease_expires_at")
+
+
 def validate_via_canonical_autonomy_cli(
     document: Any,
     *,
@@ -814,14 +900,19 @@ __all__ = [
     "DEFAULT_SUPPORTED_OPERATIONS",
     "FIELD_OWNERSHIP",
     "INTAKE_SCHEMAS",
+    "AutonomousAdmissionError",
     "AutonomousIntakeDecision",
+    "StrictIntakeJsonError",
     "admit_intake_document",
     "apply_autonomous_intake_on_create",
     "autonomous_intake_skip_reason",
     "build_intake_document",
+    "ensure_autonomous_admission",
     "format_responsibility_notice",
     "is_autonomous_coding_ticket",
     "is_same_unadmitted_intake",
     "reconcile_autonomous_intake_update",
+    "requests_execution",
+    "strict_intake_json_loads",
     "validate_via_canonical_autonomy_cli",
 ]

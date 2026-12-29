@@ -3556,9 +3556,17 @@ class Store(StoreFileMixin, TicketStoreMixin):
         candidate: dict,
         serialized_updates: dict,
     ) -> None:
-        from planfile.autonomous_intake import reconcile_autonomous_intake_update
+        from planfile.autonomous_intake import (
+            ensure_autonomous_admission,
+            reconcile_autonomous_intake_update,
+            requests_execution,
+        )
 
+        # Reconciliation rewrites execution.state, so read the request first.
+        entering_execution = requests_execution(previous, serialized_updates)
         reconcile_autonomous_intake_update(previous, candidate, serialized_updates)
+        if entering_execution:
+            ensure_autonomous_admission(candidate)
 
     def _validate_ticket_update(
         self,
