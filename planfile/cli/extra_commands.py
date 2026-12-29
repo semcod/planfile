@@ -10,6 +10,7 @@ import typer
 from planfile.cli.groups.delivery import register_delivery_commands
 from planfile.cli.groups.examples import create_examples_app
 from planfile.cli.groups.health import create_health_app
+from planfile.cli.groups.proposal_reconcile import proposal_reconcile_cmd
 from planfile.cli.groups.ticket.reconcile import (
     ticket_cross_store_project,
     ticket_cross_store_readiness,
@@ -33,6 +34,7 @@ def add_extra_commands(app: typer.Typer) -> None:
 
     # Top-level reconciliation and canonical executable queue commands
     app.command("reconcile")(ticket_reconcile)
+    app.command("proposal-reconcile")(proposal_reconcile_cmd)
     app.command("executable-queue")(ticket_executable_queue)
     app.command("cross-store-readiness")(ticket_cross_store_readiness)
     app.command("cross-store-project")(ticket_cross_store_project)
