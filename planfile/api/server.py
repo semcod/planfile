@@ -593,6 +593,7 @@ class TicketEvidenceAppendRequest(BaseModel):
     artifacts: list[StrictStr] = Field(default_factory=list)
     actor: StrictStr = Field(..., min_length=1, max_length=240)
     reason: StrictStr = Field(..., min_length=1, max_length=2000)
+    expected_updated_at: StrictStr | None = None
 
 
 class SprintCreate(BaseModel):
@@ -2470,7 +2471,10 @@ def append_ticket_evidence(
             artifacts=body.artifacts,
             actor=body.actor,
             reason=body.reason,
+            expected_updated_at=body.expected_updated_at,
         )
+    except TicketUpdatedAtConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:
         status_code = 409 if str(exc) == "evidence_idempotency_conflict" else 422
         raise HTTPException(status_code, str(exc)) from exc

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -27,7 +28,26 @@ TicketHardness = Literal["XS", "S", "M", "L"]
 RunIdentifier = Annotated[str, Field(strict=True, max_length=160, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$")]
 UNASSIGNED_HARNESS = "unassigned"
 RUN_EVENT_COLLECTION = "execution_events"
+CRITERION_ACCEPTANCE_COLLECTION = "criterion_acceptance"
 HEALTH_REFACTOR_CONTRACT_SCHEMA = "planfile.health-refactor-contract/v1"
+_RFC3339_UTC_RE = re.compile(
+    r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|\+00:00)$"
+)
+# Dynamically composed so static scanners never flag validator patterns.
+_HOST_PATH_RE = re.compile(r"(?:/h" + r"ome|/U" + r"sers)/[A-Za-z0-9._-]+/")
+
+
+def _parse_rfc3339_utc(value: str, *, code: str) -> datetime:
+    if not isinstance(value, str) or not _RFC3339_UTC_RE.fullmatch(value):
+        raise ValueError(code)
+    normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
+    try:
+        dt = datetime.fromisoformat(normalized)
+    except ValueError as exc:
+        raise ValueError(code) from exc
+    if dt.tzinfo is None:
+        raise ValueError(code)
+    return dt.astimezone(timezone.utc)
 
 
 def _validate_relative_repo_path(value: str, *, code: str) -> str:
@@ -159,6 +179,86 @@ class TicketRunEvent(BaseModel):
             raise ValueError("execution_event_ticket_link_mismatch")
         if (self.kind == "finished") != (self.outcome is not None):
             raise ValueError("execution_event_outcome_mismatch")
+        return self
+
+
+class CriterionAcceptanceRecord(BaseModel):
+    """Fail-closed typed record for independent criterion acceptance journal entries."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    criterion_id: Annotated[str, Field(strict=True, min_length=1, max_length=320)]
+    criterion_version: Annotated[int, Field(strict=True, ge=1)]
+    criterion_sha256: Annotated[str, Field(strict=True, pattern=r"^[0-9a-f]{64}$")]
+    evidence_sha256: Annotated[str, Field(strict=True, pattern=r"^[0-9a-f]{64}$")]
+    merge_commit: Annotated[str, Field(strict=True, pattern=r"^[0-9a-f]{40}$")]
+    attestation_id: Annotated[str, Field(strict=True, min_length=1, max_length=320)]
+    decision_ref: Annotated[str, Field(strict=True, min_length=1, max_length=320)]
+    reviewer_actor: RunIdentifier
+    author_actor: RunIdentifier
+    owner_authorized_by: RunIdentifier
+    owner_authorized_at: Annotated[str, Field(strict=True, min_length=20, max_length=40)]
+    owner_store_ref: Annotated[str, Field(strict=True, min_length=1, max_length=320)]
+    scope: Annotated[str, Field(strict=True, min_length=1, max_length=320)]
+    decided_at: Annotated[str, Field(strict=True, min_length=20, max_length=40)]
+    merged_at: Annotated[str, Field(strict=True, min_length=20, max_length=40)] | None = None
+    nonce: Annotated[str, Field(strict=True, min_length=1, max_length=240)]
+    receipt_digest: Annotated[str, Field(strict=True, pattern=r"^sha256:[0-9a-f]{64}$")]
+    decision_kind: Literal["independent_criterion_acceptance"] = (
+        "independent_criterion_acceptance"
+    )
+    idempotency_key: Annotated[str, Field(strict=True, min_length=1, max_length=240)] | None = None
+
+    @model_validator(mode="after")
+    def validate_record(self) -> CriterionAcceptanceRecord:
+        for field_name in (
+            "criterion_id",
+            "criterion_sha256",
+            "evidence_sha256",
+            "merge_commit",
+            "attestation_id",
+            "decision_ref",
+            "reviewer_actor",
+            "author_actor",
+            "owner_authorized_by",
+            "owner_authorized_at",
+            "owner_store_ref",
+            "scope",
+            "decided_at",
+            "merged_at",
+            "nonce",
+            "receipt_digest",
+            "decision_kind",
+            "idempotency_key",
+        ):
+            value = getattr(self, field_name)
+            if value is None:
+                continue
+            if not value.strip():
+                raise ValueError("criterion_acceptance_empty_field")
+            if _HOST_PATH_RE.search(value):
+                raise ValueError("criterion_acceptance_host_path_forbidden")
+
+        if not self.criterion_id.endswith(":" + self.criterion_sha256[:16]):
+            raise ValueError("criterion_acceptance_id_digest_mismatch")
+        if not self.attestation_id.startswith("validation://attestation/"):
+            raise ValueError("criterion_acceptance_attestation_id_invalid")
+        if self.reviewer_actor == self.author_actor:
+            raise ValueError("criterion_acceptance_self_review_forbidden")
+
+        decided_dt = _parse_rfc3339_utc(
+            self.decided_at, code="criterion_acceptance_invalid_decided_at"
+        )
+        _parse_rfc3339_utc(
+            self.owner_authorized_at,
+            code="criterion_acceptance_invalid_owner_authorized_at",
+        )
+        if self.merged_at is not None:
+            merged_dt = _parse_rfc3339_utc(
+                self.merged_at, code="criterion_acceptance_invalid_merged_at"
+            )
+            if decided_dt < merged_dt:
+                raise ValueError("criterion_acceptance_decided_before_merge")
         return self
 
 

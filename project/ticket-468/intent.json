@@ -1,0 +1,92 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-468",
+  "summary": "Gate typed criterion acceptance persistence on evidence journal CAS",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-468/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/core/models/ticket.py",
+    "planfile/core/store.py",
+    "planfile/api/server.py",
+    "tests/test_ticket_evidence.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "f9df3ac6a13ea54996bb7b5bd0399653c2f8c035",
+    "targetBranch": "main",
+    "outcome": "Add reserved CRITERION_ACCEPTANCE_COLLECTION and strict CriterionAcceptanceRecord model, enforce fail-closed criterion-acceptance persistence gate inside Store.append_ticket_evidence() with mandatory expected_updated_at CAS, and forward optional expected_updated_at through POST /tickets/{ticket_id}/evidence with HTTP 409 conflict mapping.",
+    "nonGoals": [
+      "Do not modify operations/dockuri.json or any live .planfile store",
+      "Do not grant criterion acceptance or mutate UR-01 / PLF-005",
+      "No runtime dependency additions"
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxImplementationFiles": 4,
+      "maxAffectedComponents": 3,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Reuse the existing #654 atomic evidence journal, mutation_lock(), idempotency_key deduplication, and expected_updated_at CAS by gating the reserved criterion_acceptance collection with CriterionAcceptanceRecord and canonical receipt_digest verification.",
+      "components": [
+        {
+          "name": "ticket-model",
+          "paths": [
+            "planfile/core/models/ticket.py"
+          ]
+        },
+        {
+          "name": "evidence-store",
+          "paths": [
+            "planfile/core/store.py",
+            "tests/test_ticket_evidence.py"
+          ]
+        },
+        {
+          "name": "api-evidence-endpoint",
+          "paths": [
+            "planfile/api/server.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Optional expected_updated_at field on TicketEvidenceAppendRequest forwarded to Planfile.append_ticket_evidence()"
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket branch commit or close the pull request before merge."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-04",
+        "commands": [
+          "ruff check planfile/core/models/ticket.py planfile/core/store.py planfile/api/server.py tests/test_ticket_evidence.py",
+          "pytest -q tests/test_ticket_evidence.py tests/test_acceptance_mapping.py tests/test_evidence_cursor.py tests/test_ticket_api_events.py operations/test_dockuri_manifest.py"
+        ],
+        "evidence": "project/ticket-468/README.md"
+      }
+    ]
+  }
+}
