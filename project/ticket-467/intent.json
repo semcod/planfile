@@ -1,0 +1,86 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-467",
+  "summary": "Add read-only criterion acceptance readback projection over evidence cursor",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-467/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/acceptance_readback.py",
+    "tests/test_acceptance_readback.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "f9df3ac6a13ea54996bb7b5bd0399653c2f8c035",
+    "targetBranch": "main",
+    "outcome": "Add pure, strictly read-only planfile/acceptance_readback.py (project_criterion_acceptances and read_criterion_acceptances_from_journal reusing planfile.core.evidence_cursor.read_evidence_page) and unit tests in tests/test_acceptance_readback.py, with non-imputed merge_to_accepted_seconds, anti-replay nonce checks, PR code review and self-review rejections, writes_live_store=false, ledger_presence_equals_accepted=false, acceptance_granted=false, and production_gate=HOLD.",
+    "nonGoals": [
+      "Do not activate any live store writer or mutate .planfile/* store files.",
+      "Do not modify operations/dockuri.json or foreign worktrees (ticket-360, ticket-437, ticket-452).",
+      "Do not grant criterion acceptance or execution authority."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Read-only stdlib module reusing planfile.core.evidence_cursor.read_evidence_page for symlink/FIFO/SHA-256 chain validation and computing non-imputed elapsed merge-to-accepted durations while preserving HOLD invariants.",
+      "components": [
+        {
+          "name": "acceptance-readback",
+          "paths": [
+            "planfile/acceptance_readback.py",
+            "tests/test_acceptance_readback.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Add planfile.acceptance_readback:project_criterion_acceptances and read_criterion_acceptances_from_journal."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the merge commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "ruff check planfile/acceptance_readback.py tests/test_acceptance_readback.py",
+          "pytest -q tests/test_acceptance_readback.py tests/test_acceptance_mapping.py tests/test_evidence_cursor.py tests/test_ticket_evidence.py"
+        ],
+        "evidence": "All acceptance readback, mapping, cursor, and ticket evidence tests pass with zero ruff errors."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "wellman check",
+          "PYTHONDONTWRITEBYTECODE=1 ./project/governance-check.sh"
+        ],
+        "evidence": "wellman 0 error(s) and GOV-PASS."
+      }
+    ]
+  }
+}
