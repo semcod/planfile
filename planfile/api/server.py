@@ -2232,7 +2232,17 @@ def _merged_ticket_updates(body: TicketUpdate, current) -> dict:
         supplied = sent.model_dump(mode="json", exclude_unset=True)
         stored = getattr(current, section, None)
         base = stored.model_dump(mode="json", exclude_none=True) if stored is not None else {}
-        updates[section] = {**base, **supplied}
+        merged = {**base, **supplied}
+        if (
+            section == "inputs"
+            and isinstance(base.get("autonomous_intake"), dict)
+            and isinstance(supplied.get("autonomous_intake"), dict)
+        ):
+            merged["autonomous_intake"] = {
+                **base["autonomous_intake"],
+                **supplied["autonomous_intake"],
+            }
+        updates[section] = merged
     return updates
 
 

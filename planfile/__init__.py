@@ -186,7 +186,15 @@ class Planfile:
                         str(oldest.get("id") or ""), repair_index=False,
                     )
                     if existing:
-                        if dedupe_note and dedupe_note.strip():
+                        from planfile.autonomous_intake import is_same_unadmitted_intake
+
+                        if (
+                            dedupe_note
+                            and dedupe_note.strip()
+                            and not is_same_unadmitted_intake(
+                                existing, {"name": name, **kwargs},
+                            )
+                        ):
                             outputs = existing.outputs.model_dump(mode="json") if existing.outputs else {}
                             outputs["notes"] = [*outputs.get("notes", []), dedupe_note]
                             existing = self.store._update_ticket_unlocked(
@@ -285,6 +293,11 @@ class Planfile:
         for label in labels:
             if label.startswith("waiting:") or label.startswith("needs-human"):
                 return label
+        from planfile.autonomous_intake import autonomous_intake_skip_reason
+
+        intake_reason, _ = autonomous_intake_skip_reason(ticket)
+        if intake_reason:
+            return intake_reason
         return ""
 
     @staticmethod

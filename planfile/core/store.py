@@ -2958,9 +2958,11 @@ class Store(StoreFileMixin, TicketStoreMixin):
     def _prepare_ticket_for_persistence(
         self, ticket: Ticket, *, radar_deadline: float | None = None,
     ) -> None:
+        from planfile.autonomous_intake import apply_autonomous_intake_on_create
         from planfile.core.operational_dsl import line as operational_line
         from planfile.core.ticket_radar import _enrich_description
 
+        apply_autonomous_intake_on_create(ticket)
         if ticket.contract_version is None:
             ticket.contract_version = TICKET_CONTRACT_VERSION
         if not ticket.dsl:
@@ -3548,6 +3550,16 @@ class Store(StoreFileMixin, TicketStoreMixin):
                 )
             return model, True
 
+    def _apply_autonomous_intake_update(
+        self,
+        previous: dict,
+        candidate: dict,
+        serialized_updates: dict,
+    ) -> None:
+        from planfile.autonomous_intake import reconcile_autonomous_intake_update
+
+        reconcile_autonomous_intake_update(previous, candidate, serialized_updates)
+
     def _validate_ticket_update(
         self,
         previous: dict,
@@ -3637,6 +3649,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
                     serialized_updates["execution"] = execution_update
                 candidate = dict(previous)
                 candidate.update(serialized_updates)
+                self._apply_autonomous_intake_update(previous, candidate, serialized_updates)
                 candidate["updated_at"] = updated_at
                 self._add_priority_write_receipt(candidate, _priority_receipt)
                 changed_keys = sorted(
@@ -3719,6 +3732,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
 
         current = dict(previous)
         current.update(serialized_updates)
+        self._apply_autonomous_intake_update(previous, current, serialized_updates)
         current["updated_at"] = updated_at
         self._add_priority_write_receipt(current, _priority_receipt)
         changed_keys = sorted(
