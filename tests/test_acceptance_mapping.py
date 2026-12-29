@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import hashlib
+import json
 
 from planfile.acceptance_mapping import (
     ATTESTATION_ACCEPTANCE_MAPPING_SCHEMA,
+    URG_CRITERION_EVIDENCE_SCHEMA,
     VALIDATION_ATTESTATION_SCHEMA,
     evaluate_attestation_acceptance_mapping,
 )
@@ -309,3 +311,219 @@ def test_secret_host_path_and_pan_fail_closed() -> None:
         assert res["valid"] is False
         assert res["status"] == "HOLD"
         assert expected in res["findings"]
+
+
+def _native_ticket(**overrides: object) -> dict:
+    doc: dict = {
+        "id": "PLF-905",
+        "acceptance_criteria": [CRIT_TEXT],
+        "labels": ["merged-match-verify-only", "dedupe:scope:org/repo/item-01"],
+        "source": {
+            "tool": "scope-project-projection",
+            "context": {
+                "finding_id": "org/repo/item-01",
+                "proposal_id": "org/repo/item-01",
+            },
+        },
+    }
+    doc.update(overrides)
+    return doc
+
+
+def _urg_evidence(
+    *,
+    entries: list[dict] | None = None,
+    **overrides: object,
+) -> dict:
+    default_entry = {
+        "criterion_id": CRIT_ID,
+        "criterion_version": 1,
+        "criterion_sha256": CRIT_SHA,
+        "observed_at": "2026-12-29T16:00:00Z",
+        "authority": False,
+        "acceptance_granted": False,
+        "production_gate": "HOLD",
+    }
+    doc: dict = {
+        "schema": URG_CRITERION_EVIDENCE_SCHEMA,
+        "task_ref": "org/repo/item-01",
+        "repository": "org/repo",
+        "merge_commit": MERGE_COMMIT,
+        "fixture_files": {
+            "tests/fixtures/sample.json": FIX_SHA,
+        },
+        "evidence_records": entries if entries is not None else [default_entry],
+    }
+    doc.update(overrides)
+    return doc
+
+
+def _canonical_hex(value: dict) -> str:
+    raw = json.dumps(
+        value,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def test_native_planfile_ticket_and_urg_evidence_record_supported() -> None:
+    ticket = _native_ticket()
+    ev = _urg_evidence()
+    ev_digest = _canonical_hex(ev)
+
+    code_review_only = evaluate_attestation_acceptance_mapping(
+        ticket=ticket,
+        evidence_record=ev,
+        attestation=_attestation(include_decision=False),
+        as_of=AS_OF,
+    )
+    assert code_review_only["valid"] is False
+    assert code_review_only["status"] == "HOLD"
+    assert code_review_only["findings"] == ["code_review_not_criterion_acceptance"]
+    assert code_review_only["writes_live_store"] is False
+    assert code_review_only["acceptance_granted"] is False
+    assert code_review_only["production_gate"] == "HOLD"
+
+    att_ready = _attestation()
+    att_ready["criterion_decision"]["evidence_sha256"] = ev_digest
+    ready = evaluate_attestation_acceptance_mapping(
+        ticket=ticket,
+        evidence_record=ev,
+        attestation=att_ready,
+        as_of=AS_OF,
+    )
+    assert ready["valid"] is False
+    assert ready["status"] == "READY_FOR_OWNER_AUTHORIZATION"
+    assert ready["findings"] == ["missing_owner_authorization"]
+
+    passed = evaluate_attestation_acceptance_mapping(
+        ticket=ticket,
+        evidence_record=ev,
+        attestation=att_ready,
+        as_of=AS_OF,
+        owner_authorization=_owner_auth(),
+    )
+    assert passed["valid"] is True
+    assert passed["status"] == "MAPPED_ISOLATED_PASS"
+    assert passed["findings"] == []
+    assert passed["writes_live_store"] is False
+    assert passed["acceptance_granted"] is False
+    assert passed["production_gate"] == "HOLD"
+
+
+def test_native_normalization_fail_closed_cases() -> None:
+    # Conflicting derived scopes in native ticket -> invalid_ticket
+    conflicting = _native_ticket(
+        sync={"github": {"repository": "other-org/other-repo"}}
+    )
+    res_conflict = evaluate_attestation_acceptance_mapping(
+        ticket=conflicting,
+        evidence_record=_urg_evidence(),
+        attestation=_attestation(include_decision=False),
+        as_of=AS_OF,
+    )
+    assert res_conflict["valid"] is False
+    assert "invalid_ticket" in res_conflict["findings"]
+
+    # Native ticket missing all scope hints -> invalid_ticket
+    no_scope = {"id": "PLF-906", "acceptance_criteria": [CRIT_TEXT]}
+    res_no_scope = evaluate_attestation_acceptance_mapping(
+        ticket=no_scope,
+        evidence_record=_urg_evidence(),
+        attestation=_attestation(include_decision=False),
+        as_of=AS_OF,
+    )
+    assert res_no_scope["valid"] is False
+    assert "invalid_ticket" in res_no_scope["findings"]
+
+    # Explicitly invalid top-level scope is never masked by metadata hints
+    bad_explicit_scope = _native_ticket(scope="   ")
+    res_bad_explicit = evaluate_attestation_acceptance_mapping(
+        ticket=bad_explicit_scope,
+        evidence_record=_urg_evidence(),
+        attestation=_attestation(include_decision=False),
+        as_of=AS_OF,
+    )
+    assert res_bad_explicit["valid"] is False
+    assert "invalid_ticket" in res_bad_explicit["findings"]
+
+    # Mismatched repository in URG evidence record -> scope_mismatch
+    res_wrong_repo = evaluate_attestation_acceptance_mapping(
+        ticket=_native_ticket(),
+        evidence_record=_urg_evidence(repository="other-org/other-repo"),
+        attestation=_attestation(include_decision=False),
+        as_of=AS_OF,
+    )
+    assert res_wrong_repo["valid"] is False
+    assert "scope_mismatch" in res_wrong_repo["findings"]
+
+    # Malformed fixture_files digest -> fixture_digest_mismatch
+    res_bad_fixture = evaluate_attestation_acceptance_mapping(
+        ticket=_native_ticket(),
+        evidence_record=_urg_evidence(
+            fixture_files={"tests/fixtures/sample.json": "not-a-sha256"}
+        ),
+        attestation=_attestation(include_decision=False),
+        as_of=AS_OF,
+    )
+    assert res_bad_fixture["valid"] is False
+    assert "fixture_digest_mismatch" in res_bad_fixture["findings"]
+
+    # Multi-entry evidence_records selects exact criterion_decision.criterion_id match
+    other_text = "Second criterion text for multi-entry selection."
+    other_sha = hashlib.sha256(other_text.encode("utf-8")).hexdigest()
+    other_id = f"org/repo/item-02#primary:{other_sha[:16]}"
+    multi_ev = _urg_evidence(
+        entries=[
+            {
+                "criterion_id": CRIT_ID,
+                "criterion_version": 1,
+                "criterion_sha256": CRIT_SHA,
+                "observed_at": "2026-12-29T16:00:00Z",
+            },
+            {
+                "criterion_id": other_id,
+                "criterion_version": 1,
+                "criterion_sha256": other_sha,
+                "observed_at": "2026-12-29T16:00:00Z",
+            },
+        ]
+    )
+    att_multi = _attestation()
+    att_multi["criterion_decision"]["evidence_sha256"] = _canonical_hex(multi_ev)
+    res_multi_match = evaluate_attestation_acceptance_mapping(
+        ticket=_native_ticket(),
+        evidence_record=multi_ev,
+        attestation=att_multi,
+        as_of=AS_OF,
+        owner_authorization=_owner_auth(),
+    )
+    assert res_multi_match["valid"] is True
+    assert res_multi_match["status"] == "MAPPED_ISOLATED_PASS"
+
+    # Multi-entry without decision -> invalid_evidence_record
+    res_multi_ambiguous = evaluate_attestation_acceptance_mapping(
+        ticket=_native_ticket(),
+        evidence_record=multi_ev,
+        attestation=_attestation(include_decision=False),
+        as_of=AS_OF,
+    )
+    assert res_multi_ambiguous["valid"] is False
+    assert "invalid_evidence_record" in res_multi_ambiguous["findings"]
+
+    # Multi-entry with non-matching decision criterion_id -> invalid_evidence_record
+    att_no_match = _attestation()
+    att_no_match["criterion_decision"]["criterion_id"] = (
+        f"org/repo/missing#primary:{'0' * 16}"
+    )
+    res_multi_missing = evaluate_attestation_acceptance_mapping(
+        ticket=_native_ticket(),
+        evidence_record=multi_ev,
+        attestation=att_no_match,
+        as_of=AS_OF,
+    )
+    assert res_multi_missing["valid"] is False
+    assert "invalid_evidence_record" in res_multi_missing["findings"]

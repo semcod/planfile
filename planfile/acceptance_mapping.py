@@ -22,6 +22,8 @@ ATTESTATION_ACCEPTANCE_MAPPING_SCHEMA = (
     "semcod.planfile/attestation-acceptance-mapping/v1"
 )
 VALIDATION_ATTESTATION_SCHEMA = "wellmanifest.validation/attestation/v1"
+URG_CRITERION_EVIDENCE_SCHEMA = "wellmanifest.urg/criterion-evidence-record/v1alpha1"
+_REPO_SLUG_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
 _RFC3339_UTC_RE = re.compile(
@@ -125,6 +127,126 @@ def _scan_payload(value: Any, findings: list[str]) -> None:
                 break
 
 
+def _scope_from_repo_prefix(value: Any) -> str | None:
+    if not _is_nonempty_str(value):
+        return None
+    parts = value.strip().split("/")
+    if len(parts) < 2:
+        return None
+    slug = f"{parts[0]}/{parts[1]}"
+    if not _REPO_SLUG_RE.fullmatch(slug):
+        return None
+    return f"scope://github.com/{slug}"
+
+
+def _resolve_ticket_scope(ticket: Mapping[str, Any]) -> str | None:
+    if "scope" in ticket:
+        raw_scope = ticket.get("scope")
+        return raw_scope.strip() if _is_nonempty_str(raw_scope) else None
+
+    candidates: set[str] = set()
+    sync = ticket.get("sync")
+    if isinstance(sync, Mapping):
+        github_sync = sync.get("github")
+        if isinstance(github_sync, Mapping):
+            repo = github_sync.get("repository")
+            if _is_nonempty_str(repo) and _REPO_SLUG_RE.fullmatch(repo.strip()):
+                candidates.add(f"scope://github.com/{repo.strip()}")
+
+    source = ticket.get("source")
+    if isinstance(source, Mapping):
+        ctx = source.get("context")
+        if isinstance(ctx, Mapping):
+            for key in ("finding_id", "proposal_id"):
+                derived = _scope_from_repo_prefix(ctx.get(key))
+                if derived is not None:
+                    candidates.add(derived)
+
+    labels = ticket.get("labels")
+    if isinstance(labels, list):
+        prefix = "dedupe:scope:"
+        for label in labels:
+            if isinstance(label, str) and label.startswith(prefix):
+                derived = _scope_from_repo_prefix(label[len(prefix) :])
+                if derived is not None:
+                    candidates.add(derived)
+
+    if len(candidates) == 1:
+        return next(iter(candidates))
+    return None
+
+
+def _normalize_evidence_record(
+    evidence_record: Mapping[str, Any],
+    target_criterion_id: str | None,
+) -> tuple[dict[str, Any] | None, bool, str | None]:
+    if evidence_record.get("schema") != URG_CRITERION_EVIDENCE_SCHEMA:
+        return (dict(evidence_record), False, None)
+
+    entries = evidence_record.get("evidence_records")
+    if (
+        not isinstance(entries, list)
+        or not entries
+        or not all(isinstance(entry, Mapping) for entry in entries)
+    ):
+        return (None, False, None)
+
+    if _is_nonempty_str(target_criterion_id):
+        target = target_criterion_id.strip()
+        matches = [
+            entry
+            for entry in entries
+            if _is_nonempty_str(entry.get("criterion_id"))
+            and entry["criterion_id"].strip() == target
+        ]
+        if len(matches) != 1:
+            return (None, False, None)
+        entry = matches[0]
+    else:
+        if len(entries) != 1:
+            return (None, False, None)
+        entry = entries[0]
+
+    evidence_scope: str | None = None
+    if "repository" in evidence_record:
+        repo = evidence_record.get("repository")
+        if not _is_nonempty_str(repo) or not _REPO_SLUG_RE.fullmatch(repo.strip()):
+            return (None, False, None)
+        evidence_scope = f"scope://github.com/{repo.strip()}"
+
+    if "evidence_sha256" in entry:
+        evidence_sha256 = entry.get("evidence_sha256")
+    elif "evidence_sha256" in evidence_record:
+        evidence_sha256 = evidence_record.get("evidence_sha256")
+    else:
+        evidence_sha256 = _canonical_sha256(evidence_record).split(":", 1)[1]
+
+    fixture_files = evidence_record.get("fixture_files")
+    fixture_files_invalid = False
+    if fixture_files is not None:
+        if not isinstance(fixture_files, Mapping) or not all(
+            _is_nonempty_str(k) and _is_hex64(v) for k, v in fixture_files.items()
+        ):
+            fixture_files_invalid = True
+
+    normalized: dict[str, Any] = {
+        "criterion_id": entry.get("criterion_id"),
+        "criterion_version": entry.get("criterion_version"),
+        "criterion_sha256": entry.get("criterion_sha256"),
+        "evidence_sha256": evidence_sha256,
+        "merge_commit": entry.get("merge_commit") or evidence_record.get("merge_commit"),
+    }
+    observed_at = entry.get("observed_at") or evidence_record.get("observed_at")
+    if observed_at is not None:
+        normalized["observed_at"] = observed_at
+    if "fixtures" in entry:
+        normalized["fixtures"] = entry.get("fixtures")
+    elif "fixtures" in evidence_record:
+        normalized["fixtures"] = evidence_record.get("fixtures")
+
+    return (normalized, fixture_files_invalid, evidence_scope)
+
+
 def _build_response(
     *,
     valid: bool,
@@ -203,7 +325,7 @@ def evaluate_attestation_acceptance_mapping(
         _add_finding(findings, "invalid_ticket")
     else:
         raw_tid = ticket.get("id")
-        raw_scope = ticket.get("scope")
+        raw_scope = _resolve_ticket_scope(ticket)
         raw_criteria = ticket.get("acceptance_criteria")
         raw_exp_commit = ticket.get("expected_commit")
         if (
@@ -225,6 +347,14 @@ def evaluate_attestation_acceptance_mapping(
             else:
                 expected_commit = raw_exp_commit
 
+    target_criterion_id: str | None = None
+    if isinstance(attestation, Mapping):
+        raw_crit_dec = attestation.get("criterion_decision")
+        if isinstance(raw_crit_dec, Mapping):
+            raw_dcid_hint = raw_crit_dec.get("criterion_id")
+            if _is_nonempty_str(raw_dcid_hint):
+                target_criterion_id = raw_dcid_hint.strip()
+
     # Validate evidence_record
     criterion_id = ""
     criterion_version = 0
@@ -235,51 +365,62 @@ def evaluate_attestation_acceptance_mapping(
     if not isinstance(evidence_record, Mapping):
         _add_finding(findings, "invalid_evidence_record")
     else:
-        raw_cid = evidence_record.get("criterion_id")
-        raw_ver = evidence_record.get("criterion_version")
-        raw_csha = evidence_record.get("criterion_sha256")
-        raw_esha = evidence_record.get("evidence_sha256")
-        raw_mc = evidence_record.get("merge_commit")
-        raw_obs = evidence_record.get("observed_at")
-        raw_fixtures = evidence_record.get("fixtures")
-
-        if (
-            not _is_nonempty_str(raw_cid)
-            or not _is_positive_int(raw_ver)
-            or not _is_hex64(raw_csha)
-            or not _is_hex64(raw_esha)
-            or not _is_hex40(raw_mc)
-        ):
+        normalized_evidence, fixture_files_invalid, evidence_scope = (
+            _normalize_evidence_record(evidence_record, target_criterion_id)
+        )
+        if normalized_evidence is None:
             _add_finding(findings, "invalid_evidence_record")
         else:
-            criterion_id = raw_cid.strip()
-            criterion_version = raw_ver
-            criterion_sha256 = raw_csha
-            evidence_sha256 = raw_esha
-            merge_commit = raw_mc
-            if not criterion_id.endswith(":" + criterion_sha256[:16]):
-                _add_finding(findings, "criterion_id_digest_mismatch")
-            if criteria_digests and criterion_sha256 not in criteria_digests:
-                _add_finding(findings, "criterion_text_not_found_in_ticket")
-            if expected_commit is not None and merge_commit != expected_commit:
-                _add_finding(findings, "stale_revision_commit_mismatch")
-
-        if raw_obs is not None:
-            observed_dt = _parse_utc(raw_obs)
-
-        if raw_fixtures is not None:
-            if not isinstance(raw_fixtures, Mapping):
+            if fixture_files_invalid:
                 _add_finding(findings, "fixture_digest_mismatch")
+            if evidence_scope and ticket_scope and evidence_scope != ticket_scope:
+                _add_finding(findings, "scope_mismatch")
+
+            raw_cid = normalized_evidence.get("criterion_id")
+            raw_ver = normalized_evidence.get("criterion_version")
+            raw_csha = normalized_evidence.get("criterion_sha256")
+            raw_esha = normalized_evidence.get("evidence_sha256")
+            raw_mc = normalized_evidence.get("merge_commit")
+            raw_obs = normalized_evidence.get("observed_at")
+            raw_fixtures = normalized_evidence.get("fixtures")
+
+            if (
+                not _is_nonempty_str(raw_cid)
+                or not _is_positive_int(raw_ver)
+                or not _is_hex64(raw_csha)
+                or not _is_hex64(raw_esha)
+                or not _is_hex40(raw_mc)
+            ):
+                _add_finding(findings, "invalid_evidence_record")
             else:
-                for entry in raw_fixtures.values():
-                    if not isinstance(entry, Mapping):
-                        _add_finding(findings, "fixture_digest_mismatch")
-                        break
-                    exp = entry.get("expected")
-                    obs = entry.get("observed")
-                    if not _is_hex64(exp) or not _is_hex64(obs) or exp != obs:
-                        _add_finding(findings, "fixture_digest_mismatch")
-                        break
+                criterion_id = raw_cid.strip()
+                criterion_version = raw_ver
+                criterion_sha256 = raw_csha
+                evidence_sha256 = raw_esha
+                merge_commit = raw_mc
+                if not criterion_id.endswith(":" + criterion_sha256[:16]):
+                    _add_finding(findings, "criterion_id_digest_mismatch")
+                if criteria_digests and criterion_sha256 not in criteria_digests:
+                    _add_finding(findings, "criterion_text_not_found_in_ticket")
+                if expected_commit is not None and merge_commit != expected_commit:
+                    _add_finding(findings, "stale_revision_commit_mismatch")
+
+            if raw_obs is not None:
+                observed_dt = _parse_utc(raw_obs)
+
+            if raw_fixtures is not None:
+                if not isinstance(raw_fixtures, Mapping):
+                    _add_finding(findings, "fixture_digest_mismatch")
+                else:
+                    for entry in raw_fixtures.values():
+                        if not isinstance(entry, Mapping):
+                            _add_finding(findings, "fixture_digest_mismatch")
+                            break
+                        exp = entry.get("expected")
+                        obs = entry.get("observed")
+                        if not _is_hex64(exp) or not _is_hex64(obs) or exp != obs:
+                            _add_finding(findings, "fixture_digest_mismatch")
+                            break
 
     # Validate attestation
     attestation_id = ""
