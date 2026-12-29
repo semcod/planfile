@@ -1,0 +1,441 @@
+{
+ "schema": "semcod.planfile.atlas-r669-readback/v1",
+ "release": "r6.69-222927Z",
+ "observed_on": "2026-12-29",
+ "authority": {
+  "execution_authority": false,
+  "auto_import": false,
+  "live_store_writes": 0,
+  "production": "HOLD",
+  "formally_accepted_criteria": "0/564"
+ },
+ "base": {
+  "status": "PASS",
+  "delta_zip_sha256": "a46309595f6eaab3186cc1973014dd3197d9b65b9a47fd411bbdb767759a61f0",
+  "base": "r6.68-194633Z",
+  "base_inventory": {
+   "entries": 8009,
+   "sha256": "e29ac1e072c4c8a8ef8f6d11b56d7a010af07055d2fafe2404120d7771050ff3",
+   "mismatches": 0
+  },
+  "target_inventory": {
+   "entries": 8018,
+   "files_including_inventory": 8019,
+   "sha256": "90129d2f4d7be3f31222c61f0f80fe6ffd5795bd94d28bfd9c259afb1b8c1470",
+   "mismatches": 0
+  },
+  "tasks_unique_ids": 256,
+  "criteria": 564,
+  "criteria_source": "walidacja/r621/564-kryteria.csv",
+  "superseded_delta_used": false,
+  "separate_copy": true
+ },
+ "pull_requests": [
+  {
+   "ref": "uritime/urireactor#118",
+   "state": "MERGED",
+   "sha": "3107d1c"
+  },
+  {
+   "ref": "uritime/urireactor#117",
+   "state": "MERGED",
+   "sha": "-",
+   "note": "parallel r6.69 wave 1 report, written against the superseded delta; its base mismatch note is outdated"
+  },
+  {
+   "ref": "uritime/urireactor#119",
+   "state": "MERGED",
+   "sha": "9fef082",
+   "note": "NXDO adapter"
+  },
+  {
+   "ref": "semcod/nxdo#194",
+   "state": "MERGED",
+   "sha": "8716b41",
+   "note": "onedev/local-verify FAILURE: ModuleNotFoundError tenacity"
+  },
+  {
+   "ref": "wellmanifest/webpage#11",
+   "state": "MERGED",
+   "sha": "dfe75b2"
+  },
+  {
+   "ref": "semcod/fixmem#33",
+   "state": "MERGED",
+   "sha": "fc8fbc6",
+   "note": "Validator APPROVED; native macos-latest 3.13 still pending when read, macos 3.10 success"
+  },
+  {
+   "ref": "autogrammar/doql#32",
+   "state": "MERGED",
+   "sha": "768a7d1"
+  },
+  {
+   "ref": "wellmanifest/policy-dsl#61",
+   "state": "MERGED",
+   "sha": "f14f2df"
+  },
+  {
+   "ref": "wellmanifest/slm#7",
+   "state": "MERGED",
+   "sha": "6718c92"
+  },
+  {
+   "ref": "autogrammar/codot#45",
+   "state": "OPEN",
+   "sha": "50144ee",
+   "note": "dependabot xmltodict"
+  },
+  {
+   "ref": "MCP#86",
+   "state": "UNKNOWN",
+   "sha": "-",
+   "note": "no such number in wellmanifest/mcp or dockuri/mcp; semcod/mcp#86 is an open dependabot openai bump"
+  },
+  {
+   "ref": "wellmanifest/uriprocess#33",
+   "state": "MERGED",
+   "sha": "e9b775f"
+  },
+  {
+   "ref": "semcod/planfile#689",
+   "state": "OPEN",
+   "sha": "-",
+   "note": "this report"
+  }
+ ],
+ "p0b": {
+  "status": "FAIL",
+  "reason": "admission can be bypassed through claim and start",
+  "decision_parity": "PASS 38/38 parsed documents, 21/21 reason codes",
+  "not_run": [
+   "truncated JSON on the Planfile surfaces"
+  ],
+  "detail": "docs/analysis/atlas-r669-p0b-admission-qualification.json"
+ },
+ "p1": {
+  "status": "FAIL",
+  "reason": "one of 22 cases; the other matrix rows pass",
+  "sources": {
+   "semcod/nxdo": "8716b4142678d7dadeccbe4c8e124d6dea0f3716",
+   "uritime/urireactor": "9fef082d2c414dac88e7e4185d452420db7393f7"
+  },
+  "method": "real planner, GitContext, IntentRiskReport, adapter and Reactor.step on a fictional repository; only the LLM provider is a deterministic fake",
+  "cases": [
+   {
+    "case": "complete fresh",
+    "expected": "one proposal",
+    "nxdo": "READY",
+    "reactor": "QUALIFIED",
+    "counts": {
+     "proposed": 1,
+     "skipped_protected": 0,
+     "rejected": 0
+    },
+    "findings": [],
+    "result": "PASS"
+   },
+   {
+    "case": "missing provider",
+    "expected": "HOLD/UNKNOWN",
+    "nxdo": "UNKNOWN",
+    "reactor": "UNKNOWN",
+    "counts": null,
+    "findings": [
+     "intent_risk_report_unknown"
+    ],
+    "result": "PASS"
+   },
+   {
+    "case": "stale provider",
+    "expected": "HOLD",
+    "nxdo": "HOLD",
+    "reactor": "HOLD",
+    "counts": null,
+    "findings": [
+     "intent_risk_report_hold"
+    ],
+    "result": "PASS"
+   },
+   {
+    "case": "future provider",
+    "expected": "HOLD",
+    "nxdo": "HOLD",
+    "reactor": "HOLD",
+    "counts": null,
+    "findings": [
+     "intent_risk_report_hold"
+    ],
+    "result": "PASS"
+   },
+   {
+    "case": "malformed digest",
+    "expected": "HOLD",
+    "nxdo": "HOLD",
+    "reactor": "HOLD",
+    "counts": null,
+    "findings": [
+     "intent_risk_report_hold"
+    ],
+    "result": "PASS"
+   },
+   {
+    "case": "unverified status",
+    "expected": "HOLD",
+    "nxdo": "HOLD",
+    "reactor": "HOLD",
+    "counts": null,
+    "findings": [
+     "intent_risk_report_hold"
+    ],
+    "result": "PASS"
+   },
+   {
+    "case": "conflicting evidence (#194)",
+    "expected": "HOLD",
+    "nxdo": "HOLD",
+    "reactor": "HOLD",
+    "counts": null,
+    "findings": [
+     "intent_risk_report_hold"
+    ],
+    "result": "PASS"
+   },
+   {
+    "case": "unknown satisfaction",
+    "expected": "HOLD/UNKNOWN",
+    "nxdo": "UNKNOWN",
+    "reactor": "UNKNOWN",
+    "counts": null,
+    "findings": [
+     "intent_risk_report_unknown"
+    ],
+    "result": "PASS"
+   },
+   {
+    "case": "no backlog",
+    "expected": "HOLD/UNKNOWN",
+    "nxdo": "UNKNOWN",
+    "reactor": "UNKNOWN",
+    "counts": null,
+    "findings": [
+     "intent_risk_report_unknown"
+    ],
+    "result": "PASS"
+   },
+   {
+    "case": "protected ACTIVE only",
+    "expected": "no proposal",
+    "nxdo": "HOLD",
+    "reactor": "HOLD",
+    "counts": null,
+    "findings": [
+     "intent_risk_report_hold"
+    ],
+    "result": "PASS"
+   },
+   {
+    "case": "protected DONE only",
+    "expected": "no proposal",
+    "nxdo": "HOLD",
+    "reactor": "HOLD",
+    "counts": null,
+    "findings": [
+     "intent_risk_report_hold"
+    ],
+    "result": "PASS"
+   },
+   {
+    "case": "protected HOLD only",
+    "expected": "no proposal",
+    "nxdo": "HOLD",
+    "reactor": "HOLD",
+    "counts": null,
+    "findings": [
+     "intent_risk_report_hold"
+    ],
+    "result": "PASS"
+   },
+   {
+    "case": "open + protected others",
+    "expected": "1 proposed, 3 protected",
+    "nxdo": "READY",
+    "reactor": "QUALIFIED",
+    "counts": {
+     "proposed": 1,
+     "skipped_protected": 3,
+     "rejected": 0
+    },
+    "findings": [],
+    "result": "PASS"
+   },
+   {
+    "case": "OPEN copy of protected ticket (#194)",
+    "expected": "no proposal",
+    "nxdo": "HOLD",
+    "reactor": "HOLD",
+    "counts": null,
+    "findings": [
+     "intent_risk_report_hold"
+    ],
+    "result": "PASS"
+   },
+   {
+    "case": "active owner",
+    "expected": "no proposal",
+    "nxdo": "READY",
+    "reactor": "QUALIFIED",
+    "counts": {
+     "proposed": 0,
+     "skipped_protected": 1,
+     "rejected": 0
+    },
+    "findings": [],
+    "result": "PASS"
+   },
+   {
+    "case": "repeat, changed snapshot",
+    "expected": "no duplicate",
+    "nxdo": "READY",
+    "reactor": "QUALIFIED",
+    "counts": {
+     "proposed": 0,
+     "skipped_protected": 1,
+     "rejected": 0
+    },
+    "findings": [],
+    "result": "PASS"
+   },
+   {
+    "case": "tampered report",
+    "expected": "HOLD",
+    "nxdo": "READY",
+    "reactor": "HOLD",
+    "counts": null,
+    "findings": [
+     "intent_risk_digest_mismatch"
+    ],
+    "result": "PASS"
+   },
+   {
+    "case": "authority escalation",
+    "expected": "HOLD",
+    "nxdo": "READY",
+    "reactor": "HOLD",
+    "counts": null,
+    "findings": [
+     "authority_escalation_detected"
+    ],
+    "result": "PASS"
+   },
+   {
+    "case": "expired readback",
+    "expected": "HOLD",
+    "nxdo": "READY",
+    "reactor": "HOLD",
+    "counts": {
+     "proposed": 0,
+     "skipped_protected": 0,
+     "rejected": 0
+    },
+    "findings": [
+     "stale_report"
+    ],
+    "result": "PASS"
+   },
+   {
+    "case": "READY item without required providers",
+    "expected": "observation",
+    "nxdo": "READY",
+    "reactor": "HOLD",
+    "counts": null,
+    "findings": [
+     "missing_bound_provider_digests"
+    ],
+    "result": "OBSERVED"
+   },
+   {
+    "case": "30-day-old NXDO report, caller supplies fresh observed_at",
+    "expected": "HOLD",
+    "nxdo": "READY",
+    "reactor": "QUALIFIED",
+    "counts": {
+     "proposed": 1,
+     "skipped_protected": 0,
+     "rejected": 0
+    },
+    "findings": [],
+    "result": "FAIL"
+   },
+   {
+    "case": "Reactor.step, two snapshots",
+    "expected": "1 then 0 proposals",
+    "counts": [
+     {
+      "proposed": 1,
+      "rejected": 0,
+      "skipped_protected": 0
+     },
+     {
+      "proposed": 0,
+      "rejected": 0,
+      "skipped_protected": 1
+     }
+    ],
+    "result": "PASS"
+   }
+  ],
+  "owner_suites": {
+   "urireactor tests/test_nxdo*.py": "25 passed",
+   "nxdo tests": "240 passed"
+  },
+  "live_oqllm": "NOT_RUN",
+  "gap": "IntentRiskReport has no observation time or repository. The adapter takes observed_at and repository from the caller, so an old report with a fresh observed_at is QUALIFIED. No existing issue was found by search in either repository."
+ },
+ "ur01": {
+  "status": "HOLD",
+  "evidence_file_sha256_matches": true,
+  "fixture_blobs_match": 2,
+  "acceptance_records_in_native_store": 0,
+  "mapping_module_changed_since_dossier": false,
+  "missing": [
+   "independent criterion decision",
+   "attestation with valid window and nonce",
+   "owner authorization for the native write",
+   "second native readback"
+  ]
+ },
+ "environment": {
+  "onedev_tenacity": "environment problem: the verifier image lacks tenacity, so NXDO tests were not collected. This is neither a PASS nor a code FAIL. The 240 local passes are separate evidence.",
+  "onedev_planfile": "PLANFILE_DEPENDENCY_PIN_MISMATCH on #688 and #689"
+ },
+ "active_owners": [
+  {
+   "scope": "autogrammar/doql ticket-029 / PLF-26116",
+   "owner": "agent:codex",
+   "lease_until": "2026-12-30T00:13Z",
+   "note": "the central queue has a different, finished PLF-26116"
+  },
+  {
+   "scope": "NXDO and ApiFit",
+   "owner": "another interactive session"
+  },
+  {
+   "scope": "semcod/monag worktrees 187, 197, 198, 200",
+   "owner": "others",
+   "note": "197 has 3 unsaved files; none touched"
+  },
+  {
+   "scope": "wellmanifest/wellman#258",
+   "owner": "ticket-240"
+  }
+ ],
+ "next_priority": [
+  "P0 planfile: gate claim and start on admission",
+  "P0 owner: independent UR-01 decision",
+  "P1 nxdo with urireactor: bind observation time and repository into the report digest",
+  "P1 planfile: strict intake JSON parsing",
+  "P1 onedev-agent: add tenacity to the NXDO verifier",
+  "P2 deploy intake to the central container after the P0 fix"
+ ]
+}

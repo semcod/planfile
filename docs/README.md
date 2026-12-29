@@ -11,6 +11,10 @@ Atlas r6.29 S07 reconciliation: [Atlas r6.29 S07 read-only Planfile reconciliati
 Atlas r6.32 R06/R07 audit: [Atlas r6.32 R06 package metadata audit and R07 OQLLM telemetry research](analysis/atlas-r632-r06-r07-readback.md) ([JSON](analysis/atlas-r632-r06-r07-readback.json)).
 Atlas r6.35 K03/K04 readback: [Atlas r6.35 K03 runtime usage observation and K04 synthetic agent-telemetry qualification](analysis/atlas-r635-k03-k04-runtime-and-telemetry-readback.md) ([JSON](analysis/atlas-r635-k03-k04-runtime-and-telemetry-readback.json)).
 
+Atlas r6.69 P0-B: [native ticket admission qualification](analysis/atlas-r669-p0b-admission-qualification.md) ([JSON](analysis/atlas-r669-p0b-admission-qualification.json)).
+
+Atlas r6.69 readback: [base, P0-B, P1 and UR-01](analysis/atlas-r669-readback.md) ([JSON](analysis/atlas-r669-readback.json)).
+
 For maintained documentation navigation, start with
 [`NAVIGATION.md`](information/navigation.md). The content below is a generated
 source-analysis snapshot and may be refreshed by code2docs.
