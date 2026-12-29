@@ -1,0 +1,214 @@
+{
+  "schema": "semcod.planfile/atlas-readback/v1",
+  "observedAt": "2026-12-29T23:45:00Z",
+  "productionGate": "HOLD",
+  "acceptedCriteria": {
+    "accepted": 0,
+    "total": 564
+  },
+  "installed": [
+    {
+      "component": "planfile central container",
+      "version": "0.1.132",
+      "source": "dc26c4ea989bac710e917d15eb3d3cd3e75750e3",
+      "image": "sha256:138637196b0f0f08c4f69d793c7562e144581aeb70f8e99684e3b9b0b3859bc4",
+      "intake": false
+    },
+    {
+      "component": "planfile host CLI (editable)",
+      "version": "0.1.132",
+      "source": "5a5ba78",
+      "intake": true,
+      "refusesClaimOfHeldTickets": false
+    },
+    {
+      "component": "wellman first on PATH",
+      "version": "0.29.1",
+      "source": "dc019c5",
+      "intake": false
+    },
+    {
+      "component": "wellman editable",
+      "version": "0.29.1",
+      "source": "ab422c3",
+      "intake": true
+    },
+    {
+      "component": "cotutorial",
+      "version": "0.12.0",
+      "source": null,
+      "runtimeParity": "PARITY_BLOCKED"
+    }
+  ],
+  "proposals": [
+    {
+      "package": "planfile",
+      "version": "0.1.133",
+      "codeSource": "55e918d",
+      "metadataCommit": "51c646f",
+      "wheelSha256": "e9d5c0e7884f6ab0e9a7911e81679a52fef7d6514763cd050d64f20bcc1733e7",
+      "pr": 692,
+      "published": false
+    },
+    {
+      "package": "wellman",
+      "version": "0.30.0",
+      "codeSource": "ab422c3",
+      "metadataCommit": "3c82037",
+      "wheelSha256": "efef292bd1ba4dfbf6b9721360ff77acd02db00676822898fe1c50a05762fe9c",
+      "pr": 260,
+      "published": false
+    },
+    {
+      "package": "cotutorial",
+      "version": "0.13.0",
+      "codeSource": "29eb3cb",
+      "metadataCommit": "1714dc0",
+      "wheelSha256": "48c7c4ef8b92ac9b34876e9ac76e87152d24127c21420985975f905d0a836a72",
+      "pr": 398,
+      "published": false
+    }
+  ],
+  "unadmittedTickets": {
+    "total": 592,
+    "admitted": 0,
+    "currentSprint": 587,
+    "snapshot": "2026-12-29T23:11:41Z",
+    "source": "subactor/coding-agent#565"
+  },
+  "openIssues": [
+    "wellmanifest/autonomy#56",
+    "wellmanifest/wellman#259",
+    "subactor/onedev-agent#1503",
+    "subactor/coding-agent#566",
+    "semcod/fixos#341"
+  ],
+  "pullRequests": [
+    {
+      "head": "58b5da03715b1791b7f6b8d00625a94118334194",
+      "isDraft": true,
+      "mergeCommit": null,
+      "mergedAt": null,
+      "pr": 398,
+      "repo": "cotutorial/cotutorial",
+      "state": "OPEN"
+    },
+    {
+      "head": "aba835a69bd2899306c5f61712d69b0c48766310",
+      "isDraft": false,
+      "mergeCommit": "4de814854ead6b7270420c51830a3479b5447e0a",
+      "mergedAt": "2026-12-29T23:22:24Z",
+      "pr": 58,
+      "repo": "semcod/apifit",
+      "state": "MERGED"
+    },
+    {
+      "head": "aa3a50cc6cc3f6c1a9413df3ac6502c2fd834ed3",
+      "isDraft": false,
+      "mergeCommit": "747c5567efb51d844fdb35b2c7ea261a8bcb0413",
+      "mergedAt": "2026-12-29T23:14:00Z",
+      "pr": 34,
+      "repo": "semcod/fixmem",
+      "state": "MERGED"
+    },
+    {
+      "head": "494426c29df8b2652f4446b5ecc008479be6a70e",
+      "isDraft": false,
+      "mergeCommit": "53287abe46db128bda57927349dd9d7e8c543ec8",
+      "mergedAt": "2026-12-29T23:14:25Z",
+      "pr": 340,
+      "repo": "semcod/fixos",
+      "state": "MERGED"
+    },
+    {
+      "head": "93cdf86b3594f49fd9c2bf229e7f6c768bb3e500",
+      "isDraft": false,
+      "mergeCommit": "a5e5a6c861c901fd49445cd714d869f074bfd800",
+      "mergedAt": "2026-12-29T22:52:59Z",
+      "pr": 196,
+      "repo": "semcod/nxdo",
+      "state": "MERGED"
+    },
+    {
+      "head": "c52091db1e72eec6e97c05022b282c4774a6edb3",
+      "isDraft": false,
+      "mergeCommit": "0a4cdb234087baff664946f3c47b98f8b6b485d5",
+      "mergedAt": "2026-12-29T23:18:45Z",
+      "pr": 197,
+      "repo": "semcod/nxdo",
+      "state": "MERGED"
+    },
+    {
+      "head": "30436174bfdf08cfa1f84874bca5a0b9d6d5f0b6",
+      "isDraft": false,
+      "mergeCommit": "581352fe25b8f77db1baa323555750fb78499f31",
+      "mergedAt": "2026-12-29T23:06:05Z",
+      "pr": 690,
+      "repo": "semcod/planfile",
+      "state": "MERGED"
+    },
+    {
+      "head": "43d68b72418d7feb259190db49626346f51b63ad",
+      "isDraft": false,
+      "mergeCommit": "55e918deb6a199ac6e4262090d960f826257abde",
+      "mergedAt": "2026-12-29T23:21:58Z",
+      "pr": 691,
+      "repo": "semcod/planfile",
+      "state": "MERGED"
+    },
+    {
+      "head": "f64347afc8e39b0e58037ff09dfaa117f284280e",
+      "isDraft": true,
+      "mergeCommit": null,
+      "mergedAt": null,
+      "pr": 692,
+      "repo": "semcod/planfile",
+      "state": "OPEN"
+    },
+    {
+      "head": "df1dd1ed4ead5dbd8bb378de14b6a63984a456ce",
+      "isDraft": false,
+      "mergeCommit": "8f7f2c49ea8d673762ed8cb639d81063819e1b6d",
+      "mergedAt": "2026-12-29T23:21:42Z",
+      "pr": 565,
+      "repo": "subactor/coding-agent",
+      "state": "MERGED"
+    },
+    {
+      "head": "85f5e8a51110e6f28971ab103a2c8d94be81c525",
+      "isDraft": false,
+      "mergeCommit": "8063ad61d86f98dc75f628e9a5c07f842dae09b7",
+      "mergedAt": "2026-12-29T22:53:59Z",
+      "pr": 120,
+      "repo": "uritime/urireactor",
+      "state": "MERGED"
+    },
+    {
+      "head": "8333940e1b632e19d7e95942b9a7f25dffe84e8c",
+      "isDraft": false,
+      "mergeCommit": "791be7021f48cee40f85f8fe26d53f7a47b18554",
+      "mergedAt": "2026-12-29T23:19:15Z",
+      "pr": 124,
+      "repo": "uritime/urireactor",
+      "state": "MERGED"
+    },
+    {
+      "head": "12256d6013536bef8c845d616d57e57541216f54",
+      "isDraft": false,
+      "mergeCommit": "ae10e4221215cf9c87d3ba861915b7ae3874e74d",
+      "mergedAt": "2026-12-29T23:22:29Z",
+      "pr": 35,
+      "repo": "wellmanifest/validation-attestation",
+      "state": "MERGED"
+    },
+    {
+      "head": "642891a9da8a69f067a9ed9f8c14bba09b9c6b2a",
+      "isDraft": true,
+      "mergeCommit": null,
+      "mergedAt": null,
+      "pr": 260,
+      "repo": "wellmanifest/wellman",
+      "state": "OPEN"
+    }
+  ]
+}
