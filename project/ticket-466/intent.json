@@ -1,0 +1,76 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-466",
+  "summary": "Support native Planfile ticket and URG criterion evidence shapes in acceptance mapping",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-466/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/acceptance_mapping.py",
+    "tests/test_acceptance_mapping.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "a93981104cc9e7f43ab7045c23da79071d45850d",
+    "targetBranch": "main",
+    "outcome": "Add backward-compatible, fail-closed normalization helpers in planfile/acceptance_mapping.py so evaluate_attestation_acceptance_mapping() accepts real native .planfile Ticket dicts and wellmanifest.urg/criterion-evidence-record/v1alpha1 files without spurious invalid_ticket or invalid_evidence_record findings, preserving writes_live_store=false, acceptance_granted=false, and production_gate=HOLD.",
+    "nonGoals": [
+      "Do not modify operations/dockuri.json or any live .planfile store",
+      "Do not grant criterion acceptance or execution authority",
+      "No runtime dependency additions"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 15,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Normalize native ticket scope and URG criterion-evidence-record envelopes via private pure helpers inside planfile/acceptance_mapping.py while failing closed on missing, ambiguous, or conflicting metadata.",
+      "components": [
+        {
+          "name": "acceptance-mapping",
+          "paths": [
+            "planfile/acceptance_mapping.py",
+            "tests/test_acceptance_mapping.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket branch commit or close the pull request before merge."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "ruff check planfile/acceptance_mapping.py tests/test_acceptance_mapping.py",
+          "pytest -q tests/test_acceptance_mapping.py operations/test_dockuri_manifest.py"
+        ],
+        "evidence": "project/ticket-466/README.md"
+      }
+    ]
+  }
+}
