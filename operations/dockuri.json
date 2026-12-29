@@ -241,6 +241,63 @@
           "production_gate": {"const": "HOLD"}
         }
       }
+    },
+    {
+      "id": "project_criterion_acceptances",
+      "name": "project_criterion_acceptances",
+      "uri": "proc://semcod-planfile/project-criterion-acceptances/v1",
+      "desc": "Pure read-only projection of typed criterion_acceptance records computing non-imputed merge-to-accepted durations while rejecting PR code reviews, self-reviews, and nonce conflicts without mutating live stores or granting acceptance.",
+      "effects": ["pure"],
+      "runtimeRef": "planfile/acceptance_readback.py:project_criterion_acceptances",
+      "tags": ["planfile", "acceptance-readback", "criterion-acceptance", "atlas-r663", "atlas-r664"],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["records"],
+        "properties": {
+          "records": {"type": "array", "items": {"type": "object"}},
+          "merged_at_by_criterion": {"type": ["object", "null"]},
+          "evidence_receipts_observed": {"type": "integer", "minimum": 0}
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schema",
+          "valid",
+          "status",
+          "counts",
+          "acceptances",
+          "rejected",
+          "findings",
+          "report_digest",
+          "authority",
+          "writes_live_store",
+          "grants_execution_authority",
+          "ledger_presence_equals_accepted",
+          "auto_import",
+          "acceptance_granted",
+          "production_gate"
+        ],
+        "properties": {
+          "schema": {"const": "semcod.planfile/criterion-acceptance-readback/v1"},
+          "valid": {"type": "boolean"},
+          "status": {"type": "string", "enum": ["PROJECTED", "HOLD"]},
+          "counts": {"type": "object"},
+          "acceptances": {"type": "array", "items": {"type": "object"}},
+          "rejected": {"type": "array", "items": {"type": "object"}},
+          "findings": {"type": "array", "items": {"type": "string"}},
+          "report_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+          "authority": {"const": "advisory_only"},
+          "writes_live_store": {"const": false},
+          "grants_execution_authority": {"const": false},
+          "ledger_presence_equals_accepted": {"const": false},
+          "auto_import": {"const": false},
+          "acceptance_granted": {"const": false},
+          "production_gate": {"const": "HOLD"}
+        }
+      }
     }
   ]
 }
