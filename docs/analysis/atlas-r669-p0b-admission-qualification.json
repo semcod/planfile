@@ -1,0 +1,1178 @@
+{
+ "schema": "semcod.planfile.atlas-p0b-admission-qualification/v1",
+ "atlas_release": "r6.69-222927Z",
+ "observed_on": "2026-12-29",
+ "authority": {
+  "execution_authority": false,
+  "live_store_writes": 0,
+  "network": "disabled (bwrap --unshare-net)",
+  "formal_acceptance": 0,
+  "production": "HOLD"
+ },
+ "revisions": {
+  "wellmanifest/autonomy": "25f729512fe3b0998735a69f5346681700b0b972",
+  "wellmanifest/wellman": "ecb57ca5813d490fb254db1d4ea7b6b62859266c",
+  "semcod/planfile": "cdf25914b8aa1ac2ea2cf5b8003abb096a7695ac"
+ },
+ "surfaces": [
+  "autonomy_check.py intake",
+  "wellman intake --json",
+  "planfile admit_intake_document",
+  "planfile validate_via_canonical_autonomy_cli"
+ ],
+ "runs": 2,
+ "runs_identical": true,
+ "elapsed_seconds": [
+  67.5,
+  50.5
+ ],
+ "harness_sha256": "c010f7e57d13fc58183bbfe53fef4c8a5fdbb7f1d37537288e7e2fd70b8a46e1",
+ "reason_codes_covered": [
+  "ESCAPING_SCOPE",
+  "INVALID_DOCUMENT_STRUCTURE",
+  "INVALID_REPOSITORY",
+  "INVALID_REVISION",
+  "INVALID_ROUTE_OPERATION",
+  "INVALID_ROUTE_TYPE",
+  "INVALID_SUCCESS_CRITERIA",
+  "INVALID_TICKET_ID",
+  "MISSING_GOAL",
+  "MISSING_REPOSITORY",
+  "MISSING_ROUTE",
+  "MISSING_ROUTE_EXECUTOR",
+  "MISSING_ROUTE_OPERATION",
+  "MISSING_SCOPE",
+  "MISSING_SUCCESS_CRITERIA",
+  "MISSING_TICKET_ID",
+  "SYNTHETIC_PAYLOAD_UNBOUND",
+  "UNBOUNDED_SCOPE",
+  "UNKNOWN_SCHEMA",
+  "UNSUPPORTED_EXECUTOR",
+  "UNSUPPORTED_OPERATION"
+ ],
+ "parity": [
+  {
+   "case": "valid",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "admitted",
+    []
+   ],
+   "json_schema_valid": true
+  },
+  {
+   "case": "valid_compat_schema",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "admitted",
+    []
+   ],
+   "json_schema_valid": true
+  },
+  {
+   "case": "valid_dict_scope",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "admitted",
+    []
+   ],
+   "json_schema_valid": true
+  },
+  {
+   "case": "valid_dict_criteria",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "admitted",
+    []
+   ],
+   "json_schema_valid": true
+  },
+  {
+   "case": "valid_unicode",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "admitted",
+    []
+   ],
+   "json_schema_valid": true
+  },
+  {
+   "case": "missing_ticket_id",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "needs_input",
+    [
+     "MISSING_TICKET_ID"
+    ]
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "invalid_ticket_id",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "INVALID_TICKET_ID"
+    ]
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "invalid_revision_zero",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "INVALID_REVISION"
+    ]
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "invalid_revision_bool",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "INVALID_REVISION"
+    ]
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "invalid_revision_str",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "INVALID_REVISION"
+    ]
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "missing_repository",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "needs_input",
+    [
+     "MISSING_REPOSITORY"
+    ]
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "invalid_repository",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "INVALID_REPOSITORY"
+    ]
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "missing_route",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "needs_input",
+    [
+     "MISSING_ROUTE"
+    ]
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "route_string",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "INVALID_ROUTE_TYPE",
+     "SYNTHETIC_PAYLOAD_UNBOUND"
+    ]
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "route_list",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "INVALID_ROUTE_TYPE"
+    ]
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "missing_executor",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "needs_input",
+    [
+     "MISSING_ROUTE_EXECUTOR"
+    ]
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "unsupported_executor",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "UNSUPPORTED_EXECUTOR"
+    ]
+   ],
+   "json_schema_valid": true
+  },
+  {
+   "case": "missing_operation",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "MISSING_ROUTE_OPERATION",
+     "SYNTHETIC_PAYLOAD_UNBOUND"
+    ]
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "blank_operation",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "INVALID_ROUTE_OPERATION"
+    ]
+   ],
+   "json_schema_valid": true
+  },
+  {
+   "case": "unsupported_operation",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "UNSUPPORTED_OPERATION"
+    ]
+   ],
+   "json_schema_valid": true
+  },
+  {
+   "case": "route_bad_parameters",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "INVALID_ROUTE_TYPE"
+    ]
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "missing_goal",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "needs_input",
+    [
+     "MISSING_GOAL"
+    ]
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "blank_goal",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "needs_input",
+    [
+     "MISSING_GOAL"
+    ]
+   ],
+   "json_schema_valid": true
+  },
+  {
+   "case": "missing_scope",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "needs_input",
+    [
+     "MISSING_SCOPE"
+    ]
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "empty_scope",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "needs_input",
+    [
+     "MISSING_SCOPE"
+    ]
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "unbounded_scope",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "UNBOUNDED_SCOPE"
+    ]
+   ],
+   "json_schema_valid": true
+  },
+  {
+   "case": "escaping_scope",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "ESCAPING_SCOPE"
+    ]
+   ],
+   "json_schema_valid": true
+  },
+  {
+   "case": "absolute_scope",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "ESCAPING_SCOPE"
+    ]
+   ],
+   "json_schema_valid": true
+  },
+  {
+   "case": "nested_escape",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "ESCAPING_SCOPE"
+    ]
+   ],
+   "json_schema_valid": true
+  },
+  {
+   "case": "windows_escape",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "ESCAPING_SCOPE"
+    ]
+   ],
+   "json_schema_valid": true
+  },
+  {
+   "case": "missing_criteria",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "needs_input",
+    [
+     "MISSING_SUCCESS_CRITERIA"
+    ]
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "invalid_criteria",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "INVALID_SUCCESS_CRITERIA"
+    ]
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "unknown_schema",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "UNKNOWN_SCHEMA"
+    ]
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "document_list",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "INVALID_DOCUMENT_STRUCTURE"
+    ]
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "multi_missing",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "needs_input",
+    [
+     "MISSING_GOAL",
+     "MISSING_REPOSITORY",
+     "MISSING_ROUTE",
+     "MISSING_SCOPE",
+     "MISSING_SUCCESS_CRITERIA"
+    ]
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "schema_absent",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "admitted",
+    []
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "alias_ticket_id",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "admitted",
+    []
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "unknown_extra_field",
+   "result": "EQUAL",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "admitted",
+    []
+   ],
+   "json_schema_valid": false
+  },
+  {
+   "case": "raw_duplicate_key",
+   "result": "DIFFERENT",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "INVALID_DOCUMENT_STRUCTURE"
+    ]
+   ],
+   "planfile_local": [
+    "admitted",
+    []
+   ],
+   "json_schema_valid": null
+  },
+  {
+   "case": "raw_nan",
+   "result": "DIFFERENT",
+   "executed": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "decision": [
+    "rejected",
+    [
+     "INVALID_DOCUMENT_STRUCTURE"
+    ]
+   ],
+   "planfile_local": [
+    "admitted",
+    []
+   ],
+   "json_schema_valid": null
+  },
+  {
+   "case": "raw_truncated",
+   "result": "NOT_RUN",
+   "executed": [
+    true,
+    true,
+    false,
+    false
+   ],
+   "decision": [
+    "rejected",
+    [
+     "INVALID_DOCUMENT_STRUCTURE"
+    ]
+   ],
+   "planfile_local": null,
+   "json_schema_valid": null
+  }
+ ],
+ "lifecycle": [
+  {
+   "step": "incomplete create",
+   "expected": "held, stable reason, not queued",
+   "observed": {
+    "tickets": [
+     {
+      "id": "PLF-001",
+      "status": "open",
+      "exec": "waiting_input",
+      "admitted": false,
+      "decision": "needs_input",
+      "reasons": [
+       "MISSING_SCOPE",
+       "MISSING_SUCCESS_CRITERIA"
+      ],
+      "revision": 1,
+      "admission_count": 0,
+      "notice_count": 1,
+      "grants_dispatch_authority": false,
+      "notes": 1
+     }
+    ],
+    "queue": [],
+    "next": null
+   },
+   "result": "PASS",
+   "exit": [
+    0
+   ]
+  },
+  {
+   "step": "unchanged retry (create+update)",
+   "expected": "1 ticket, 1 notice, same reason",
+   "observed": {
+    "tickets": [
+     {
+      "id": "PLF-001",
+      "status": "open",
+      "exec": "waiting_input",
+      "admitted": false,
+      "decision": "needs_input",
+      "reasons": [
+       "MISSING_SCOPE",
+       "MISSING_SUCCESS_CRITERIA"
+      ],
+      "revision": 1,
+      "admission_count": 0,
+      "notice_count": 1,
+      "grants_dispatch_authority": false,
+      "notes": 1
+     }
+    ],
+    "queue": [],
+    "next": null
+   },
+   "result": "PASS",
+   "exit": [
+    0,
+    0
+   ]
+  },
+  {
+   "step": "correction",
+   "expected": "same ID, one admission, queued once",
+   "observed": {
+    "tickets": [
+     {
+      "id": "PLF-001",
+      "status": "open",
+      "exec": "pending",
+      "admitted": true,
+      "decision": "admitted",
+      "reasons": [],
+      "revision": 2,
+      "admission_count": 1,
+      "notice_count": 1,
+      "grants_dispatch_authority": false,
+      "notes": 1
+     }
+    ],
+    "queue": [
+     "PLF-001"
+    ],
+    "next": "PLF-001"
+   },
+   "result": "PASS",
+   "exit": [
+    0
+   ]
+  },
+  {
+   "step": "repeat correction",
+   "expected": "no second admission",
+   "observed": {
+    "tickets": [
+     {
+      "id": "PLF-001",
+      "status": "open",
+      "exec": "pending",
+      "admitted": true,
+      "decision": "admitted",
+      "reasons": [],
+      "revision": 2,
+      "admission_count": 1,
+      "notice_count": 1,
+      "grants_dispatch_authority": false,
+      "notes": 1
+     }
+    ],
+    "queue": [
+     "PLF-001"
+    ],
+    "next": "PLF-001"
+   },
+   "result": "PASS",
+   "exit": [
+    0
+   ]
+  },
+  {
+   "step": "admitted ticket made invalid",
+   "expected": "held again, removed from queue",
+   "observed": {
+    "tickets": [
+     {
+      "id": "PLF-001",
+      "status": "open",
+      "exec": "blocked",
+      "admitted": false,
+      "decision": "rejected",
+      "reasons": [
+       "ESCAPING_SCOPE"
+      ],
+      "revision": 3,
+      "admission_count": 1,
+      "notice_count": 2,
+      "grants_dispatch_authority": false,
+      "notes": 2
+     }
+    ],
+    "queue": [],
+    "next": null
+   },
+   "result": "PASS",
+   "exit": [
+    0
+   ]
+  },
+  {
+   "step": "restored to already admitted content",
+   "expected": "observation only",
+   "observed": {
+    "tickets": [
+     {
+      "id": "PLF-001",
+      "status": "open",
+      "exec": "pending",
+      "admitted": true,
+      "decision": "admitted",
+      "reasons": [],
+      "revision": 4,
+      "admission_count": 2,
+      "notice_count": 2,
+      "grants_dispatch_authority": false,
+      "notes": 2
+     }
+    ],
+    "queue": [
+     "PLF-001"
+    ],
+    "next": "PLF-001"
+   },
+   "result": "OBSERVED",
+   "exit": [
+    0
+   ]
+  },
+  {
+   "step": "6 concurrent identical corrections",
+   "expected": "1 ticket, admission_count 1",
+   "observed": {
+    "tickets": [
+     {
+      "id": "PLF-001",
+      "status": "open",
+      "exec": "pending",
+      "admitted": true,
+      "decision": "admitted",
+      "reasons": [],
+      "revision": 2,
+      "admission_count": 1,
+      "notice_count": 1,
+      "grants_dispatch_authority": false,
+      "notes": 1
+     }
+    ],
+    "queue": [
+     "PLF-001"
+    ],
+    "next": "PLF-001"
+   },
+   "result": "PASS",
+   "exit": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "errors": []
+  },
+  {
+   "step": "6 concurrent creates, same dedupe key",
+   "expected": "1 ticket, 1 admission",
+   "observed": {
+    "tickets": 1,
+    "admissions": 1,
+    "queue": [
+     "PLF-001"
+    ]
+   },
+   "result": "PASS",
+   "exit": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "step": "6 concurrent creates, NO dedupe key",
+   "expected": "observation only",
+   "observed": {
+    "tickets": 6,
+    "admissions": 6,
+    "queue": 6
+   },
+   "result": "OBSERVED",
+   "exit": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "step": "direct claim of held ticket",
+   "expected": "refused",
+   "observed": {
+    "id": "PLF-001",
+    "status": "open",
+    "exec": "waiting_input",
+    "admitted": false,
+    "decision": "needs_input",
+    "reasons": [
+     "MISSING_SCOPE",
+     "MISSING_SUCCESS_CRITERIA"
+    ],
+    "revision": 1,
+    "admission_count": 0,
+    "notice_count": 1,
+    "grants_dispatch_authority": false,
+    "notes": 1
+   },
+   "result": "FAIL",
+   "exit": [
+    0
+   ]
+  },
+  {
+   "step": "direct start of held ticket",
+   "expected": "refused",
+   "observed": {
+    "id": "PLF-001",
+    "status": "in_progress",
+    "exec": "waiting_input",
+    "admitted": false,
+    "decision": "needs_input",
+    "reasons": [
+     "MISSING_SCOPE",
+     "MISSING_SUCCESS_CRITERIA"
+    ],
+    "revision": 1,
+    "admission_count": 0,
+    "notice_count": 1,
+    "grants_dispatch_authority": false,
+    "notes": 1
+   },
+   "result": "FAIL",
+   "exit": [
+    0
+   ]
+  },
+  {
+   "step": "ready on held ticket",
+   "expected": "still not queued",
+   "observed": {
+    "tickets": [
+     {
+      "id": "PLF-001",
+      "status": "open",
+      "exec": "waiting_input",
+      "admitted": false,
+      "decision": "needs_input",
+      "reasons": [
+       "MISSING_SCOPE",
+       "MISSING_SUCCESS_CRITERIA"
+      ],
+      "revision": 1,
+      "admission_count": 0,
+      "notice_count": 1,
+      "grants_dispatch_authority": false,
+      "notes": 1
+     }
+    ],
+    "queue": [],
+    "next": null
+   },
+   "result": "PASS",
+   "exit": [
+    0
+   ]
+  },
+  {
+   "step": "plain and human tickets",
+   "expected": "no admission record; plain queued, human not",
+   "observed": {
+    "tickets": [
+     {
+      "id": "PLF-001",
+      "status": "open",
+      "exec": null,
+      "admitted": null,
+      "decision": null,
+      "reasons": null,
+      "revision": null,
+      "admission_count": null,
+      "notice_count": null,
+      "grants_dispatch_authority": null,
+      "notes": 0
+     },
+     {
+      "id": "PLF-002",
+      "status": "open",
+      "exec": null,
+      "admitted": null,
+      "decision": null,
+      "reasons": null,
+      "revision": null,
+      "admission_count": null,
+      "notice_count": null,
+      "grants_dispatch_authority": null,
+      "notes": 0
+     }
+    ],
+    "queue": [
+     "PLF-001"
+    ],
+    "next": "PLF-001"
+   },
+   "result": "PASS",
+   "exit": [
+    0,
+    0
+   ]
+  },
+  {
+   "step": "Planfile CLI, JSON with duplicate key",
+   "expected": "rejected like canonical CLI",
+   "observed": {
+    "tickets": [
+     {
+      "id": "PLF-001",
+      "status": "open",
+      "exec": null,
+      "admitted": true,
+      "decision": "admitted",
+      "reasons": [],
+      "revision": 1,
+      "admission_count": 1,
+      "notice_count": 0,
+      "grants_dispatch_authority": false,
+      "notes": 0
+     }
+    ],
+    "queue": [
+     "PLF-001"
+    ],
+    "next": "PLF-001"
+   },
+   "result": "FAIL",
+   "exit": [
+    0
+   ]
+  }
+ ],
+ "claim_surfaces_on_held_ticket": {
+  "sdk_claim_with_receipt": "outcome=claimed, assigned_to and lease_expires_at written, state waiting_input",
+  "api_claim": "HTTP 200",
+  "api_start": "HTTP 200, status in_progress, state waiting_input"
+ },
+ "installed": {
+  "~/.local/bin/wellman (first on PATH)": {
+   "version": "0.29.1",
+   "intake_command": false
+  },
+  "~/miniconda3/bin/wellman": {
+   "version": "0.29.1",
+   "intake_command": true,
+   "source": "editable checkout"
+  },
+  "~/miniconda3 and repo .venv planfile": {
+   "version": "0.1.132",
+   "autonomous_intake": true,
+   "source": "editable checkout"
+  },
+  "central container subactor-planfile-central-595-20261214": {
+   "version": "0.1.132",
+   "autonomous_intake": false
+  }
+ }
+}
