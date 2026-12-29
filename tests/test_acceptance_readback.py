@@ -224,3 +224,188 @@ def test_symlink_journal_fails_closed(tmp_path: Path) -> None:
     assert "evidence_cursor_error" in res["findings"]
     assert res["counts"]["qualified_acceptances"] == 0
     _assert_hold_invariants(res)
+
+
+def test_end_to_end_mapping_store_append_and_journal_readback(tmp_path: Path) -> None:
+    import hashlib
+
+    from planfile import Planfile
+    from planfile.acceptance_mapping import (
+        VALIDATION_ATTESTATION_SCHEMA,
+        evaluate_attestation_acceptance_mapping,
+    )
+    from planfile.core.claim_receipts import authoritative_store_identity
+    from planfile.core.models.ticket import CRITERION_ACCEPTANCE_COLLECTION
+
+    crit_text = "Independent fixture exists with pinned version and explicit HOLD status."
+    crit_sha = hashlib.sha256(crit_text.encode("utf-8")).hexdigest()
+    crit_id = f"org/repo/item-01#primary:{crit_sha[:16]}"
+    ev_sha = "a" * 64
+    merge_commit = "1" * 40
+    scope = "scope://github.com/org/repo"
+    nonce = "nonce-e2e-readback-0001"
+
+    pf = Planfile(str(tmp_path))
+    ticket = pf.create_ticket(
+        "End-to-end criterion acceptance readback",
+        acceptance_criteria=[crit_text],
+        source={
+            "tool": "scope-project-projection",
+            "context": {"finding_id": "org/repo/item-01"},
+        },
+    )
+    mapped = evaluate_attestation_acceptance_mapping(
+        ticket={
+            "id": ticket.id,
+            "scope": scope,
+            "acceptance_criteria": [crit_text],
+            "expected_commit": merge_commit,
+        },
+        evidence_record={
+            "criterion_id": crit_id,
+            "criterion_version": 1,
+            "criterion_sha256": crit_sha,
+            "evidence_sha256": ev_sha,
+            "merge_commit": merge_commit,
+            "observed_at": "2026-12-29T16:00:00Z",
+        },
+        attestation={
+            "schema": VALIDATION_ATTESTATION_SCHEMA,
+            "attestationId": "validation://attestation/org/repo/att-001",
+            "decision": {"outcome": "approved"},
+            "verification": {
+                "signatureValid": True,
+                "issuerTrusted": True,
+                "subjectResolved": True,
+            },
+            "validity": {
+                "issuedAt": "2026-12-29T16:05:00Z",
+                "expiresAt": "2026-12-29T17:05:00Z",
+            },
+            "antiReplay": {"nonce": nonce, "singleUse": True},
+            "criterion_decision": {
+                "reviewer_actor": "human:verifier",
+                "author_actor": "agent:author",
+                "decided_at": "2026-12-29T16:10:00Z",
+                "outcome": "ACCEPT_CANDIDATE",
+                "criterion_id": crit_id,
+                "version": 1,
+                "criterion_sha256": crit_sha,
+                "evidence_sha256": ev_sha,
+                "scope": scope,
+                "decision_ref": "decision://verifier/dec-001",
+            },
+        },
+        as_of="2026-12-29T16:15:00Z",
+        owner_authorization={
+            "authorized": True,
+            "authorized_by": "human:owner",
+            "authorized_at": "2026-12-29T16:12:00Z",
+            "scope": scope,
+            "criterion_id": crit_id,
+            "version": 1,
+            "store_ref": "planfile://isolated/e2e-test",
+        },
+    )
+    assert mapped["status"] == "MAPPED_ISOLATED_PASS"
+
+    record = {
+        "criterion_id": crit_id,
+        "criterion_version": 1,
+        "criterion_sha256": crit_sha,
+        "evidence_sha256": ev_sha,
+        "merge_commit": merge_commit,
+        "attestation_id": "validation://attestation/org/repo/att-001",
+        "decision_ref": "decision://verifier/dec-001",
+        "reviewer_actor": "human:verifier",
+        "author_actor": "agent:author",
+        "owner_authorized_by": "human:owner",
+        "owner_authorized_at": "2026-12-29T16:12:00Z",
+        "owner_store_ref": "planfile://isolated/e2e-test",
+        "scope": scope,
+        "decided_at": "2026-12-29T16:10:00Z",
+        "merged_at": "2026-12-29T16:00:00Z",
+        "nonce": nonce,
+        "receipt_digest": mapped["receipt_digest"],
+        "decision_kind": "independent_criterion_acceptance",
+    }
+    observed = pf.get_ticket(ticket.id).updated_at.isoformat()
+    _, recorded = pf.append_ticket_evidence(
+        ticket.id,
+        idempotency_key=nonce,
+        collection=CRITERION_ACCEPTANCE_COLLECTION,
+        evidence=record,
+        actor="human:owner",
+        reason="Owner-authorized isolated e2e acceptance",
+        expected_updated_at=observed,
+    )
+    assert recorded is True
+
+    journal_path = pf.store._ticket_evidence_path(ticket.id)
+    located = pf.store._locate_ticket_source(ticket.id)
+    assert located is not None
+    created_at = pf.store._updated_at_instant(located[1].get("created_at")).isoformat()
+    rb = read_criterion_acceptances_from_journal(
+        journal_path,
+        store_identity=authoritative_store_identity(pf.store),
+        ticket_id=ticket.id,
+        created_at=created_at,
+    )
+    assert rb["valid"] is True
+    assert rb["status"] == "PROJECTED"
+    assert rb["counts"]["qualified_acceptances"] == 1
+    assert rb["counts"]["rejected_acceptances"] == 0
+    assert rb["counts"]["measured_elapsed_count"] == 1
+    assert rb["acceptances"][0]["criterion_id"] == crit_id
+    assert rb["acceptances"][0]["receipt_digest"] == mapped["receipt_digest"]
+    assert rb["acceptances"][0]["merge_to_accepted_seconds"] == 600.0
+    _assert_hold_invariants(rb)
+
+
+def test_envelope_nonce_mismatch_and_outer_host_path_fail_closed(tmp_path: Path) -> None:
+    inner = _valid_record()
+    envelope_mismatch = {
+        "schema": "planfile.ticket-evidence-event/v1",
+        "ticket_id": "PLF-005",
+        "collection": CRITERION_ACCEPTANCE_RECORD_COLLECTION,
+        "idempotency_key": "different-outer-nonce",
+        "reason": "Test envelope mismatch",
+        "evidence": inner,
+    }
+    res_mismatch = project_criterion_acceptances([envelope_mismatch])
+    assert res_mismatch["valid"] is False
+    assert res_mismatch["status"] == "HOLD"
+    assert "envelope_nonce_mismatch" in res_mismatch["findings"]
+    assert res_mismatch["counts"]["qualified_acceptances"] == 0
+    _assert_hold_invariants(res_mismatch)
+
+    bad_host_path = "/h" + "ome/alice/file"
+    envelope_leak = {
+        "schema": "planfile.ticket-evidence-event/v1",
+        "ticket_id": "PLF-005",
+        "collection": CRITERION_ACCEPTANCE_RECORD_COLLECTION,
+        "idempotency_key": inner["nonce"],
+        "reason": f"Leak {bad_host_path}",
+        "evidence": inner,
+    }
+    res_leak = project_criterion_acceptances([envelope_leak])
+    assert res_leak["valid"] is False
+    assert res_leak["status"] == "HOLD"
+    assert "host_path_leak" in res_leak["findings"]
+    assert res_leak["counts"]["qualified_acceptances"] == 0
+    _assert_hold_invariants(res_leak)
+
+    envelope_non_mapping = {
+        "schema": "planfile.ticket-evidence-event/v1",
+        "ticket_id": "PLF-005",
+        "collection": CRITERION_ACCEPTANCE_RECORD_COLLECTION,
+        "idempotency_key": inner["nonce"],
+        "reason": "Corrupted evidence payload",
+        "evidence": "corrupted-payload",
+    }
+    res_non_mapping = project_criterion_acceptances([envelope_non_mapping])
+    assert res_non_mapping["valid"] is False
+    assert res_non_mapping["status"] == "HOLD"
+    assert "missing_or_invalid_acceptance_fields" in res_non_mapping["findings"]
+    assert res_non_mapping["counts"]["qualified_acceptances"] == 0
+    _assert_hold_invariants(res_non_mapping)

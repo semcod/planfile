@@ -1,0 +1,75 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-469",
+  "summary": "Unwrap ticket-evidence-event envelopes in criterion acceptance readback",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-469/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/acceptance_readback.py",
+    "tests/test_acceptance_readback.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "20f6c62c1c8ea0ef2fc667eea5d269d7b5381b8d",
+    "targetBranch": "main",
+    "outcome": "Fix planfile/acceptance_readback.py to unwrap planfile.ticket-evidence-event/v1 evidence envelopes written by Store.append_ticket_evidence() (#654/#685), verify outer idempotency_key == evidence.nonce, and add end-to-end tmp_path tests plus envelope fail-closed tests.",
+    "nonGoals": [
+      "Do not mutate any live .planfile store or operations/dockuri.json",
+      "Do not relax any security or HOLD invariant"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 15,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Unwrap Mapping-typed entry['evidence'] inside project_criterion_acceptances() after full outer-envelope scanning while keeping flat fixture compatibility and cross-checking outer idempotency_key against inner nonce.",
+      "components": [
+        {
+          "name": "acceptance-readback",
+          "paths": [
+            "planfile/acceptance_readback.py",
+            "tests/test_acceptance_readback.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket branch commit or close the pull request before merge."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "ruff check planfile/acceptance_readback.py tests/test_acceptance_readback.py",
+          "pytest -q tests/test_acceptance_readback.py tests/test_ticket_evidence.py tests/test_acceptance_mapping.py tests/test_evidence_cursor.py operations/test_dockuri_manifest.py"
+        ],
+        "evidence": "project/ticket-469/README.md"
+      }
+    ]
+  }
+}
