@@ -31,6 +31,7 @@ try:
     from fastapi import (
         BackgroundTasks,
         Body,
+        Depends,
         FastAPI,
         HTTPException,
         Query,
@@ -66,6 +67,11 @@ from planfile.api.standby import (
     is_read_only_mode,
     maintenance_disabled_for_standby,
     read_only_rejection_payload,
+)
+from planfile.autonomous_intake import (
+    AutonomousAdmissionError,
+    StrictIntakeJsonError,
+    strict_intake_json_loads,
 )
 from planfile.core.comparative_findings import ComparativeFindingProposal
 from planfile.core.evidence_cursor import (
@@ -248,6 +254,28 @@ async def immutable_terminal_reopen_handler(
     __: ImmutableTerminalReopenError,
 ):
     return JSONResponse(status_code=409, content={"detail": "immutable_terminal_reopen"})
+
+
+@app.exception_handler(AutonomousAdmissionError)
+async def autonomous_admission_handler(_: Request, exc: AutonomousAdmissionError):
+    return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+
+async def _require_strict_intake_json(request: Request) -> None:
+    """Refuse ambiguous JSON in a request that carries an autonomous intake document."""
+    raw = await request.body()
+    try:
+        strict_intake_json_loads(raw)
+    except StrictIntakeJsonError as exc:
+        try:
+            lenient = json.loads(raw)
+        except (ValueError, RecursionError):
+            return  # Not JSON at all: request validation reports it.
+        inputs = lenient.get("inputs") if isinstance(lenient, dict) else None
+        if b"autonomous_intake" in raw or (
+            isinstance(inputs, dict) and inputs.get("autonomous_intake") is not None
+        ):
+            raise HTTPException(422, f"invalid_autonomous_intake_json: {exc}") from exc
 
 
 @app.exception_handler(TicketUpdatedAtConflictError)
@@ -1991,7 +2019,12 @@ def _schedule_create_auto_sync(
     response.headers["X-Planfile-Auto-Sync-Targets"] = ",".join(targets)
 
 
-@app.post("/tickets", status_code=201, tags=["tickets"])
+@app.post(
+    "/tickets",
+    status_code=201,
+    tags=["tickets"],
+    dependencies=[Depends(_require_strict_intake_json)],
+)
 async def create_ticket(
     body: TicketCreate,
     response: Response,
@@ -2357,7 +2390,11 @@ def _update_ticket_atomic(pf, ticket_id: str, body: TicketUpdate) -> tuple[Ticke
         return ticket, stage
 
 
-@app.patch("/tickets/{ticket_id}", tags=["tickets"])
+@app.patch(
+    "/tickets/{ticket_id}",
+    tags=["tickets"],
+    dependencies=[Depends(_require_strict_intake_json)],
+)
 async def update_ticket(ticket_id: str, body: TicketUpdate, response: Response):
     pf = get_planfile()
     ticket, stage = await asyncio.to_thread(_update_ticket_atomic, pf, ticket_id, body)
@@ -2371,6 +2408,7 @@ async def update_ticket(ticket_id: str, body: TicketUpdate, response: Response):
 @app.post(
     "/tickets/{ticket_id}/update-if-current",
     tags=["tickets"],
+    dependencies=[Depends(_require_strict_intake_json)],
     responses={
         200: {
             "model": TicketConditionalWriteSnapshot | TicketPriorityWriteResponse,

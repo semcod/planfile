@@ -552,8 +552,9 @@ def _parse_autonomous_intake_options(
     name: str | None = None,
 ) -> tuple[dict | None, dict | None]:
     """Parse optional autonomous coding intake CLI flags without synthesizing authority."""
-    import json as _json
     from pathlib import Path as _Path
+
+    from planfile.autonomous_intake import StrictIntakeJsonError, strict_intake_json_loads
 
     raw = _unwrap_opt(autonomous_intake_raw)
     repo = _unwrap_opt(repository)
@@ -569,7 +570,13 @@ def _parse_autonomous_intake_options(
             payload_text = _Path(text[1:]).read_text(encoding="utf-8")
         else:
             payload_text = text
-        parsed = _json.loads(payload_text)
+        try:
+            parsed = strict_intake_json_loads(payload_text)
+        except StrictIntakeJsonError as exc:
+            raise typer.BadParameter(
+                f"invalid autonomous intake JSON: {exc}",
+                param_hint="--autonomous-intake",
+            ) from exc
         if not isinstance(parsed, dict):
             raise typer.BadParameter(
                 "autonomous intake payload must be a JSON object",
@@ -1205,7 +1212,12 @@ def ticket_update(ticket_id: str=typer.Argument(..., help='Ticket ID'), status: 
         if local_only != prior and (local_only or sync is True):
             updates['sync'] = sync_state
             expected_updated_at = current.updated_at
-    ticket = pf.update_ticket(ticket_id, expected_updated_at=expected_updated_at, **updates)
+    from planfile.autonomous_intake import AutonomousAdmissionError
+    try:
+        ticket = pf.update_ticket(ticket_id, expected_updated_at=expected_updated_at, **updates)
+    except AutonomousAdmissionError as exc:
+        console.print(f'[red]✗[/red] Cannot update {ticket_id}: {exc}')
+        raise typer.Exit(1) from exc
     if not ticket:
         console.print(f'[red]✗[/red] Ticket {ticket_id} not found.')
         raise typer.Exit(1)
@@ -1304,8 +1316,13 @@ def ticket_claim(
 ) -> None:
     """Claim a ticket for a worker without starting execution yet."""
     from planfile import Planfile
+    from planfile.autonomous_intake import AutonomousAdmissionError
     pf = Planfile.auto_discover()
-    ticket = pf.claim_ticket(ticket_id, assigned_to=assigned_to, lease_seconds=lease_seconds)
+    try:
+        ticket = pf.claim_ticket(ticket_id, assigned_to=assigned_to, lease_seconds=lease_seconds)
+    except AutonomousAdmissionError as exc:
+        console.print(f'[red]✗[/red] Cannot claim {ticket_id}: {exc}')
+        raise typer.Exit(1) from exc
     if not ticket:
         console.print(f'[red]✗[/red] Ticket {ticket_id} not found.')
         raise typer.Exit(1)
@@ -1320,8 +1337,13 @@ def ticket_start(
 ) -> None:
     """Mark ticket as in_progress and execution state as running."""
     from planfile import Planfile
+    from planfile.autonomous_intake import AutonomousAdmissionError
     pf = Planfile.auto_discover()
-    ticket = pf.start_ticket(ticket_id, assigned_to=assigned_to)
+    try:
+        ticket = pf.start_ticket(ticket_id, assigned_to=assigned_to)
+    except AutonomousAdmissionError as exc:
+        console.print(f'[red]✗[/red] Cannot start {ticket_id}: {exc}')
+        raise typer.Exit(1) from exc
     if not ticket:
         console.print(f'[red]✗[/red] Ticket {ticket_id} not found.')
         raise typer.Exit(1)
