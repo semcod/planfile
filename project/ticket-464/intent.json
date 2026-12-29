@@ -1,0 +1,75 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-464",
+  "summary": "Add isolated Validation Attestation to Planfile criterion-acceptance mapping",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-464/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/acceptance_mapping.py",
+    "tests/test_acceptance_mapping.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "e8da8853cd1185062c54e132ee379b03ac48f52a",
+    "targetBranch": "main",
+    "outcome": "Add pure, read-only, fail-closed evaluate_attestation_acceptance_mapping() in planfile/acceptance_mapping.py with replay/idempotence, stale revision, wrong scope, tampered fixture, code-review-only, self-review, owner-authorization, and security checks plus unit tests.",
+    "nonGoals": [
+      "Do not write to any live .planfile store or grant acceptance authority",
+      "No runtime dependency additions"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 15,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Keep criterion acceptance mapping strictly pure and isolated behind explicit owner_authorization while always returning writes_live_store=false, acceptance_granted=false, and production_gate=HOLD.",
+      "components": [
+        {
+          "name": "acceptance-mapping",
+          "paths": [
+            "planfile/acceptance_mapping.py",
+            "tests/test_acceptance_mapping.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket branch commit or close the pull request before merge."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "ruff check planfile/acceptance_mapping.py tests/test_acceptance_mapping.py",
+          "pytest -q -o addopts=\"\" -p no:wellmanifest_governance tests/test_acceptance_mapping.py operations/test_dockuri_manifest.py"
+        ],
+        "evidence": "project/ticket-464/README.md"
+      }
+    ]
+  }
+}
