@@ -1,0 +1,198 @@
+{
+ "schema": "semcod.planfile.atlas-r669-f1-f4-readback/v1",
+ "release": "r6.69-222927Z",
+ "observed_on": "2026-12-30",
+ "authority": {
+  "execution_authority": false,
+  "live_store_writes": 0,
+  "central_container_deployed": false,
+  "ur_01": "HOLD"
+ },
+ "atlas": {
+  "delta_zip_sha256": "a46309595f6eaab3186cc1973014dd3197d9b65b9a47fd411bbdb767759a61f0",
+  "base": "r6.68-194633Z",
+  "base_entries": 8009,
+  "target_entries": 8018,
+  "mismatches": 0
+ },
+ "findings": {
+  "F1": {
+   "status": "MERGED_NOT_DEPLOYED",
+   "pull_request": "semcod/planfile#690",
+   "merge": "581352fe25b8f77db1baa323555750fb78499f31",
+   "merged_by": "tom-sapletta-com (owner account, not the Validator)"
+  },
+  "F2": {
+   "status": "MERGED_NOT_DEPLOYED",
+   "pull_request": "semcod/planfile#690",
+   "merge": "581352fe25b8f77db1baa323555750fb78499f31",
+   "merged_by": "tom-sapletta-com (owner account, not the Validator)"
+  },
+  "F3": {
+   "status": "PROPOSAL_READY"
+  },
+  "F4": {
+   "status": "OWNER_DECISION_REQUIRED",
+   "issue": "wellmanifest/autonomy#56",
+   "shared_corpus": {
+    "documents_with_schema_result": 38,
+    "schema_valid_checker_admitted": 5,
+    "schema_valid_checker_not_admitted": 9,
+    "schema_invalid_checker_not_admitted": 21,
+    "schema_invalid_checker_admitted": 3,
+    "extra_conflict_cases_admitted_by_checker": 3
+   }
+  }
+ },
+ "tests": {
+  "planfile_full_suite": {
+   "passed": 2892,
+   "skipped": 12,
+   "failed": 0,
+   "head": "9881406 (tested as working tree; no code change before the commit)"
+  },
+  "p0b_harness": {
+   "pass": 12,
+   "fail": 0,
+   "observed": 2,
+   "parity_equal": 38,
+   "parity_different": 2,
+   "parity_not_run": 1
+  },
+  "discarded_run": "first full run invalid: 1670 FileNotFoundError errors with the shared pytest temp folder; repeated with private folders"
+ },
+ "tree_digest_method": "sha256 over sorted relative path, NUL, sha256(file) for every .py file in the package",
+ "planfile": {
+  "source_with_gate": {
+   "commit": "581352f",
+   "version": "0.1.132"
+  },
+  "source_with_intake": {
+   "commit": "cdf2591",
+   "version": "0.1.132",
+   "py_files": 225,
+   "tree_sha256": "bbe7b78deb85bcf6160d28f1a559164187d89fe3b2fe0c5914ec6b834aa36ee1"
+  },
+  "central_container": {
+   "name": "subactor-planfile-central-595-20261214",
+   "image": "sha256:138637196b0f0f08c4f69d793c7562e144581aeb70f8e99684e3b9b0b3859bc4",
+   "version": "0.1.132",
+   "py_files": 220,
+   "tree_sha256": "8c4f29e3f4ee1e9fe1967532ceed564812e35339f9be165d07016a9e41eab680",
+   "equals_source": "dc26c4ea",
+   "intake": false
+  },
+  "host_editable": {
+   "interpreters": [
+    "miniconda3",
+    "semcod/planfile/.venv"
+   ],
+   "follows": "primary checkout of semcod/planfile"
+  },
+  "pyenv_3_12": {
+   "version": "0.1.132",
+   "source": "PyPI"
+  },
+  "pypi_wheel_sha256": "26d97d797f555ea49e3e22283d4ec981d75833d4063338255561c68902ea7395"
+ },
+ "wellman": {
+  "source_with_intake": {
+   "commit": "ecb57ca",
+   "version": "0.29.1",
+   "py_files": 78,
+   "tree_sha256": "59db9d660fbd6bd6c9d979d986d0dff0c6d23c8cdd3617cee647189576df96c5"
+  },
+  "source_main": {
+   "commit": "ab422c3",
+   "version": "0.29.1",
+   "py_files": 78,
+   "tree_sha256": "692b0f8848421f5cfb10582a0ae7dacd686c6363e40d4e6c99a335ebb69ecf8d"
+  },
+  "first_on_path": {
+   "location": "uv tool",
+   "version": "0.29.1",
+   "py_files": 77,
+   "tree_sha256": "6110ef844f6f5a2e4bbf40001468bc1c6f63056d0cc057805d3c0e76e0825f2a",
+   "equals_source": "dc019c5",
+   "intake": false
+  },
+  "miniconda_editable": {
+   "metadata_version": "0.23.3",
+   "reported_version": "0.29.1",
+   "tree_sha256": "692b0f8848421f5cfb10582a0ae7dacd686c6363e40d4e6c99a335ebb69ecf8d",
+   "intake": true
+  }
+ },
+ "central_store_count": {
+  "active": 1620,
+  "autonomous_held": 587,
+  "autonomous_admitted": 0,
+  "other": 1033,
+  "write": false
+ },
+ "disk": {
+  "filesystem": "1.9T",
+  "free_gb": 36,
+  "used_percent": 99,
+  "deleted": 0,
+  "docker": {
+   "nominal_reclaimable_gb": 68.1,
+   "images_without_container_or_found_reference": 60,
+   "unique_gb": 5.9
+  }
+ },
+ "fixmem_branches": [
+  {
+   "branch": "ticket/002-audit-safety-hardening",
+   "pull_request": 1,
+   "ahead": 0,
+   "behind": 37
+  },
+  {
+   "branch": "ticket/003-destructive-cleanup-guards",
+   "pull_request": 2,
+   "ahead": 0,
+   "behind": 33
+  }
+ ],
+ "apifit_pilot": {
+  "mode": "advisory, synthetic data",
+  "apifit": "43e80db",
+  "cases": 10,
+  "mapped": 3,
+  "hold": 7,
+  "false_pass": 0,
+  "false_hold": [
+   "valid scope object: oneOf is not traversed"
+  ],
+  "d1_2b": "NOT_RUN: 8 of 8 requests hit the 12 s limit"
+ },
+ "cotutorial": {
+  "installed_version": "0.12.0",
+  "py_files": 72,
+  "tree_sha256": "1d29e6eaaaf1aa7dd6b1b1e33ef2cc5544f56804f15ededecb65f989765db74d",
+  "source_main": {
+   "commit": "29eb3cb",
+   "version": "0.12.0",
+   "py_files": 74,
+   "tree_sha256": "138c3e8d8a77e1139225372f17c2f9a73631ff65ab8856e5170995ed7fc78c01"
+  },
+  "equals_source": "UNKNOWN: none of the last 25 merges on main"
+ },
+ "onedev": {
+  "local_verify": "FAILURE PLANFILE_DEPENDENCY_PIN_MISMATCH",
+  "related_issues": [
+   "subactor/onedev-agent#734",
+   "subactor/onedev-agent#1164"
+  ]
+ },
+ "rollback_probe": {
+  "writer": "581352f",
+  "reader": "dc26c4ea",
+  "store": "disposable",
+  "intake_kept": true,
+  "admission_record_kept_after_priority_and_claim": true,
+  "admission_record_kept_after_note": false,
+  "held_ticket_claimable_in_old_version": true
+ }
+}
