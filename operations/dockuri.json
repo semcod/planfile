@@ -1,0 +1,170 @@
+{
+  "schema": "wellmanifest.dockuri/manifest/v1",
+  "app": "semcod-planfile",
+  "repository": "https://github.com/semcod/planfile",
+  "authority": "catalog_only_no_execution_grant",
+  "grants_execution_authority": false,
+  "operations": [
+    {
+      "id": "read_ticket_proposals",
+      "name": "read_ticket_proposals",
+      "uri": "proc://semcod-planfile/read-ticket-proposals/v1",
+      "desc": "Read cross-sprint Planfile proposal bindings into validated snapshots without mutating the store.",
+      "effects": ["read"],
+      "runtimeRef": "planfile/proposal_reconcile.py:read_local_proposal_bindings",
+      "tags": ["planfile", "proposals", "readback", "gap-reg-proposals-003"],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["repo_dir", "incoming_proposals", "scope"],
+        "properties": {
+          "repo_dir": {"type": "string"},
+          "incoming_proposals": {"type": "array", "items": {"type": "object"}},
+          "scope": {"type": "string"},
+          "revision": {"type": ["string", "null"]},
+          "schema": {"type": "string"}
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["local", "incoming"],
+        "properties": {
+          "local": {"type": "object"},
+          "incoming": {"type": "object"},
+          "bindings": {"type": "array", "items": {"type": "object"}}
+        }
+      }
+    },
+    {
+      "id": "build_proposal_snapshot",
+      "name": "build_proposal_snapshot",
+      "uri": "proc://semcod-planfile/build-proposal-snapshot/v1",
+      "desc": "Build a validated proposal snapshot using native TicketProposalV1 canonical digests.",
+      "effects": ["pure"],
+      "runtimeRef": "planfile/proposal_reconcile.py:build_snapshot_from_proposals",
+      "tags": ["planfile", "proposals", "snapshot"],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["proposals", "scope", "revision"],
+        "properties": {
+          "proposals": {"type": "array", "items": {"type": "object"}},
+          "scope": {"type": "string"},
+          "revision": {"type": ["string", "null"]},
+          "complete": {"type": "boolean"},
+          "states": {"type": ["object", "null"]},
+          "evidence_hashes": {"type": ["object", "null"]},
+          "gap_codes": {"type": ["object", "null"]},
+          "raw_payloads": {"type": ["object", "null"]},
+          "schema": {"type": "string"}
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema", "scope", "revision", "complete", "tickets"],
+        "properties": {
+          "schema": {"type": "string"},
+          "scope": {"type": "string"},
+          "revision": {"type": ["string", "null"]},
+          "complete": {"type": "boolean"},
+          "tickets": {"type": "array", "items": {"type": "object"}}
+        }
+      }
+    },
+    {
+      "id": "compare_three_snapshots",
+      "name": "compare_three_snapshots",
+      "uri": "proc://semcod-planfile/compare-three-snapshots/v1",
+      "desc": "Perform a read-only three-way comparison of validated base, local, and incoming proposal snapshots (no CAS write).",
+      "effects": ["pure"],
+      "runtimeRef": "planfile/proposal_reconcile.py:compare_snapshots",
+      "tags": ["planfile", "reconcile", "compare", "gap-reg-compare-004"],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["base", "local", "incoming"],
+        "properties": {
+          "base": {"type": "object"},
+          "local": {"type": "object"},
+          "incoming": {"type": "object"}
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["scope", "report_hash", "decisions"],
+        "properties": {
+          "scope": {"type": "string"},
+          "report_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "decisions": {"type": "array", "items": {"type": "object"}}
+        }
+      }
+    },
+    {
+      "id": "build_change_materials",
+      "name": "build_change_materials",
+      "uri": "proc://semcod-planfile/build-change-materials/v1",
+      "desc": "Emit metadata diffs and optional digest-verified synthetic fixture source diffs (synthetic_fixture_only: true).",
+      "effects": ["pure"],
+      "runtimeRef": "planfile/proposal_reconcile.py:build_change_materials",
+      "tags": ["planfile", "diff", "synthetic-fixture-only", "gap-reg-source-diff-006"],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["base", "local", "incoming"],
+        "properties": {
+          "base": {"type": "object"},
+          "local": {"type": "object"},
+          "incoming": {"type": "object"},
+          "approved": {"type": ["object", "null"]}
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["files"],
+        "properties": {
+          "files": {"type": "object"},
+          "synthetic_fixture_only": {"const": true}
+        }
+      }
+    },
+    {
+      "id": "create_return_package",
+      "name": "create_return_package",
+      "uri": "proc://semcod-planfile/create-return-package/v1",
+      "desc": "Create a read-only return ZIP manifest with report_hash, authority=false, auto_import=false, and production_gate=HOLD.",
+      "effects": ["pure"],
+      "runtimeRef": "planfile/proposal_reconcile.py:create_return_package",
+      "tags": ["planfile", "return-package", "gap-reg-bundle-007"],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["base", "local", "incoming", "output"],
+        "properties": {
+          "base": {"type": "object"},
+          "local": {"type": "object"},
+          "incoming": {"type": "object"},
+          "output": {"type": "string"},
+          "approved": {"type": ["object", "null"]}
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schema", "scope", "report_hash", "authority", "auto_import", "production_gate", "files"],
+        "properties": {
+          "schema": {"type": "string"},
+          "scope": {"type": "string"},
+          "report_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "authority": {"const": false},
+          "auto_import": {"const": false},
+          "production_gate": {"const": "HOLD"},
+          "files": {"type": "object"}
+        }
+      }
+    }
+  ]
+}
