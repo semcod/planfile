@@ -283,20 +283,36 @@ def project_criterion_acceptances(
             total_evidence_receipts += 1
             continue
 
-        criterion_id = rec.get("criterion_id")
-        criterion_version = rec.get("criterion_version")
-        criterion_sha256 = rec.get("criterion_sha256")
-        evidence_sha256 = rec.get("evidence_sha256")
-        merge_commit = rec.get("merge_commit")
-        attestation_id = rec.get("attestation_id")
-        decision_ref = rec.get("decision_ref")
-        reviewer_actor = rec.get("reviewer_actor")
-        author_actor = rec.get("author_actor")
-        scope = rec.get("scope")
-        decided_at = rec.get("decided_at")
-        nonce = rec.get("nonce")
-        receipt_digest = rec.get("receipt_digest")
-        decision_kind = rec.get("decision_kind")
+        raw_evidence = rec.get("evidence")
+        if isinstance(raw_evidence, Mapping):
+            payload = raw_evidence
+            outer_idem_key = rec.get("idempotency_key")
+        else:
+            payload = rec
+            outer_idem_key = None
+
+        criterion_id = payload.get("criterion_id")
+        criterion_version = payload.get("criterion_version")
+        criterion_sha256 = payload.get("criterion_sha256")
+        evidence_sha256 = payload.get("evidence_sha256")
+        merge_commit = payload.get("merge_commit")
+        attestation_id = payload.get("attestation_id")
+        decision_ref = payload.get("decision_ref")
+        reviewer_actor = payload.get("reviewer_actor")
+        author_actor = payload.get("author_actor")
+        scope = payload.get("scope")
+        decided_at = payload.get("decided_at")
+        nonce = payload.get("nonce")
+        receipt_digest = payload.get("receipt_digest")
+        decision_kind = payload.get("decision_kind")
+
+        if (
+            isinstance(raw_evidence, Mapping)
+            and _is_nonempty_str(outer_idem_key)
+            and _is_nonempty_str(nonce)
+            and outer_idem_key.strip() != nonce.strip()
+        ):
+            _add_finding(item_findings, "envelope_nonce_mismatch")
 
         cid_label = criterion_id.strip() if _is_nonempty_str(criterion_id) else f"<missing:{idx}>"
         nonce_label = nonce.strip() if _is_nonempty_str(nonce) else None
@@ -343,7 +359,7 @@ def project_criterion_acceptances(
             else:
                 seen_nonces[norm_nonce] = receipt_digest
 
-        raw_merged_at = rec.get("merged_at")
+        raw_merged_at = payload.get("merged_at")
         if raw_merged_at is None and merged_at_by_criterion is not None and _is_nonempty_str(criterion_id):
             raw_merged_at = merged_at_by_criterion.get(criterion_id.strip())
 
