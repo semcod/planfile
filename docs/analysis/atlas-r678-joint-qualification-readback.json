@@ -206,5 +206,12 @@
   "openIssues": [
     "subactor/coding-agent#573",
     "semcod/planfile#702"
-  ]
+  ],
+  "mergedAfterQualification": {
+    "pullRequests": [
+      "semcod/planfile#706",
+      "wellmanifest/wellman#267"
+    ],
+    "qualification": "NOT_RUN"
+  }
 }

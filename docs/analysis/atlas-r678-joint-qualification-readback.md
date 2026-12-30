@@ -49,7 +49,7 @@ Pełne commity, skróty, liczby testów i recenzje: [JSON](atlas-r678-joint-qual
 
 <!-- docs:section facts -->
 ## Facts
-**Kwalifikacja obecnego `main`: PASS**, umowa Autonomy `6655b4b`, 93 z 93 decyzji zgodnych.
+**Kwalifikacja commitów z tabeli: PASS**, umowa Autonomy `6655b4b`, 93 z 93 decyzji zgodnych.
 
 | Pakiet | Commit | Skrót | Testy PASS |
 |---|---|---|---:|
@@ -57,7 +57,7 @@ Pełne commity, skróty, liczby testów i recenzje: [JSON](atlas-r678-joint-qual
 | Wellman 0.30.0 | `02fa2fc2` | `fd1884af3179…` | 1487 |
 | CoTutorial 0.13.0 | `27d738c4` | `ac74e40d1f94…` | 1365 |
 
-Na Pythonie 3.13 sprawdzono tylko testy startu serwera Planfile (24 PASS). Wcześniejszy PASS (89 z 89, umowa `7858d88`) obejmuje tylko swoje trzy commity.
+Na Pythonie 3.13 sprawdzono tylko testy startu serwera Planfile (24 PASS). Wcześniejszy PASS (89 z 89, umowa `7858d88`) obejmuje tylko swoje trzy commity. Po próbie scalono planfile#706 i wellman#267; dla nich kwalifikacja to NOT_RUN.
 
 **Przyczyny dwóch błędów testów**
 - CoTutorial: test obciążeniowy trwa 60 s na dysku i 0,7 s w pamięci.
@@ -69,7 +69,7 @@ Na Pythonie 3.13 sprawdzono tylko testy startu serwera Planfile (24 PASS). Wcze�
 |---|---|
 | Validator nie sprawdzał sam repozytoriów Twin | naprawione, validator-agent#1162 |
 | Stare przebiegi zajmowały wspólny runner | naprawione w szablonie, new-project#862; adopcja NOT_RUN |
-| Gałęzi 478 nie można usunąć zgodnie z regułami | narzędzie scalone, new-project#864; wydanie i użycie NOT_RUN |
+| Gałęzi 478 nie można usunąć zgodnie z regułami | narzędzie scalone, new-project#864; wydanie 0.20.189 w toku, użycie NOT_RUN |
 | Jeden runner dla większości repozytoriów `subactor` | otwarte |
 | Planfile nie wymaga wyniku OneDev | HOLD do usunięcia gałęzi 478 |
 
@@ -86,6 +86,7 @@ Po usunięciu gałęzi 478 `onedev/local-verify` w Planfile prawdopodobnie znów
 ## Limitations
 - Host był obciążony innymi programami; wartości są w JSON.
 - Próba decyzji używa fikcyjnych zadań.
+- Pakiet CoTutorial działa tylko na Pythonie 3.12.
 - Planfile nie sprawdza, czy zgoda istnieje w rejestrze ([coding-agent#573](https://github.com/subactor/coding-agent/issues/573)).
 
 <!-- docs:section recommendations -->
@@ -96,5 +97,5 @@ Każdy punkt to osobna decyzja właściciela:
 2. **Instalacja centralna:** HOLD. Zatrzymałaby wszystkie aktywne zadania autonomiczne bez zgody.
 3. **D1:** osobna zgoda na każdy plan i zakres, potem #573.
 4. **Ograniczony pilot po #573:** oddzielny magazyn, jedno repozytorium, najwyżej pięć nowych zadań, powrót do 0.1.132. Stop, gdy zadanie ruszy bez ważnej zgody.
-5. **Gałąź 478:** wydać new-project, przyjąć go w Planfile i podjąć nową decyzję.
+5. **Gałąź 478:** przyjąć new-project 0.20.189 w Planfile i podjąć nową decyzję.
 6. **UR-01:** wskazać recenzenta i zakres zapisu.
