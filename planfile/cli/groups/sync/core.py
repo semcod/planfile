@@ -13,6 +13,7 @@ import yaml
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
 from planfile.cli.core import console, print_error, print_warning
+from planfile.cli.groups.sync.fleet_audit import integration_reason
 from planfile.integrations.config import IntegrationConfig
 from planfile.sync.deadline import SyncDeadlineExceededError, resolve_inbound_deadline
 from planfile.sync.github import GitHubBackend
@@ -70,12 +71,7 @@ def _apply_github_overrides(
 
 def _ticket_matches_integration(ticket: dict, integration_name: str) -> bool:
     """Check if ticket matches the given integration."""
-    ticket_integration = ticket.get("integration")
-    if not ticket_integration:
-        return False
-    if isinstance(ticket_integration, list):
-        return integration_name in ticket_integration
-    return ticket_integration == integration_name
+    return integration_reason(ticket, integration_name) == "explicit_integration"
 
 
 def _collect_tickets_from_sprint(
@@ -196,7 +192,8 @@ def _load_tickets_for_sync(
     # Try 1: New .planfile/ structure. Completed tickets are moved to
     # history-* sprints, but their mapped external issue still needs its final
     # state synchronized. Iterate every sprint rather than only ``current``.
-    if store.is_initialized():
+    native_initialized = store.is_initialized()
+    if native_initialized:
         tickets_source = ".planfile/ structure"
         seen_sources: dict[str, tuple[int, str]] = {}
         requested_tickets = {str(value).strip() for value in (ticket_ids or []) if str(value).strip()}
@@ -221,7 +218,10 @@ def _load_tickets_for_sync(
         )
         for sprint_id in sprint_scan:
             sprint = store.load_sprint(sprint_id)
-            for ticket_id, ticket in _collect_tickets_from_sprint(sprint, integration_name):
+            raw_tickets = sprint.get("tickets", {}) if isinstance(sprint, dict) else {}
+            for ticket_id, ticket in (raw_tickets.items() if isinstance(raw_tickets, dict) else ()):
+                if not isinstance(ticket, dict):
+                    continue
                 if requested_tickets and ticket_id not in requested_tickets:
                     continue
                 # A physical ticket ID is the Planfile identity. If an
@@ -248,8 +248,24 @@ def _load_tickets_for_sync(
                 seen_sources[ticket_id] = (len(all_tickets), sprint_id)
                 all_tickets.append((ticket_id, ticket))
 
-    # Try 2: Old format v1 (*.planfile.yaml files with sprint/backlog sections)
-    if not all_tickets:
+        # Apply integration selection ONLY after physical source precedence.
+        # An old integrated copy cannot override a current local-only ticket.
+        omitted: dict[str, int] = {}
+        selected = []
+        for ticket_id, ticket in all_tickets:
+            reason = integration_reason(ticket, integration_name)
+            if reason == "explicit_integration":
+                selected.append((ticket_id, ticket))
+            else:
+                omitted[reason] = omitted.get(reason, 0) + 1
+        all_tickets = selected
+        if omitted:
+            console.print("[dim]Local integration omissions: " + ", ".join(
+                f"{reason}={count}" for reason, count in sorted(omitted.items())
+            ) + "[/dim]")
+    # Legacy format only when no initialized native store exists. Empty eligible
+    # native tickets must not silently activate stale examples/legacy files.
+    if not native_initialized:
         v1_tickets, tickets_source, v1_source_file, v1_data = _load_tickets_v1_format(
             directory, integration_name
         )
@@ -379,7 +395,7 @@ def _batch_locate_ticket_sources(store, keys) -> dict[str, tuple[str, dict] | No
     if not can_batch:
         locator = getattr(store, "_locate_ticket_source", None)
         if not callable(locator):
-            return {key: None for key in key_list}
+            return dict.fromkeys(key_list)
         return {key: locator(key) for key in key_list}
 
     all_sprints = list(store._all_sprint_ids())

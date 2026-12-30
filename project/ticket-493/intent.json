@@ -1,0 +1,28 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-493",
+  "summary": "Apply fleet continuity discovery, eligibility and fleet-audit command (G29)",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P0",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-493/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/groups/sync/__init__.py",
+    "planfile/cli/groups/sync/core.py",
+    "planfile/cli/groups/sync/fleet.py",
+    "planfile/cli/groups/sync/fleet_audit.py",
+    "tests/test_fleet_scope_continuity.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}
