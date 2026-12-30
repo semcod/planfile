@@ -1,0 +1,27 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-483",
+  "summary": "Pin autonomy 64 standalone owner input placeholder contract",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P0",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-483/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/autonomous_intake.py",
+    "planfile/autonomous_intake_rules.py",
+    "tests/fixtures/autonomy_intake_cases.json",
+    "tests/test_autonomous_ticket_intake.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}

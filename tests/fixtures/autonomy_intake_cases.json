@@ -1,7 +1,7 @@
 {
  "contract": "wellmanifest/autonomy",
- "contractRevision": "7858d8812bb4f46acc6c3677f31424e458195f58",
- "rulesSha256": "9f6a99f4338c6314cd645c373cb1fae7ad314e8ef979d921661a71a1306be2c0",
+ "contractRevision": "6655b4b352ed33dd2aeb5c9bdbb6379b38fbb067",
+ "rulesSha256": "d17d26d04df067e8b45a272b45161cc6434a935d3a0132be19d27da25edfce22",
  "at": "2026-12-30T12:00:00+00:00",
  "cases": [
   {
@@ -4691,6 +4691,218 @@
     },
     "fingerprint": "b9c38c44e77b3d7696b0633646768b221582da4f39f3d5a1ca9b9fbcd3370ff9",
     "draftPlanAllowed": false
+   }
+  },
+  {
+   "name": "owner_input_required_placeholder",
+   "document": {
+    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "repository": "semcod/planfile",
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "goal": "Hold incomplete tickets",
+    "scope": [
+     "planfile/autonomous_intake.py"
+    ],
+    "successCriteria": [
+     "owner input is required"
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
+   },
+   "expected": {
+    "admitted": false,
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "decision": "needs_input",
+    "reasons": [
+     "MISSING_SUCCESS_CRITERIA"
+    ],
+    "missingFields": [
+     "successCriteria"
+    ],
+    "fieldOwners": {
+     "ticketId": "wellmanifest/ticket-lifecycle",
+     "revision": "wellmanifest/ticket-lifecycle",
+     "repository": "wellmanifest/new-project",
+     "route": "wellmanifest/autonomy",
+     "route.executor": "wellmanifest/autonomy",
+     "route.operation": "wellmanifest/autonomy",
+     "goal": "wellmanifest/goal",
+     "scope": "wellmanifest/new-project",
+     "successCriteria": "wellmanifest/new-project",
+     "consent": "wellmanifest/autonomy"
+    },
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "fingerprint": "ea454eb5be1f2863d93cac9c5a28e6c3f8d52ffe0ef1e9dc5564d2f34644f2e7",
+    "draftPlanAllowed": false
+   }
+  },
+  {
+   "name": "owner_input_required_period_placeholder",
+   "document": {
+    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "repository": "semcod/planfile",
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "goal": "Hold incomplete tickets",
+    "scope": [
+     "planfile/autonomous_intake.py"
+    ],
+    "successCriteria": [
+     "Owner input is required."
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
+   },
+   "expected": {
+    "admitted": false,
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "decision": "needs_input",
+    "reasons": [
+     "MISSING_SUCCESS_CRITERIA"
+    ],
+    "missingFields": [
+     "successCriteria"
+    ],
+    "fieldOwners": {
+     "ticketId": "wellmanifest/ticket-lifecycle",
+     "revision": "wellmanifest/ticket-lifecycle",
+     "repository": "wellmanifest/new-project",
+     "route": "wellmanifest/autonomy",
+     "route.executor": "wellmanifest/autonomy",
+     "route.operation": "wellmanifest/autonomy",
+     "goal": "wellmanifest/goal",
+     "scope": "wellmanifest/new-project",
+     "successCriteria": "wellmanifest/new-project",
+     "consent": "wellmanifest/autonomy"
+    },
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "fingerprint": "dc31387f4296a11cffa6d1302308fd7d471c5ff725220f096401cecb19108cc9",
+    "draftPlanAllowed": false
+   }
+  },
+  {
+   "name": "owner_decision_required_placeholder",
+   "document": {
+    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "repository": "semcod/planfile",
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "goal": "Hold incomplete tickets",
+    "scope": [
+     "planfile/autonomous_intake.py"
+    ],
+    "successCriteria": [
+     "owner decision is required"
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
+   },
+   "expected": {
+    "admitted": false,
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "decision": "needs_input",
+    "reasons": [
+     "MISSING_SUCCESS_CRITERIA"
+    ],
+    "missingFields": [
+     "successCriteria"
+    ],
+    "fieldOwners": {
+     "ticketId": "wellmanifest/ticket-lifecycle",
+     "revision": "wellmanifest/ticket-lifecycle",
+     "repository": "wellmanifest/new-project",
+     "route": "wellmanifest/autonomy",
+     "route.executor": "wellmanifest/autonomy",
+     "route.operation": "wellmanifest/autonomy",
+     "goal": "wellmanifest/goal",
+     "scope": "wellmanifest/new-project",
+     "successCriteria": "wellmanifest/new-project",
+     "consent": "wellmanifest/autonomy"
+    },
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "fingerprint": "960208da76e02db1f5ee392d747316a13cf87dce87cca248efabf36407f03547",
+    "draftPlanAllowed": false
+   }
+  },
+  {
+   "name": "measurable_mention_owner_input_admitted",
+   "document": {
+    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "repository": "semcod/planfile",
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "goal": "Hold incomplete tickets",
+    "scope": [
+     "planfile/autonomous_intake.py"
+    ],
+    "successCriteria": [
+     "Owner input is required only when budget exceeds 100 EUR, verified by unit tests"
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
+   },
+   "expected": {
+    "admitted": true,
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "decision": "admitted",
+    "reasons": [],
+    "missingFields": [],
+    "fieldOwners": {
+     "ticketId": "wellmanifest/ticket-lifecycle",
+     "revision": "wellmanifest/ticket-lifecycle",
+     "repository": "wellmanifest/new-project",
+     "route": "wellmanifest/autonomy",
+     "route.executor": "wellmanifest/autonomy",
+     "route.operation": "wellmanifest/autonomy",
+     "goal": "wellmanifest/goal",
+     "scope": "wellmanifest/new-project",
+     "successCriteria": "wellmanifest/new-project",
+     "consent": "wellmanifest/autonomy"
+    },
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "fingerprint": "638a3129b3584adc604be71b562c53976217a148d2914a4c4c749833f3fffa59",
+    "draftPlanAllowed": true
    }
   }
  ]
