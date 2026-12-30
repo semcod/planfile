@@ -14,6 +14,7 @@ from planfile.cli.groups.sync.core import _load_tickets_for_sync
 from planfile.cli.groups.sync.fleet import discover_fleet_repositories, sync_fleet
 from planfile.cli.groups.sync.fleet_audit import audit_fleet_stores, integration_reason
 
+
 def write(path: Path, obj):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump(obj),encoding="utf-8")
@@ -130,7 +131,8 @@ def test_fleet_batch_reports_truncation(tmp_path):
     assert sync.call_count==1
 
 def test_explicit_operational_store_is_read_without_bootstrap(tmp_path):
-    root=tmp_path/"workspace";root.mkdir()
+    root = tmp_path / "workspace"
+    root.mkdir()
     ext=store(tmp_path/"operational",{"PLF-001":ticket()})
     before={p.relative_to(tmp_path):p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
     r=audit_fleet_stores(root,extra_stores=[ext])

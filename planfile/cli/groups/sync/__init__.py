@@ -2,8 +2,6 @@
 
 import typer
 
-from planfile.cli.groups.sync.fleet_audit import fleet_audit_cmd
-
 from planfile.cli.groups.sync.commands import (
     all_cmd,
     fleet_cmd,
@@ -16,6 +14,7 @@ from planfile.cli.groups.sync.commands import (
     retry_cmd,
     watch_cmd,
 )
+from planfile.cli.groups.sync.fleet_audit import fleet_audit_cmd
 
 
 def register_sync_commands(app: typer.Typer) -> None:

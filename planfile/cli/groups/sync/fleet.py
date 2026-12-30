@@ -375,7 +375,7 @@ def _record_failed_timestamp(
     try:
         cache.put(
             cache.key("repo-fail-v1", str(repo_path.resolve())),
-            f"{time.time():.3f}".encode("utf-8"),
+            f"{time.time():.3f}".encode(),
             ttl=ttl,
         )
     except Exception:

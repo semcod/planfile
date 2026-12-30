@@ -395,7 +395,7 @@ def _batch_locate_ticket_sources(store, keys) -> dict[str, tuple[str, dict] | No
     if not can_batch:
         locator = getattr(store, "_locate_ticket_source", None)
         if not callable(locator):
-            return {key: None for key in key_list}
+            return dict.fromkeys(key_list)
         return {key: locator(key) for key in key_list}
 
     all_sprints = list(store._all_sprint_ids())
