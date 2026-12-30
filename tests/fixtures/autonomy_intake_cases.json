@@ -1,7 +1,7 @@
 {
  "contract": "wellmanifest/autonomy",
- "contractRevision": "6322818db1dbdfc871f61b9a73f23c10e2deddc6",
- "rulesSha256": "36fab2da184fdd5a42d02e637b36bab1e163abbeca6225983d3a092bcda78cb5",
+ "contractRevision": "7858d8812bb4f46acc6c3677f31424e458195f58",
+ "rulesSha256": "9f6a99f4338c6314cd645c373cb1fae7ad314e8ef979d921661a71a1306be2c0",
  "at": "2026-12-30T12:00:00+00:00",
  "cases": [
   {
@@ -21,249 +21,10 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
-   },
-   "expected": {
-    "admitted": true,
-    "ticketId": "PLF-100",
-    "revision": 1,
-    "decision": "admitted",
-    "reasons": [],
-    "missingFields": [],
-    "fieldOwners": {
-     "ticketId": "wellmanifest/ticket-lifecycle",
-     "revision": "wellmanifest/ticket-lifecycle",
-     "repository": "wellmanifest/new-project",
-     "route": "wellmanifest/autonomy",
-     "route.executor": "wellmanifest/autonomy",
-     "route.operation": "wellmanifest/autonomy",
-     "goal": "wellmanifest/goal",
-     "scope": "wellmanifest/new-project",
-     "successCriteria": "wellmanifest/new-project",
-     "consent": "wellmanifest/autonomy"
-    },
-    "route": {
-     "executor": "subactor-coding-agent",
-     "operation": "code_implementation"
-    },
-    "fingerprint": "94857a17453a3fe37932412cb534fefc1d4e8752a0804ea1d4b183cc686a97f8",
-    "draftPlanAllowed": true
-   }
-  },
-  {
-   "name": "compat schema",
-   "document": {
-    "schema": "wellmanifest.autonomy/ticket-intake/v1",
-    "ticketId": "PLF-100",
-    "revision": 1,
-    "repository": "semcod/planfile",
-    "route": {
-     "executor": "subactor-coding-agent",
-     "operation": "code_implementation"
-    },
-    "goal": "Hold incomplete tickets",
-    "scope": [
-     "planfile/autonomous_intake.py"
     ],
-    "successCriteria": [
-     "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
-   },
-   "expected": {
-    "admitted": true,
-    "ticketId": "PLF-100",
-    "revision": 1,
-    "decision": "admitted",
-    "reasons": [],
-    "missingFields": [],
-    "fieldOwners": {
-     "ticketId": "wellmanifest/ticket-lifecycle",
-     "revision": "wellmanifest/ticket-lifecycle",
-     "repository": "wellmanifest/new-project",
-     "route": "wellmanifest/autonomy",
-     "route.executor": "wellmanifest/autonomy",
-     "route.operation": "wellmanifest/autonomy",
-     "goal": "wellmanifest/goal",
-     "scope": "wellmanifest/new-project",
-     "successCriteria": "wellmanifest/new-project",
-     "consent": "wellmanifest/autonomy"
-    },
-    "route": {
-     "executor": "subactor-coding-agent",
-     "operation": "code_implementation"
-    },
-    "fingerprint": "74e8988a07207e965704b28be3d0f4f5fca8de7a22aab3507be90327267cf6ce",
-    "draftPlanAllowed": true
-   }
-  },
-  {
-   "name": "goal object",
-   "document": {
-    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
-    "ticketId": "PLF-100",
-    "revision": 1,
-    "repository": "semcod/planfile",
-    "route": {
-     "executor": "subactor-coding-agent",
-     "operation": "code_implementation"
-    },
-    "goal": {
-     "title": "t",
-     "description": "d"
-    },
-    "scope": [
-     "planfile/autonomous_intake.py"
-    ],
-    "successCriteria": [
-     "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
-   },
-   "expected": {
-    "admitted": true,
-    "ticketId": "PLF-100",
-    "revision": 1,
-    "decision": "admitted",
-    "reasons": [],
-    "missingFields": [],
-    "fieldOwners": {
-     "ticketId": "wellmanifest/ticket-lifecycle",
-     "revision": "wellmanifest/ticket-lifecycle",
-     "repository": "wellmanifest/new-project",
-     "route": "wellmanifest/autonomy",
-     "route.executor": "wellmanifest/autonomy",
-     "route.operation": "wellmanifest/autonomy",
-     "goal": "wellmanifest/goal",
-     "scope": "wellmanifest/new-project",
-     "successCriteria": "wellmanifest/new-project",
-     "consent": "wellmanifest/autonomy"
-    },
-    "route": {
-     "executor": "subactor-coding-agent",
-     "operation": "code_implementation"
-    },
-    "fingerprint": "7cf97e63acdb18016e0f07b1c25ba4fa56260a73a24e2934f8850d502a25c6de",
-    "draftPlanAllowed": true
-   }
-  },
-  {
-   "name": "scope object",
-   "document": {
-    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
-    "ticketId": "PLF-100",
-    "revision": 1,
-    "repository": "semcod/planfile",
-    "route": {
-     "executor": "subactor-coding-agent",
-     "operation": "code_implementation"
-    },
-    "goal": "Hold incomplete tickets",
-    "scope": {
-     "allowedPaths": [
-      "src/a.py"
-     ],
-     "forbiddenPaths": []
-    },
-    "successCriteria": [
-     "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
-   },
-   "expected": {
-    "admitted": true,
-    "ticketId": "PLF-100",
-    "revision": 1,
-    "decision": "admitted",
-    "reasons": [],
-    "missingFields": [],
-    "fieldOwners": {
-     "ticketId": "wellmanifest/ticket-lifecycle",
-     "revision": "wellmanifest/ticket-lifecycle",
-     "repository": "wellmanifest/new-project",
-     "route": "wellmanifest/autonomy",
-     "route.executor": "wellmanifest/autonomy",
-     "route.operation": "wellmanifest/autonomy",
-     "goal": "wellmanifest/goal",
-     "scope": "wellmanifest/new-project",
-     "successCriteria": "wellmanifest/new-project",
-     "consent": "wellmanifest/autonomy"
-    },
-    "route": {
-     "executor": "subactor-coding-agent",
-     "operation": "code_implementation"
-    },
-    "fingerprint": "7c3ccf09a2958a96c90a1c2fed6e22907dd339d5c1999e7c1a68d9f5fbcc40e0",
-    "draftPlanAllowed": true
-   }
-  },
-  {
-   "name": "criterion object",
-   "document": {
-    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
-    "ticketId": "PLF-100",
-    "revision": 1,
-    "repository": "semcod/planfile",
-    "route": {
-     "executor": "subactor-coding-agent",
-     "operation": "code_implementation"
-    },
-    "goal": "Hold incomplete tickets",
-    "scope": [
-     "planfile/autonomous_intake.py"
-    ],
-    "successCriteria": [
-     {
-      "id": "AC-1",
-      "description": "passes",
-      "command": "pytest"
-     }
-    ]
-   },
-   "expected": {
-    "admitted": true,
-    "ticketId": "PLF-100",
-    "revision": 1,
-    "decision": "admitted",
-    "reasons": [],
-    "missingFields": [],
-    "fieldOwners": {
-     "ticketId": "wellmanifest/ticket-lifecycle",
-     "revision": "wellmanifest/ticket-lifecycle",
-     "repository": "wellmanifest/new-project",
-     "route": "wellmanifest/autonomy",
-     "route.executor": "wellmanifest/autonomy",
-     "route.operation": "wellmanifest/autonomy",
-     "goal": "wellmanifest/goal",
-     "scope": "wellmanifest/new-project",
-     "successCriteria": "wellmanifest/new-project",
-     "consent": "wellmanifest/autonomy"
-    },
-    "route": {
-     "executor": "subactor-coding-agent",
-     "operation": "code_implementation"
-    },
-    "fingerprint": "cd17f1f1045ba15fc736e7ff5475f21c7fb7880d5f5bff60e69a5328a4700a31",
-    "draftPlanAllowed": true
-   }
-  },
-  {
-   "name": "metadata",
-   "document": {
-    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
-    "ticketId": "PLF-100",
-    "revision": 1,
-    "repository": "semcod/planfile",
-    "route": {
-     "executor": "subactor-coding-agent",
-     "operation": "code_implementation"
-    },
-    "goal": "Hold incomplete tickets",
-    "scope": [
-     "planfile/autonomous_intake.py"
-    ],
-    "successCriteria": [
-     "pytest tests/test_autonomous_ticket_intake.py passes"
-    ],
-    "metadata": {
-     "k": 1
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
     }
    },
    "expected": {
@@ -289,14 +50,14 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "e19677259505a0b37e9ca739183185acc00074f8bc28d2de8aafbc09750f62ab",
+    "fingerprint": "b391253bf6caac3b1768d82f6735b2064685c743e373e321119cc8b7e9e3847d",
     "draftPlanAllowed": true
    }
   },
   {
-   "name": "criterion mentions TBD",
+   "name": "compat schema",
    "document": {
-    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
+    "schema": "wellmanifest.autonomy/ticket-intake/v1",
     "ticketId": "PLF-100",
     "revision": 1,
     "repository": "semcod/planfile",
@@ -309,8 +70,12 @@
      "planfile/autonomous_intake.py"
     ],
     "successCriteria": [
-     "The TBD label is removed"
-    ]
+     "pytest tests/test_autonomous_ticket_intake.py passes"
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": true,
@@ -335,7 +100,270 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "211bc8ee7a9bea6ae01ec40f0e6b3ffce02133ca975d8a4e21cc5dfec071bab7",
+    "fingerprint": "02e52bba9e50f77f8d24483fed1e9e0ab531907f1f1328ebb86449fe63f64c70",
+    "draftPlanAllowed": true
+   }
+  },
+  {
+   "name": "goal object",
+   "document": {
+    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "repository": "semcod/planfile",
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "goal": {
+     "title": "t",
+     "description": "d"
+    },
+    "scope": [
+     "planfile/autonomous_intake.py"
+    ],
+    "successCriteria": [
+     "pytest tests/test_autonomous_ticket_intake.py passes"
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
+   },
+   "expected": {
+    "admitted": true,
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "decision": "admitted",
+    "reasons": [],
+    "missingFields": [],
+    "fieldOwners": {
+     "ticketId": "wellmanifest/ticket-lifecycle",
+     "revision": "wellmanifest/ticket-lifecycle",
+     "repository": "wellmanifest/new-project",
+     "route": "wellmanifest/autonomy",
+     "route.executor": "wellmanifest/autonomy",
+     "route.operation": "wellmanifest/autonomy",
+     "goal": "wellmanifest/goal",
+     "scope": "wellmanifest/new-project",
+     "successCriteria": "wellmanifest/new-project",
+     "consent": "wellmanifest/autonomy"
+    },
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "fingerprint": "9238ac7803717489dae6c5faf8a136cbfaef06e7c76048c1bf6e3cd8f5bd2eec",
+    "draftPlanAllowed": true
+   }
+  },
+  {
+   "name": "scope object",
+   "document": {
+    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "repository": "semcod/planfile",
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "goal": "Hold incomplete tickets",
+    "scope": {
+     "allowedPaths": [
+      "src/a.py"
+     ],
+     "forbiddenPaths": []
+    },
+    "successCriteria": [
+     "pytest tests/test_autonomous_ticket_intake.py passes"
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
+   },
+   "expected": {
+    "admitted": true,
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "decision": "admitted",
+    "reasons": [],
+    "missingFields": [],
+    "fieldOwners": {
+     "ticketId": "wellmanifest/ticket-lifecycle",
+     "revision": "wellmanifest/ticket-lifecycle",
+     "repository": "wellmanifest/new-project",
+     "route": "wellmanifest/autonomy",
+     "route.executor": "wellmanifest/autonomy",
+     "route.operation": "wellmanifest/autonomy",
+     "goal": "wellmanifest/goal",
+     "scope": "wellmanifest/new-project",
+     "successCriteria": "wellmanifest/new-project",
+     "consent": "wellmanifest/autonomy"
+    },
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "fingerprint": "9c10b10ea16dc6cb1997ae106f47c7666443cd6aaf59726688248d947845c9bb",
+    "draftPlanAllowed": true
+   }
+  },
+  {
+   "name": "criterion object",
+   "document": {
+    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "repository": "semcod/planfile",
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "goal": "Hold incomplete tickets",
+    "scope": [
+     "planfile/autonomous_intake.py"
+    ],
+    "successCriteria": [
+     {
+      "id": "AC-1",
+      "description": "passes",
+      "command": "pytest"
+     }
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
+   },
+   "expected": {
+    "admitted": true,
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "decision": "admitted",
+    "reasons": [],
+    "missingFields": [],
+    "fieldOwners": {
+     "ticketId": "wellmanifest/ticket-lifecycle",
+     "revision": "wellmanifest/ticket-lifecycle",
+     "repository": "wellmanifest/new-project",
+     "route": "wellmanifest/autonomy",
+     "route.executor": "wellmanifest/autonomy",
+     "route.operation": "wellmanifest/autonomy",
+     "goal": "wellmanifest/goal",
+     "scope": "wellmanifest/new-project",
+     "successCriteria": "wellmanifest/new-project",
+     "consent": "wellmanifest/autonomy"
+    },
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "fingerprint": "f767a66f16dc69ec083470f84c1b74ec003c50ccfd6b1fc82850baa4dc601ab0",
+    "draftPlanAllowed": true
+   }
+  },
+  {
+   "name": "metadata",
+   "document": {
+    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "repository": "semcod/planfile",
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "goal": "Hold incomplete tickets",
+    "scope": [
+     "planfile/autonomous_intake.py"
+    ],
+    "successCriteria": [
+     "pytest tests/test_autonomous_ticket_intake.py passes"
+    ],
+    "metadata": {
+     "k": 1
+    },
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
+   },
+   "expected": {
+    "admitted": true,
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "decision": "admitted",
+    "reasons": [],
+    "missingFields": [],
+    "fieldOwners": {
+     "ticketId": "wellmanifest/ticket-lifecycle",
+     "revision": "wellmanifest/ticket-lifecycle",
+     "repository": "wellmanifest/new-project",
+     "route": "wellmanifest/autonomy",
+     "route.executor": "wellmanifest/autonomy",
+     "route.operation": "wellmanifest/autonomy",
+     "goal": "wellmanifest/goal",
+     "scope": "wellmanifest/new-project",
+     "successCriteria": "wellmanifest/new-project",
+     "consent": "wellmanifest/autonomy"
+    },
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "fingerprint": "e1379cae4bd872817f82d4bbc260ebf1108db8579e17eca97cb6c1d1f5726823",
+    "draftPlanAllowed": true
+   }
+  },
+  {
+   "name": "criterion mentions TBD",
+   "document": {
+    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "repository": "semcod/planfile",
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "goal": "Hold incomplete tickets",
+    "scope": [
+     "planfile/autonomous_intake.py"
+    ],
+    "successCriteria": [
+     "The TBD label is removed"
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
+   },
+   "expected": {
+    "admitted": true,
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "decision": "admitted",
+    "reasons": [],
+    "missingFields": [],
+    "fieldOwners": {
+     "ticketId": "wellmanifest/ticket-lifecycle",
+     "revision": "wellmanifest/ticket-lifecycle",
+     "repository": "wellmanifest/new-project",
+     "route": "wellmanifest/autonomy",
+     "route.executor": "wellmanifest/autonomy",
+     "route.operation": "wellmanifest/autonomy",
+     "goal": "wellmanifest/goal",
+     "scope": "wellmanifest/new-project",
+     "successCriteria": "wellmanifest/new-project",
+     "consent": "wellmanifest/autonomy"
+    },
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "fingerprint": "36ce0e62532d5cd3a41f202c63af8fce17b0b053ae944f2f7076512ec04d1980",
     "draftPlanAllowed": true
    }
   },
@@ -355,7 +383,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -384,7 +416,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "807b5418e4a345c15a8b699b1c07af53bc2149efa1d511578aea1946544589ae",
+    "fingerprint": "3655850666f51535996789e2716b0d69e4855d04072879c470721cf4fa3b789f",
     "draftPlanAllowed": false
    }
   },
@@ -405,7 +437,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -432,7 +468,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "f52448e1f5b33880591af17fc7ba738319401a3ca08e08fe9f7917abad061b28",
+    "fingerprint": "2947c27818368261acfcb93ea5fd9ef85f82190ef9c3dd2f24e08f92e0feae6f",
     "draftPlanAllowed": false
    }
   },
@@ -454,7 +490,11 @@
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
     ],
-    "note": "x"
+    "note": "x",
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -481,7 +521,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "bc0a21876283120a7e2584ea697edda70a33a8fe7843ac7672fb0ff056a139d5",
+    "fingerprint": "fdf5c46127723aa3b1b3cb78b6114c7795cc3f7dc290ffc71bfd08fde386bf8e",
     "draftPlanAllowed": false
    }
   },
@@ -502,7 +542,11 @@
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
     ],
-    "ticket_id": "PLF-100"
+    "ticket_id": "PLF-100",
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -532,7 +576,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "f1546ba1e7d9cb581bc4fb6af748ccbbe7b746c5f109e7410529b98f63963b41",
+    "fingerprint": "db84a652b9235fbe85536c5c948268b5a38747b1c5f23b78be75dc0bba018b30",
     "draftPlanAllowed": false
    }
   },
@@ -553,7 +597,11 @@
     ],
     "acceptanceCriteria": [
      "x"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -583,7 +631,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "f3df4e00cca91eb2434fa0c7809ecd03f362b458505d2cfa1fa9a94d86c395b4",
+    "fingerprint": "7d172fe13299514de09aabdc0ccf1d323950704325174ef04ad07f5db0b16aae",
     "draftPlanAllowed": false
    }
   },
@@ -604,7 +652,11 @@
     ],
     "allowedPaths": [
      "src/a.py"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -634,7 +686,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "b2eb88424fb613487c6194fc53062654acde29fadd286d25ca2a919e9139a7fb",
+    "fingerprint": "4d2da93123ab798d6f298206a608a0173c370c5b0b3ba35fb067e063bb2e4661",
     "draftPlanAllowed": false
    }
   },
@@ -657,7 +709,11 @@
     },
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -687,7 +743,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "dd7c75320d51ccc5a9aa3149fcdb0d51ce702f2d93ca5963df078cc22b8828a6",
+    "fingerprint": "79080afbb89c8abb210e9e4d8fd8f3949f1ef67a8cc6827c6c8f715586391dc4",
     "draftPlanAllowed": false
    }
   },
@@ -707,7 +763,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -736,7 +796,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "95eba25e329d675f013ed50ea68c807ce3245fc6632823731e420ffb41992f9c",
+    "fingerprint": "159e520ec3cacb19dafa98883bd515eb02554453048f380a9451f96974f01125",
     "draftPlanAllowed": false
    }
   },
@@ -756,7 +816,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -785,7 +849,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "cf197505a88ac640218dfed5f6c400c5f7527dd72798dc3846aaec6fe1632aeb",
+    "fingerprint": "731627e1827cda80de1b31feb368376b92d9190c29080ee535228a4cce241328",
     "draftPlanAllowed": false
    }
   },
@@ -802,7 +866,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -828,7 +896,7 @@
      "consent": "wellmanifest/autonomy"
     },
     "route": null,
-    "fingerprint": "52721328b5a1e438792a36b31c39b7a6d94790cd336c4bf4309f22f93d53cc5d",
+    "fingerprint": "ed1ffae94077c1460a6666f52f6d95453be81e31bc6df01bf85ac6fc0cf499d5",
     "draftPlanAllowed": false
    }
   },
@@ -848,7 +916,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -877,7 +949,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "c5bb0fe113bc667e6fe00c8938efdf42f8fc2fc43613b3f28c354a8e4c189956",
+    "fingerprint": "c7b8786b4e1d81bed2a00e75aea4538f36d1033407efdee01d6f4795a54b60d8",
     "draftPlanAllowed": false
    }
   },
@@ -895,7 +967,11 @@
     "goal": "Hold incomplete tickets",
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -924,7 +1000,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "f322888b6d5cc395cc4d7a8e51a1828abe52b336c0a94648a9aa52ecdd9629f7",
+    "fingerprint": "29e25f2d39780d189b04a60ec6b6cab30cc71fda30d9149e2ec80cba541a6ac7",
     "draftPlanAllowed": true
    }
   },
@@ -942,7 +1018,11 @@
     "goal": "Hold incomplete tickets",
     "scope": [
      "planfile/autonomous_intake.py"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -971,7 +1051,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "ac939771b0e1edab779d735629fcc29249fa2e94bb0e4383da2b7c2b667862c3",
+    "fingerprint": "7e6545675db5403675d4381375e8469f9f6ccff7592d487ac481515668ddf765",
     "draftPlanAllowed": false
    }
   },
@@ -992,7 +1072,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -1019,7 +1103,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "1753a730115a48266954b613585613bdacf93c092103a443c455dd79e7da06b2",
+    "fingerprint": "f99834e94b2f7d25e0fb7fac0f996e139d04f540cdc83649bc3d9d5bcd4850fd",
     "draftPlanAllowed": false
    }
   },
@@ -1040,7 +1124,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -1067,7 +1155,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "b7e4ca72f679f7dcf82ee0157543a552f1b3e5978fc3728135232db7b889ad06",
+    "fingerprint": "ab964215ebeb412e7b9691f3612e941e0e686844e332906de97e9f53f0086bd2",
     "draftPlanAllowed": false
    }
   },
@@ -1088,7 +1176,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -1115,7 +1207,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "b6d8496624fdf4b2ff614121787188716766388f30c0681d3f48825b6b952077",
+    "fingerprint": "e4552bfb5dff7e6e5a8fb4b347163642f3a8b306f2794c8baa266d8dbc916759",
     "draftPlanAllowed": false
    }
   },
@@ -1136,7 +1228,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -1163,7 +1259,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "0ec1c6cf945739d62f91377abb1283594005e10762580d7fae7ddee1adf02132",
+    "fingerprint": "f89cc4f3e029cbf86532c008f5a1ba9a79da5d18c474fa3bc9dd3a198cb4ae73",
     "draftPlanAllowed": false
    }
   },
@@ -1184,7 +1280,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -1213,7 +1313,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "65d18cb5a17a154b03d11f4065d60ea1b0deec1c9a7dc61eb2f967cc7ccd3c65",
+    "fingerprint": "8d58534020b169dd9eeb609fa011c3daa94f6fb8193dd6d62e7ca3ceb5dcc75b",
     "draftPlanAllowed": false
    }
   },
@@ -1234,7 +1334,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -1263,7 +1367,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "bd90ac05cd3802ec120d1f75694e1d5bc6487a407c36cebfb55eebab583bf9fa",
+    "fingerprint": "5546fee18017f0d716f09da4e221cacf0a16662db14b8cc4371d4e9deb812186",
     "draftPlanAllowed": false
    }
   },
@@ -1281,7 +1385,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -1308,7 +1416,7 @@
      "consent": "wellmanifest/autonomy"
     },
     "route": null,
-    "fingerprint": "f362dc00914c7d7f8478b5d7071df3a1866ee557f4eb76bac7ceca5a85aa6758",
+    "fingerprint": "56a34001d0376feffed7f8fbe7dec7953fcfd5ca18bdd2c12a517d28f7b93a1c",
     "draftPlanAllowed": false
    }
   },
@@ -1326,7 +1434,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -1352,7 +1464,7 @@
      "consent": "wellmanifest/autonomy"
     },
     "route": null,
-    "fingerprint": "a1fd0de397dc23371e85408e86490c8ad3036a33e2db70c31ce264ade21e127c",
+    "fingerprint": "1614af1080250ead5b996617c6ff90b84736f090a265794bdb4145dfa8bb996a",
     "draftPlanAllowed": false
    }
   },
@@ -1373,7 +1485,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -1402,7 +1518,7 @@
      "executor": "x",
      "operation": "code_implementation"
     },
-    "fingerprint": "e37fcce926d9abb10ba197c260fb16c70bc982f38368b3a9bf650d91b81e6620",
+    "fingerprint": "37cc007ca25afd366359975450349dcf4d7291135e5168df6f121d4ac3777d9f",
     "draftPlanAllowed": false
    }
   },
@@ -1422,7 +1538,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -1450,7 +1570,7 @@
     "route": {
      "operation": "code_implementation"
     },
-    "fingerprint": "b36e32bff266b79afc3dddd2baf7742f67ecd7c2213a8a4839dd16aeb7b9a14a",
+    "fingerprint": "2647062a8eb8c85e2c5a7fc3d71e78d96dac8a94e4011040115b62b2963dfa24",
     "draftPlanAllowed": false
    }
   },
@@ -1470,7 +1590,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -1499,7 +1623,7 @@
     "route": {
      "executor": "subactor-coding-agent"
     },
-    "fingerprint": "e5ec405060ea49d90228c4b77ef76f5c50de2fe02402b7c85a75b47026d1151d",
+    "fingerprint": "1f02ea152c0536ab2054a0be68282a9eab71502a9c49ccc7717103bce9ea07b9",
     "draftPlanAllowed": false
    }
   },
@@ -1520,7 +1644,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -1549,7 +1677,7 @@
      "executor": "subactor-coding-agent",
      "operation": "deploy"
     },
-    "fingerprint": "006a1377cdeba84fc1066b778578b7e7e882fb4006ab38deda2fc7154b9e5bf5",
+    "fingerprint": "17b6a809d2defa25bfea35a6c374fc4b62106915c72b669ad560f1a87d46ab09",
     "draftPlanAllowed": false
    }
   },
@@ -1571,7 +1699,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -1599,7 +1731,7 @@
      "operation": "code_implementation",
      "parameters": []
     },
-    "fingerprint": "2e76223e34cda39fab76af97db0b792b4c2a303ecf396e5482b489ef1a32fa87",
+    "fingerprint": "93bdafc85406ad092ec52012aaadcf168877b7fbc006f996ad60e47c81931818",
     "draftPlanAllowed": false
    }
   },
@@ -1621,7 +1753,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -1649,7 +1785,7 @@
      "operation": "code_implementation",
      "uri": "x"
     },
-    "fingerprint": "a9420cd76fd6ab245fd4a22dd2c8fbb0e020cbeba3947aca6d33db2287575448",
+    "fingerprint": "eb0d6a35a5c03cb04425fb6bab34edfc5c2d9045d15840fd3460184ecc42a0e0",
     "draftPlanAllowed": false
    }
   },
@@ -1672,7 +1808,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -1701,7 +1841,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "b5278052a7faec851beba8decaebc15486262f6aff39acad0f8eb6adf2bc4a51",
+    "fingerprint": "779d674ac90826ce3aa139c3ad6227a06a9e9e3b795f5d61e4f339fe3092afb3",
     "draftPlanAllowed": false
    }
   },
@@ -1722,7 +1862,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -1751,7 +1895,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "e527c1dd0bc25cac432596922c713de4d009f5ea56357dca774630027ace2eb6",
+    "fingerprint": "408bcdceec5e556411db41bea371239515310a0130a79a6a284333ebc49a38da",
     "draftPlanAllowed": false
    }
   },
@@ -1775,7 +1919,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -1804,7 +1952,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "25a85bb2e32fd4c7e62a7bfcb527f325fd55304c642a4c009ecc73fe51eee5e3",
+    "fingerprint": "450b48557b2ab4e2169c7329c6c81e8d9ea250ef6905bfc7ec13df63d03df0bd",
     "draftPlanAllowed": false
    }
   },
@@ -1823,7 +1971,11 @@
     "scope": [],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -1852,7 +2004,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "2ced39f4ece9b28e1ede3d4085902414d4b1daa4b0c1a52dff24ca4655dcf5af",
+    "fingerprint": "d6c79945a189cfbb46ab982f12a358e269638fe3328ee09a16e25958fa5afaf6",
     "draftPlanAllowed": true
    }
   },
@@ -1873,7 +2025,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -1902,7 +2058,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "867c2863f71facf76687d38246ab423dba8bbe720cd568d0340c41e98f0daf3c",
+    "fingerprint": "ff53acc1433a32a082af1ae5d31dfbae53103d6083d07b6790ec4e5327bdf1d7",
     "draftPlanAllowed": false
    }
   },
@@ -1923,7 +2079,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -1952,7 +2112,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "85507fc325137d909447ef19b40f9b924e8be1d40fb3ba1954203d3528ee1fde",
+    "fingerprint": "da3fd40365843c63089065b92b1e629805a4f03b699f30590e47e273d4b7fee7",
     "draftPlanAllowed": false
    }
   },
@@ -1973,7 +2133,11 @@
     ],
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -2002,7 +2166,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "95b81fdfcec9ead23d5de300324de696162fac55d819f26e594bf49596fa938a",
+    "fingerprint": "bf8ecfcb7cb20e03e9cd24c6b32a8000b4aeea9ef54f8fe45b84a939f6ec5eac",
     "draftPlanAllowed": false
    }
   },
@@ -2021,7 +2185,11 @@
     "scope": "src",
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -2050,7 +2218,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "70b4892d377c5e48593fb1010a5fbe87b584b1831e09e6d31fba97a7ad6c1491",
+    "fingerprint": "aa5b70a066b62783df6966fdc158612ea2e60f44dccae0784a9327903bb11adb",
     "draftPlanAllowed": false
    }
   },
@@ -2076,7 +2244,11 @@
     },
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -2105,7 +2277,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "e2167af39551134ed42ae208238b0935db6ea7fa889a126b04137535b53cfaad",
+    "fingerprint": "c3fc8eaaf01046211e7a2f6769cc5f443878758dc5142f5a1100efd8ac1fcb5d",
     "draftPlanAllowed": false
    }
   },
@@ -2131,7 +2303,11 @@
     },
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -2160,7 +2336,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "25405ecbe282ddb42556dbd8886af07a88cd0774c2948b6b68931e545076bff0",
+    "fingerprint": "12091773f644509807f009fcfd60d31faf9f805d6d710ac25cb005300d1c97ca",
     "draftPlanAllowed": false
    }
   },
@@ -2179,7 +2355,11 @@
     "scope": [
      "planfile/autonomous_intake.py"
     ],
-    "successCriteria": []
+    "successCriteria": [],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -2208,7 +2388,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "be38cc888467a9b535228874da3300e148fe9609afd10079384fe4c529a62f72",
+    "fingerprint": "04cd7c274cd29fa014b2a709497584df4546be513a2d814205b520e6b467aba3",
     "draftPlanAllowed": false
    }
   },
@@ -2227,7 +2407,11 @@
     "scope": [
      "planfile/autonomous_intake.py"
     ],
-    "successCriteria": "x"
+    "successCriteria": "x",
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -2256,7 +2440,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "c66586379c0679120f83079475e43d4e1964b1d4b862327923912cf5a1708be6",
+    "fingerprint": "587d624e324a490e7ca3e5b60dc5312b7850cf520ff7e92ad4d0a05788bfb9a2",
     "draftPlanAllowed": false
    }
   },
@@ -2277,7 +2461,11 @@
     ],
     "successCriteria": [
      " "
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -2306,7 +2494,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "29e59014520ffdcd3ed1554d0cc4b91540eee9069db082a13b436af729e9aac7",
+    "fingerprint": "47864ff68bf203a8abf9c157ef9235498bbd7cb816a63a441713176dea499ef6",
     "draftPlanAllowed": false
    }
   },
@@ -2329,7 +2517,11 @@
      {
       "description": "x"
      }
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -2358,7 +2550,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "5b8f558d73022325331bbfdfc303361d6d16938f9fad280e0cf4350152cf96f3",
+    "fingerprint": "0cdd9db5c5c30dee31b3686dcd72b95153b54cd8ce2cbabf62c84ca40096f52b",
     "draftPlanAllowed": false
    }
   },
@@ -2383,7 +2575,11 @@
       "description": "b",
       "x": 1
      }
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -2412,7 +2608,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "52a244dbf51577ab887e9d7f67c9c37bee1078ea96fce4f0606500a337173a1d",
+    "fingerprint": "af279d50be48c0fb1737c00270688077c74df5494cd529515d83c999154ab62e",
     "draftPlanAllowed": false
    }
   },
@@ -2433,7 +2629,11 @@
     ],
     "successCriteria": [
      "TBD"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -2462,7 +2662,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "21afa73a4866433245cbce15a6b6ba38e844de42c2bcf4208dd192b8c195c1b1",
+    "fingerprint": "7b20a39896d741524f93c3a30e5dcfc0250d8755ecd2aae3114470b656e7fabb",
     "draftPlanAllowed": false
    }
   },
@@ -2483,7 +2683,11 @@
     ],
     "successCriteria": [
      " tbd "
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -2512,7 +2716,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "541a9caef3b1829c6db3f386081e1def5cf3f9e2e263eaa65a215b0737a927b9",
+    "fingerprint": "c7de2eb4a471f2b8ab95880c46977bb6dc20799b54fd8cb9a55f69c9a9eb444c",
     "draftPlanAllowed": false
    }
   },
@@ -2533,7 +2737,11 @@
     ],
     "successCriteria": [
      "do ustalenia"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -2562,7 +2770,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "6bbb62eadda53dbf9634286c7bb9b78145ab5d8bf311ffa0b338fbf483105093",
+    "fingerprint": "e520e048c8b4ecb5346995c6bcb2b5dba2a0b0df03ccecef278e316ad12a2143",
     "draftPlanAllowed": false
    }
   },
@@ -2583,7 +2791,11 @@
     ],
     "successCriteria": [
      "To be decided"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -2612,7 +2824,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "c7ce99a6be17282b299e4ff2fc841d275d9b8445008ef2d4978e9cf4e110f539",
+    "fingerprint": "4bd96a17439c421973f6a3572d74a514a07205b30cddbb5721bbac389d800e42",
     "draftPlanAllowed": false
    }
   },
@@ -2633,7 +2845,11 @@
     ],
     "successCriteria": [
      "pending"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -2662,7 +2878,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "ab43b44645ab8101afea188d043c41109e87c723949b10b14c8763b4762d419d",
+    "fingerprint": "41f6ebcc11605e9a13cb97931ab2def6805eddc55d7e9e18291f6feac5d9d905",
     "draftPlanAllowed": false
    }
   },
@@ -2683,7 +2899,11 @@
     ],
     "successCriteria": [
      "n/a"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -2712,7 +2932,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "88ef07467a2120541946fc744dcf51a3ac9c004efdc1e095fbae9816d01b34e2",
+    "fingerprint": "88880f652c876cd71ae7f0f0f1ee2a370ab7dcfcee439a1e277ac4b74384f70e",
     "draftPlanAllowed": false
    }
   },
@@ -2733,7 +2953,11 @@
     ],
     "successCriteria": [
      "none"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -2762,7 +2986,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "b8bcdb6987e773dfd3cd39bd0e8e331ffac4aed5fb54020f99414d95b9152001",
+    "fingerprint": "b5e63ff80fdad7aabfad4a12f4f6b5c73b8d5cbd739c7a18df86789901460961",
     "draftPlanAllowed": false
    }
   },
@@ -2783,7 +3007,11 @@
     ],
     "successCriteria": [
      "declares no bounded acceptance; owner input is required"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -2812,7 +3040,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "48890881fcc919af82e5f23bfab95dbc364bd87860b10f5edf2940c622bcbd6e",
+    "fingerprint": "3ff92eeacacba430f685fce3b19d41fab5023721fed12a835dd351e833a112a8",
     "draftPlanAllowed": false
    }
   },
@@ -2834,7 +3062,11 @@
     "successCriteria": [
      "pytest passes",
      "TBD"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -2863,7 +3095,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "21560664e00cfba6e820d5cc682d2b1845b67f752acb8b7f0b251867fea189c7",
+    "fingerprint": "1a7d747995c9a6925269b20955fe698e82790219c8acd6a1727c010e7f193805",
     "draftPlanAllowed": false
    }
   },
@@ -2887,7 +3119,11 @@
       "id": "AC-1",
       "description": "TBD"
      }
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -2916,7 +3152,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "0ab559c24e459acc2216ebeca033652f4d35edee80d5ee0c21016a041506df58",
+    "fingerprint": "d7943610f69e3d9f030ef00d071238c4ba0c569a67fdc16548f1ea458bf68b82",
     "draftPlanAllowed": false
    }
   },
@@ -2938,7 +3174,11 @@
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
     ],
-    "metadata": []
+    "metadata": [],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -2967,7 +3207,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "7c0f6b4f57db30ce4a37ee246cfa01ace11e075c575cdcba1be86ae44e985b90",
+    "fingerprint": "898e237278d426e511eb9c7dc00f0502656c569b58f5c7f25c7b3a079ff2774c",
     "draftPlanAllowed": false
    }
   },
@@ -2989,7 +3229,11 @@
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
     ],
-    "missingInputs": []
+    "missingInputs": [],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": true,
@@ -3014,7 +3258,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "6573634fa84cc20fdef5108b1632966ba851af7687c6eb4b60ed7ba37e775169",
+    "fingerprint": "7c5ecfa1c7dd06970180fa27ec70ca01d4e1b3eb943feb1d6a8c5802aa50fea4",
     "draftPlanAllowed": true
    }
   },
@@ -3043,7 +3287,11 @@
       "owner": "o",
       "reason": "r"
      }
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -3072,7 +3320,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "20c7f765ff1cbf5a3d47e3e82a72a7d1a9c7731f322cb8e66e13f5479487fca0",
+    "fingerprint": "b95b81125741bc8d6cdef0c40e3dd64644537197f9837e3292d3219dc4be1719",
     "draftPlanAllowed": false
    }
   },
@@ -3099,7 +3347,11 @@
       "field": "scope",
       "code": "MISSING_SCOPE"
      }
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -3128,7 +3380,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "910dcf76dabed76304a23a960f1d932c209f6bbd668d316499a736b3aa980e02",
+    "fingerprint": "f090ff3e87c0fe7741b27df6cb8953edfbd8e2c581850399ace80ee0ade3a50b",
     "draftPlanAllowed": true
    }
   },
@@ -3155,7 +3407,11 @@
       "field": "scope",
       "code": "MISSING_GOAL"
      }
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -3184,7 +3440,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "fef41e93e5183c70b4c7ef1fe6e487bf3f62d79a113a7f372daf1d46c9feb491",
+    "fingerprint": "05ad2ee3428995ae8a50866e0d86fa26cf14615d93e0dd4f5c084e49d6e8157c",
     "draftPlanAllowed": false
    }
   },
@@ -3211,7 +3467,11 @@
       "field": "x",
       "code": "MISSING_SCOPE"
      }
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -3240,7 +3500,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "3894d19c8af5e661f4f84a58f2445fd4b944bdbe551c763ae282ed97279c0c67",
+    "fingerprint": "fb6b1fc13d404a3993f48a9adf8f65a2d5bc0a089afee272f0c4f000c6601822",
     "draftPlanAllowed": false
    }
   },
@@ -3268,7 +3528,11 @@
       "code": "MISSING_SCOPE",
       "x": 1
      }
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -3300,7 +3564,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "3a5c4314823b12272fea07aed1b5dfc629a96fa9d8ffef460806df501375ce6b",
+    "fingerprint": "2ac679a95836bcb07483a4d4ca1317ca1169a21b88405367e3469e8464a1e39d",
     "draftPlanAllowed": false
    }
   },
@@ -3322,7 +3586,11 @@
     "successCriteria": [
      "pytest tests/test_autonomous_ticket_intake.py passes"
     ],
-    "missingInputs": {}
+    "missingInputs": {},
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -3351,7 +3619,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "629e9c5bcc3f4bc1d04b86b66145a01acc1e731a30774853ac19bfd729358edd",
+    "fingerprint": "e78beb3e1a5f1e7332f3ebdb156b44447540005d7ca078922d81e9376898b9cb",
     "draftPlanAllowed": false
    }
   },
@@ -3378,12 +3646,16 @@
     }
    },
    "expected": {
-    "admitted": true,
+    "admitted": false,
     "ticketId": "PLF-100",
     "revision": 1,
-    "decision": "admitted",
-    "reasons": [],
-    "missingFields": [],
+    "decision": "needs_input",
+    "reasons": [
+     "MISSING_CONSENT"
+    ],
+    "missingFields": [
+     "consent"
+    ],
     "fieldOwners": {
      "ticketId": "wellmanifest/ticket-lifecycle",
      "revision": "wellmanifest/ticket-lifecycle",
@@ -3454,7 +3726,7 @@
      "operation": "code_implementation"
     },
     "fingerprint": "637df0da05d02a1f3aa674dcba4774947807f8cecc1b2b2cb62d1714261d6945",
-    "draftPlanAllowed": false
+    "draftPlanAllowed": true
    }
   },
   {
@@ -3696,7 +3968,8 @@
     "revision": 1,
     "decision": "rejected",
     "reasons": [
-     "EXPIRED_CONSENT"
+     "EXPIRED_CONSENT",
+     "MISSING_CONSENT"
     ],
     "missingFields": [
      "consent"
@@ -3750,7 +4023,8 @@
     "revision": 1,
     "decision": "rejected",
     "reasons": [
-     "INVALID_CONSENT"
+     "INVALID_CONSENT",
+     "MISSING_CONSENT"
     ],
     "missingFields": [
      "consent"
@@ -3855,9 +4129,12 @@
     "revision": 1,
     "decision": "rejected",
     "reasons": [
+     "MISSING_CONSENT",
      "UNKNOWN_FIELD"
     ],
-    "missingFields": [],
+    "missingFields": [
+     "consent"
+    ],
     "fieldOwners": {
      "ticketId": "wellmanifest/ticket-lifecycle",
      "revision": "wellmanifest/ticket-lifecycle",
@@ -3889,7 +4166,11 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "goal": "Hold incomplete tickets"
+    "goal": "Hold incomplete tickets",
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -3920,7 +4201,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "c3a1060e0f3662de21cb10bf9fae9cf668ac78a6e09ff8046fd1e62b9eebdaf9",
+    "fingerprint": "a111ebdebda9f4dd697451ec2ca9e0a4c06751ed0a0aacb3f663cd9ec35247f0",
     "draftPlanAllowed": false
    }
   },
@@ -3973,7 +4254,7 @@
      "operation": "code_implementation"
     },
     "fingerprint": "1edc693e217a75cadd69c616d87d0d58a900f5db06f6cc2160666aba63fc1f7f",
-    "draftPlanAllowed": false
+    "draftPlanAllowed": true
    }
   },
   {
@@ -4017,7 +4298,11 @@
     ],
     "successCriteria": [
      "Issue 'Fix the gate' declares no bounded acceptance; owner input is required before this envelope becomes plannable work."
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -4046,7 +4331,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "aea374b56ed6169b3130c3f146e2ecb9fd14331d0a6957c01facd19a3bc8eb1f",
+    "fingerprint": "d4ac9f74645744f2548dd181cab2d52e4b4e50ae8df47b45b3e340109e9c6b51",
     "draftPlanAllowed": false
    }
   },
@@ -4067,7 +4352,11 @@
     ],
     "successCriteria": [
      "Issue 'Don't stop' declares no bounded acceptance in a/b.py, c.md and the other paths it names; owner input is required before this envelope becomes plannable work."
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": false,
@@ -4096,7 +4385,7 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "8fbf14446fef969eb0ad574d81953ba3a1fa4ef7ffa8a31fc5a0b9afb8f6dc17",
+    "fingerprint": "84161c4ee17b45ba6d916ef3cac17031215d62233abff93bde9cd6c6e0c9b803",
     "draftPlanAllowed": false
    }
   },
@@ -4117,7 +4406,11 @@
     ],
     "successCriteria": [
      "The report lists each issue that declares no bounded acceptance"
-    ]
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1"
+    }
    },
    "expected": {
     "admitted": true,
@@ -4142,8 +4435,262 @@
      "executor": "subactor-coding-agent",
      "operation": "code_implementation"
     },
-    "fingerprint": "58d07d145ba51e0f8bad9e306123c2bd1c4c2b94e4ba415e2c0ac2648e817b49",
+    "fingerprint": "315921dfef430707f05c33e03a70255aa40d8dbecc1a56d5eab66fa0744e307b",
     "draftPlanAllowed": true
+   }
+  },
+  {
+   "name": "no consent",
+   "document": {
+    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "repository": "semcod/planfile",
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "goal": "Hold incomplete tickets",
+    "scope": [
+     "planfile/autonomous_intake.py"
+    ],
+    "successCriteria": [
+     "pytest tests/test_autonomous_ticket_intake.py passes"
+    ]
+   },
+   "expected": {
+    "admitted": false,
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "decision": "needs_input",
+    "reasons": [
+     "MISSING_CONSENT"
+    ],
+    "missingFields": [
+     "consent"
+    ],
+    "fieldOwners": {
+     "ticketId": "wellmanifest/ticket-lifecycle",
+     "revision": "wellmanifest/ticket-lifecycle",
+     "repository": "wellmanifest/new-project",
+     "route": "wellmanifest/autonomy",
+     "route.executor": "wellmanifest/autonomy",
+     "route.operation": "wellmanifest/autonomy",
+     "goal": "wellmanifest/goal",
+     "scope": "wellmanifest/new-project",
+     "successCriteria": "wellmanifest/new-project",
+     "consent": "wellmanifest/autonomy"
+    },
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "fingerprint": "94857a17453a3fe37932412cb534fefc1d4e8752a0804ea1d4b183cc686a97f8",
+    "draftPlanAllowed": true
+   }
+  },
+  {
+   "name": "no consent and no scope",
+   "document": {
+    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "repository": "semcod/planfile",
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "goal": "Hold incomplete tickets",
+    "successCriteria": [
+     "pytest tests/test_autonomous_ticket_intake.py passes"
+    ]
+   },
+   "expected": {
+    "admitted": false,
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "decision": "needs_input",
+    "reasons": [
+     "MISSING_CONSENT",
+     "MISSING_SCOPE"
+    ],
+    "missingFields": [
+     "consent",
+     "scope"
+    ],
+    "fieldOwners": {
+     "ticketId": "wellmanifest/ticket-lifecycle",
+     "revision": "wellmanifest/ticket-lifecycle",
+     "repository": "wellmanifest/new-project",
+     "route": "wellmanifest/autonomy",
+     "route.executor": "wellmanifest/autonomy",
+     "route.operation": "wellmanifest/autonomy",
+     "goal": "wellmanifest/goal",
+     "scope": "wellmanifest/new-project",
+     "successCriteria": "wellmanifest/new-project",
+     "consent": "wellmanifest/autonomy"
+    },
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "fingerprint": "f322888b6d5cc395cc4d7a8e51a1828abe52b336c0a94648a9aa52ecdd9629f7",
+    "draftPlanAllowed": true
+   }
+  },
+  {
+   "name": "no consent and no criteria",
+   "document": {
+    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "repository": "semcod/planfile",
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "goal": "Hold incomplete tickets",
+    "scope": [
+     "planfile/autonomous_intake.py"
+    ]
+   },
+   "expected": {
+    "admitted": false,
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "decision": "needs_input",
+    "reasons": [
+     "MISSING_CONSENT",
+     "MISSING_SUCCESS_CRITERIA"
+    ],
+    "missingFields": [
+     "consent",
+     "successCriteria"
+    ],
+    "fieldOwners": {
+     "ticketId": "wellmanifest/ticket-lifecycle",
+     "revision": "wellmanifest/ticket-lifecycle",
+     "repository": "wellmanifest/new-project",
+     "route": "wellmanifest/autonomy",
+     "route.executor": "wellmanifest/autonomy",
+     "route.operation": "wellmanifest/autonomy",
+     "goal": "wellmanifest/goal",
+     "scope": "wellmanifest/new-project",
+     "successCriteria": "wellmanifest/new-project",
+     "consent": "wellmanifest/autonomy"
+    },
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "fingerprint": "ac939771b0e1edab779d735629fcc29249fa2e94bb0e4383da2b7c2b667862c3",
+    "draftPlanAllowed": false
+   }
+  },
+  {
+   "name": "consent null",
+   "document": {
+    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "repository": "semcod/planfile",
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "goal": "Hold incomplete tickets",
+    "scope": [
+     "planfile/autonomous_intake.py"
+    ],
+    "successCriteria": [
+     "pytest tests/test_autonomous_ticket_intake.py passes"
+    ],
+    "consent": null
+   },
+   "expected": {
+    "admitted": false,
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "decision": "needs_input",
+    "reasons": [
+     "MISSING_CONSENT"
+    ],
+    "missingFields": [
+     "consent"
+    ],
+    "fieldOwners": {
+     "ticketId": "wellmanifest/ticket-lifecycle",
+     "revision": "wellmanifest/ticket-lifecycle",
+     "repository": "wellmanifest/new-project",
+     "route": "wellmanifest/autonomy",
+     "route.executor": "wellmanifest/autonomy",
+     "route.operation": "wellmanifest/autonomy",
+     "goal": "wellmanifest/goal",
+     "scope": "wellmanifest/new-project",
+     "successCriteria": "wellmanifest/new-project",
+     "consent": "wellmanifest/autonomy"
+    },
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "fingerprint": "0ae2fd4cc71e29869527574f967e00016f04aca7f71d6ff8dee1e12775c0b586",
+    "draftPlanAllowed": true
+   }
+  },
+  {
+   "name": "named consent past its date",
+   "document": {
+    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "repository": "semcod/planfile",
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "goal": "Hold incomplete tickets",
+    "scope": [
+     "planfile/autonomous_intake.py"
+    ],
+    "successCriteria": [
+     "pytest tests/test_autonomous_ticket_intake.py passes"
+    ],
+    "consent": {
+     "status": "valid",
+     "grantId": "grant-1",
+     "expiresAt": "2026-12-29T00:00:00Z"
+    }
+   },
+   "expected": {
+    "admitted": false,
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "decision": "rejected",
+    "reasons": [
+     "EXPIRED_CONSENT"
+    ],
+    "missingFields": [
+     "consent"
+    ],
+    "fieldOwners": {
+     "ticketId": "wellmanifest/ticket-lifecycle",
+     "revision": "wellmanifest/ticket-lifecycle",
+     "repository": "wellmanifest/new-project",
+     "route": "wellmanifest/autonomy",
+     "route.executor": "wellmanifest/autonomy",
+     "route.operation": "wellmanifest/autonomy",
+     "goal": "wellmanifest/goal",
+     "scope": "wellmanifest/new-project",
+     "successCriteria": "wellmanifest/new-project",
+     "consent": "wellmanifest/autonomy"
+    },
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "fingerprint": "b9c38c44e77b3d7696b0633646768b221582da4f39f3d5a1ca9b9fbcd3370ff9",
+    "draftPlanAllowed": false
    }
   }
  ]
