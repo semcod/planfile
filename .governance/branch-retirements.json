@@ -1,0 +1,18 @@
+{
+  "schema": "new-project.branch-retirements/v1",
+  "repository": "semcod/planfile",
+  "retirements": [
+    {
+      "ref": "refs/heads/ticket/478-adopt-the-autonomy-57-admission-contract",
+      "sha": "1648ffca073c3ed1248a9bc1a8a82ceabc070791",
+      "archiveSha256": "36296c88389aa504132cd09da9a0ad6ed3a873c35274cc17d4d78b1122c22f68",
+      "reportSha256": "bee751cc2a2e7d728dd8d7829346664d60ab150450f91492ba1267419f741ae2",
+      "decision": {
+        "actor": "owner:tom-sapletta-com",
+        "disposition": "discard",
+        "reference": "CoTutorial branch-478-decision, run_branch-478-decision_907e8a53: USUN_GALAZ_478=TAK",
+        "decidedAt": "2026-12-30T14:10:04Z"
+      }
+    }
+  ]
+}
