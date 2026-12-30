@@ -245,6 +245,11 @@ def _preview_ticket_create(
             reused = _find_live_dedupe_readonly(store, dedupe_label)
 
     route_text = ", ".join(target_integrations) if target_integrations else "local-only"
+    if not integration and (project_root / ".planfile/sync/workspace.json").is_file():
+        route_text = "local-only" if sync is False else "github (workspace)"
+        if reused is not None:
+            route_text = "existing ticket policy"
+
     if reused is not None:
         console.print(
             f"[cyan]--dry-run[/cyan]: Would reuse {reused['id']}: {reused['name']} "

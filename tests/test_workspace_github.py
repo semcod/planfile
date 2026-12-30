@@ -259,3 +259,13 @@ def test_recovery_after_local_binding(env):
     assert run(env, [])["counts"] == {"recovered": 1}
     assert journal.read()[t.id] == saved
     assert provider.calls == ["create"]
+
+
+def test_workspace_dry_run_shows_deferred_integration(env):
+    app = typer.Typer()
+    register_ticket_commands(app)
+    for flags, expected in [([], "github (workspace)"), (["--no-sync"], "local-only")]:
+        result = CliRunner().invoke(app, ["ticket", "create", "preview", "--dry-run", *flags])
+        assert result.exit_code == 0
+        assert expected in " ".join(result.stdout.split())
+    assert not env[0].load_sprint("current").get("tickets")
