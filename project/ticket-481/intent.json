@@ -1,0 +1,28 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-481",
+  "summary": "Pin the autonomy contract that requires consent",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-481/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/autonomous_intake.py",
+    "planfile/autonomous_intake_rules.py",
+    "tests/fixtures/autonomy_intake_cases.json",
+    "tests/test_autonomous_admission_gate.py",
+    "tests/test_autonomous_ticket_intake.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}

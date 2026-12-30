@@ -77,6 +77,9 @@ def _init_repo(repo: Path, slug: str = "semcod/planfile") -> None:
     _git(repo, "commit", "-m", "init")
 
 
+CONSENT = {"status": "valid", "grantId": "grant-1"}
+
+
 def _valid_intake(**overrides) -> dict:
     payload = {
         "schema": CANONICAL_INTAKE_SCHEMA,
@@ -88,6 +91,7 @@ def _valid_intake(**overrides) -> dict:
         "goal": "Validate autonomous coding tickets before dispatch",
         "scope": ["planfile/autonomous_intake.py"],
         "successCriteria": ["Valid tickets are admitted once without authority synthesis"],
+        "consent": CONSENT,
     }
     payload.update(overrides)
     return payload
@@ -249,6 +253,7 @@ def test_unchanged_invalid_retry_emits_no_repeat_notices_and_correction_keeps_id
         incomplete,
         scope=["planfile/autonomous_intake.py"],
         successCriteria=["Admission passes once"],
+        consent=CONSENT,
     )
     corrected = pf.update_ticket(
         first.id,
@@ -345,6 +350,7 @@ def test_cli_create_incomplete_and_correct_same_id(tmp_path: Path, monkeypatch) 
             json.dumps({
                 "scope": ["planfile/autonomous_intake.py"],
                 "successCriteria": ["CLI correction admits ticket once"],
+                "consent": CONSENT,
             }),
             "--no-sync",
         ],
@@ -408,6 +414,7 @@ def test_api_create_repeat_invalid_and_partial_correction(tmp_path: Path, monkey
                 "autonomous_intake": {
                     "scope": ["planfile/api/server.py"],
                     "successCriteria": ["API patch merges and admits once"],
+                    "consent": CONSENT,
                 }
             }
         },
@@ -425,6 +432,7 @@ def test_api_create_repeat_invalid_and_partial_correction(tmp_path: Path, monkey
                 "autonomous_intake": {
                     "scope": ["planfile/api/server.py"],
                     "successCriteria": ["API patch merges and admits once"],
+                    "consent": CONSENT,
                 }
             }
         },

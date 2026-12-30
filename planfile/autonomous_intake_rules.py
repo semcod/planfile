@@ -388,7 +388,11 @@ def validate_consent(
     *,
     at: datetime | None = None,
 ) -> None:
-    """Validate optional closed consent object against status and evaluation time."""
+    """Require a named, current consent; an absent one is missing, never assumed."""
+    if raw is None:
+        reasons.append(MISSING_CONSENT)
+        missing_fields.append("consent")
+        return
     if not isinstance(raw, dict):
         reasons.append(INVALID_CONSENT)
         missing_fields.append("consent")
@@ -419,6 +423,9 @@ def validate_consent(
                 reasons.append(INVALID_CONSENT)
                 missing_fields.append("consent")
 
+    if status == "valid" and "grantId" not in raw:
+        reasons.append(MISSING_CONSENT)
+        missing_fields.append("consent")
     if status == "missing":
         reasons.append(MISSING_CONSENT)
         missing_fields.append("consent")

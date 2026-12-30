@@ -1,7 +1,7 @@
 """Canonical autonomous coding ticket admission adapter for Planfile.
 
 Mirrors ``wellmanifest/autonomy`` ticket intake contract at revision
-``6322818db1dbdfc871f61b9a73f23c10e2deddc6`` without adding runtime dependencies
+``7858d8812bb4f46acc6c3677f31424e458195f58`` without adding runtime dependencies
 or synthesizing missing operator input or dispatch authority. The field rules are a
 copy of the Autonomy module in ``planfile.autonomous_intake_rules``.
 """
@@ -58,7 +58,7 @@ from planfile.autonomous_intake_rules import (
     validate_route,
 )
 
-AUTONOMY_CONTRACT_REVISION = "6322818db1dbdfc871f61b9a73f23c10e2deddc6"
+AUTONOMY_CONTRACT_REVISION = "7858d8812bb4f46acc6c3677f31424e458195f58"
 CANONICAL_INTAKE_SCHEMA = "wellmanifest.autonomy/autonomous-ticket-intake/v1"
 COMPAT_INTAKE_SCHEMA = "wellmanifest.autonomy/ticket-intake/v1"
 INTAKE_SCHEMAS = frozenset({CANONICAL_INTAKE_SCHEMA, COMPAT_INTAKE_SCHEMA})
@@ -139,6 +139,9 @@ FIELD_OWNERSHIP: dict[str, str] = {
     "successCriteria": "wellmanifest/new-project",
     "consent": "wellmanifest/autonomy",
 }
+
+# A draft plan proposes the scope that the consent is then given for.
+DRAFT_PLAN_GAPS = frozenset({MISSING_SCOPE, MISSING_CONSENT})
 
 
 @dataclass(frozen=True)
@@ -425,8 +428,7 @@ def admit_intake_document(
         missing_fields.append("metadata")
     if "missingInputs" in document:
         validate_missing_inputs(document["missingInputs"], reasons, missing_fields)
-    if "consent" in document:
-        validate_consent(document["consent"], reasons, missing_fields, at=at)
+    validate_consent(document.get("consent"), reasons, missing_fields, at=at)
 
     sorted_reasons = tuple(sorted(set(reasons)))
     sorted_missing = tuple(sorted(set(missing_fields)))
@@ -439,7 +441,7 @@ def admit_intake_document(
         admitted, decision = False, DECISION_NEEDS_INPUT
 
     draft_plan_allowed = admitted or (
-        decision == DECISION_NEEDS_INPUT and sorted_reasons == (MISSING_SCOPE,)
+        decision == DECISION_NEEDS_INPUT and set(sorted_reasons) <= DRAFT_PLAN_GAPS
     )
     return AutonomousIntakeDecision(
         admitted=admitted,
