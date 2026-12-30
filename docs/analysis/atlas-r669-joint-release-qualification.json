@@ -1,0 +1,111 @@
+{
+  "schema": "semcod.planfile/atlas-joint-qualification/v1",
+  "observedAt": "2026-12-30T07:35:00Z",
+  "productionGate": "HOLD",
+  "verdict": "HOLD",
+  "published": false,
+  "installedOnHost": false,
+  "packages": [
+    {
+      "package": "planfile",
+      "version": "0.1.133",
+      "commit": "8502bf0f890e70e24e5508bbd0882afa73de3154",
+      "wheelSha256": "a2efe4e66f59447bea4f628157e97ca57c72c67c5c409416b28031b8ac640300",
+      "reproducible": true,
+      "pullRequest": 692,
+      "tests": {
+        "python3.12": {
+          "passed": 2876,
+          "skipped": 22,
+          "failed": 6
+        },
+        "recheck": {
+          "serveRestartPython3.13": "24 passed",
+          "intakeAgainstPinnedContract": "13 passed"
+        }
+      }
+    },
+    {
+      "package": "wellman",
+      "version": "0.30.0",
+      "commit": "cfd86485356fff94c2da82f22d590f950873a45a",
+      "wheelSha256": "bbdeb5d14ff0cc6adc381badca0389b9f58ebbba28ee98deb2336b3ae88852cf",
+      "reproducible": true,
+      "pullRequest": 260,
+      "tests": {
+        "firstRun": {
+          "passed": 1432,
+          "skipped": 1,
+          "failed": 34,
+          "cause": "temporary folder was inside a Git repository"
+        },
+        "recheckOfFourAffectedFiles": "298 passed"
+      }
+    },
+    {
+      "package": "cotutorial",
+      "version": "0.13.0",
+      "commit": "58b5da03715b1791b7f6b8d00625a94118334194",
+      "wheelSha256": "3d5f3e19f174bb0f3b6426123986ca6e6d2cf6400335f0dbb24351cf1b29dacd",
+      "reproducible": false,
+      "pullRequest": 398,
+      "tests": {
+        "draft": {
+          "passed": 1359,
+          "skipped": 55,
+          "failed": 2
+        },
+        "withRebuiltProjection": {
+          "passed": 1361,
+          "skipped": 55,
+          "failed": 0,
+          "note": "temporary copy, governance plugin off"
+        }
+      }
+    }
+  ],
+  "joint": {
+    "dependencyCheck": "PASS",
+    "wheelMatchesCommit": "PASS",
+    "heldTicketClaimAndStart": "PASS",
+    "apiClaimAndStart": "PASS (409)",
+    "wellmanRunsCotutorial": "PASS",
+    "contract": [
+      {
+        "revision": "25f729512fe3b0998735a69f5346681700b0b972",
+        "result": "PASS",
+        "jsonDocumentsEqual": 38,
+        "rawInputs": {
+          "different": 2,
+          "notRun": 1,
+          "note": "the library receives already parsed JSON"
+        }
+      },
+      {
+        "revision": "08d37aac445ef539aa0f2990c851ec10def05a84",
+        "result": "FAIL",
+        "differentFromPinned": [
+          "alias_ticket_id",
+          "schema_absent",
+          "unknown_extra_field"
+        ],
+        "wronglyAdmitted": [
+          "placeholder_TBD",
+          "waiting_notice",
+          "missingInputs",
+          "consent_revoked",
+          "consent_missing"
+        ],
+        "missingOutputField": "draftPlanAllowed"
+      }
+    ]
+  },
+  "open": [
+    "semcod/planfile#694",
+    "wellmanifest/wellman#262",
+    "wellmanifest/wellman#259",
+    "cotutorial/cotutorial#399",
+    "UR-01",
+    "592 held tickets"
+  ]
+}
