@@ -17,6 +17,8 @@ Atlas r6.69 readback: [base, P0-B, P1 and UR-01](analysis/atlas-r669-readback.md
 
 Atlas r6.69 F1–F4: [admission gate, installed versions, rollback and disk](analysis/atlas-r669-f1-f4-readback.md) ([JSON](analysis/atlas-r669-f1-f4-readback.json)).
 
+Atlas r6.69 releases: [version proposals, OneDev and ticket admission](analysis/atlas-r669-release-and-admission-readback.md) ([JSON](analysis/atlas-r669-release-and-admission-readback.json)).
+
 For maintained documentation navigation, start with
 [`NAVIGATION.md`](information/navigation.md). The content below is a generated
 source-analysis snapshot and may be refreshed by code2docs.
