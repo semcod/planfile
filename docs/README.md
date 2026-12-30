@@ -21,6 +21,8 @@ Atlas r6.69 releases: [version proposals, OneDev and ticket admission](analysis/
 
 Atlas r6.69 joint trial: [qualification of the three proposed releases](analysis/atlas-r669-joint-release-qualification.md) ([JSON](analysis/atlas-r669-joint-release-qualification.json)).
 
+Atlas r6.78: [joint qualification and merge blockers](analysis/atlas-r678-joint-qualification-readback.md) ([JSON](analysis/atlas-r678-joint-qualification-readback.json)).
+
 For maintained documentation navigation, start with
 [`NAVIGATION.md`](information/navigation.md). The content below is a generated
 source-analysis snapshot and may be refreshed by code2docs.

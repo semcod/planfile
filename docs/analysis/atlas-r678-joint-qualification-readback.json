@@ -1,0 +1,210 @@
+{
+  "schema": "semcod.planfile/atlas-readback/v1",
+  "observedAt": "2026-12-30T11:51:01Z",
+  "productionGate": "HOLD",
+  "acceptedCriteria": {
+    "accepted": 0,
+    "total": 564
+  },
+  "published": false,
+  "qualifications": [
+    {
+      "run": "run_joint-release-qualification_7de821e0",
+      "contract": "7858d88",
+      "trial": "documents 46 lifecycle 14 fixture 89 of 89 equal",
+      "trialOk": true,
+      "testsOk": true,
+      "load": [
+        "start",
+        "Wed Dec 30 10:08:31 UTC 2026",
+        " 11:08:31 up 2 days, 25 min,  1 user,  load average: 67.59, 66.58, 78.42",
+        "end",
+        "Wed Dec 30 10:15:27 UTC 2026",
+        " 11:15:27 up 2 days, 32 min,  1 user,  load average: 46.49, 70.33, 78.52"
+      ],
+      "receiptSha256": "7c31b81ff549d00c35e37aecf1255ef5f5addb499aff721ddcf46605da8a3e8e",
+      "packages": {
+        "planfile": {
+          "commit": "bf89660b6afc905bf4a7c883d3fad4cad764e33f",
+          "wheel": "planfile-0.1.133-py3-none-any.whl",
+          "sha256": "7153af3c8bf01064623ba469be2d3e6958a11c957a92d976755edf4ef46a38d6",
+          "sameInTwoBuilds": true,
+          "tests": "planfile rc=0 2984 passed, 22 skipped, 17 warnings in 412.82s (0:06:52)"
+        },
+        "wellman": {
+          "commit": "86c80f9acf9ad4eeb023ac293a50e8543660bd95",
+          "wheel": "wellman-0.30.0-py3-none-any.whl",
+          "sha256": "feb22e3747e35a8498773de674018b06487f40a822d02016914b2bf57ec0c32e",
+          "sameInTwoBuilds": true,
+          "tests": "wellman rc=0 1483 passed, 1 skipped, 9 subtests passed in 299.77s (0:04:59)"
+        },
+        "cotutorial": {
+          "commit": "3acd10ab335f9c9fd77fb4e2fabc3d407eabe147",
+          "wheel": "cotutorial-0.13.0-cp312-cp312-linux_x86_64.whl",
+          "sha256": "840bf958b1e1fd88be0b4eae13e31fbe501848b1710a63755c057477f075c102",
+          "sameInTwoBuilds": true,
+          "tests": "cotutorial rc=0 1365 passed, 55 skipped, 138 subtests passed in 138.99s (0:02:18)"
+        }
+      },
+      "planfilePython313": "planfile-py313 rc=0 24 passed in 63.74s (0:01:03)",
+      "result": "PASS"
+    },
+    {
+      "run": "run_joint-release-qualification_5d5f6998",
+      "contract": "6655b4b",
+      "trial": "documents 46 lifecycle 14 fixture 93 of 93 equal",
+      "trialOk": true,
+      "testsOk": true,
+      "load": [
+        "start",
+        "Wed Dec 30 11:42:59 UTC 2026",
+        " 12:42:59 up 2 days,  1:59,  1 user,  load average: 25.68, 22.22, 24.26",
+        "end",
+        "Wed Dec 30 11:49:31 UTC 2026",
+        " 12:49:31 up 2 days,  2:06,  1 user,  load average: 67.83, 53.29, 37.75"
+      ],
+      "receiptSha256": "f9e26a50862099e92a6b1c3bb3043cd03523a82c687bb1e8726acb5c76ec1596",
+      "packages": {
+        "planfile": {
+          "commit": "1ae95dfc5192b454ec84fa86d8825e564c8618fd",
+          "wheel": "planfile-0.1.133-py3-none-any.whl",
+          "sha256": "6292e81615b65d63bd7ca1bf3962ae19c84759c18182b16cfb1421c9d393fae6",
+          "sameInTwoBuilds": true,
+          "tests": "planfile rc=0 2988 passed, 22 skipped, 17 warnings in 389.41s (0:06:29)"
+        },
+        "wellman": {
+          "commit": "02fa2fc2b21d190097833639b0190a86cc4dfb51",
+          "wheel": "wellman-0.30.0-py3-none-any.whl",
+          "sha256": "fd1884af317958af13ada8045c3b3d797a55d56b08e3bf8801aa685c738b671a",
+          "sameInTwoBuilds": true,
+          "tests": "wellman rc=0 1487 passed, 1 skipped, 9 subtests passed in 272.51s (0:04:32)"
+        },
+        "cotutorial": {
+          "commit": "27d738c482d0159a58ccebc18651b32cbe491823",
+          "wheel": "cotutorial-0.13.0-cp312-cp312-linux_x86_64.whl",
+          "sha256": "ac74e40d1f94e40ce586633a08a83fd6c723edeb68740827c6a62d3fdd0488ee",
+          "sameInTwoBuilds": true,
+          "tests": "cotutorial rc=0 1365 passed, 55 skipped, 138 subtests passed in 78.73s (0:01:18)"
+        }
+      },
+      "planfilePython313": "planfile-py313 rc=0 24 passed in 26.18s",
+      "result": "PASS"
+    }
+  ],
+  "pullRequests": [
+    {
+      "pr": "subactor/validator-agent#1162",
+      "state": "MERGED",
+      "mergedAt": "2026-12-30T09:33:46Z",
+      "mergedBy": "app/ifuri-validator-agent",
+      "mergeCommit": "402bfeeea5a6d1773d354677ba499f4174e09f8a",
+      "validatorApproved": true
+    },
+    {
+      "pr": "subactor/coding-agent#571",
+      "state": "MERGED",
+      "mergedAt": "2026-12-30T09:35:05Z",
+      "mergedBy": "tom-sapletta-com",
+      "mergeCommit": "1441e0ca8ddb8a694b501ef9054543d9b8404f54",
+      "validatorApproved": false
+    },
+    {
+      "pr": "subactor/coding-agent#572",
+      "state": "MERGED",
+      "mergedAt": "2026-12-30T09:44:35Z",
+      "mergedBy": "tom-sapletta-com",
+      "mergeCommit": "f12a5f6d122673c3c7613b9abeafd6ce3d4685cf",
+      "validatorApproved": false
+    },
+    {
+      "pr": "wellmanifest/new-project#862",
+      "state": "MERGED",
+      "mergedAt": "2026-12-30T09:23:52Z",
+      "mergedBy": "app/ifuri-validator-agent",
+      "mergeCommit": "a58ee9d492189f4762afef8060656f26ab8b1606",
+      "validatorApproved": true
+    },
+    {
+      "pr": "wellmanifest/new-project#864",
+      "state": "MERGED",
+      "mergedAt": "2026-12-30T10:09:13Z",
+      "mergedBy": "app/ifuri-validator-agent",
+      "mergeCommit": "4b68d1b7476ab3342b60bd0ea95f6ea465427ded",
+      "validatorApproved": true
+    },
+    {
+      "pr": "semcod/planfile#703",
+      "state": "MERGED",
+      "mergedAt": "2026-12-30T10:06:40Z",
+      "mergedBy": "app/ifuri-validator-agent",
+      "mergeCommit": "4954d06c3705d55b4a715da771d0c61925e4957f",
+      "validatorApproved": true
+    },
+    {
+      "pr": "semcod/planfile#692",
+      "state": "MERGED",
+      "mergedAt": "2026-12-30T10:56:50Z",
+      "mergedBy": "app/ifuri-validator-agent",
+      "mergeCommit": "9ba1bb0914dc47d3f93fb3e67aaf487f402eba14",
+      "validatorApproved": true
+    },
+    {
+      "pr": "wellmanifest/wellman#260",
+      "state": "MERGED",
+      "mergedAt": "2026-12-30T10:58:31Z",
+      "mergedBy": "app/ifuri-validator-agent",
+      "mergeCommit": "9dc8b25bf148ef9c2a20b19415eafd049b3122b7",
+      "validatorApproved": true
+    },
+    {
+      "pr": "cotutorial/cotutorial#398",
+      "state": "MERGED",
+      "mergedAt": "2026-12-30T11:02:07Z",
+      "mergedBy": "app/ifuri-validator-agent",
+      "mergeCommit": "27d738c482d0159a58ccebc18651b32cbe491823",
+      "validatorApproved": true
+    },
+    {
+      "pr": "semcod/planfile#704",
+      "state": "MERGED",
+      "mergedAt": "2026-12-30T11:03:21Z",
+      "mergedBy": "app/ifuri-validator-agent",
+      "mergeCommit": "1ae95dfc5192b454ec84fa86d8825e564c8618fd",
+      "validatorApproved": true
+    },
+    {
+      "pr": "wellmanifest/wellman#266",
+      "state": "MERGED",
+      "mergedAt": "2026-12-30T11:01:20Z",
+      "mergedBy": "app/ifuri-validator-agent",
+      "mergeCommit": "02fa2fc2b21d190097833639b0190a86cc4dfb51",
+      "validatorApproved": true
+    }
+  ],
+  "readyForReview": {
+    "pullRequests": [
+      "semcod/planfile#692",
+      "wellmanifest/wellman#260",
+      "cotutorial/cotutorial#398"
+    ],
+    "at": "2026-12-30T10:55:26Z/10:55:32Z",
+    "actor": "owner's GitHub account, person or process not confirmed"
+  },
+  "ownerManualMerges": {
+    "pullRequests": [
+      "subactor/coding-agent#571",
+      "subactor/coding-agent#572"
+    ],
+    "confirmedByOwner": true,
+    "independentAcceptance": "NOT_RUN"
+  },
+  "decisions": {
+    "D1": "HOLD",
+    "UR-01": "HOLD",
+    "branch478": "HOLD"
+  },
+  "openIssues": [
+    "subactor/coding-agent#573",
+    "semcod/planfile#702"
+  ]
+}
