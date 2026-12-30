@@ -131,7 +131,12 @@ def validate_testql_cli(
     sync_targets: bool = typer.Option(True, "--sync/--no-sync", help="Sync generated tickets to TODO.md and configured integrations"),
     max_tickets: int = typer.Option(25, "--max-tickets", help="Maximum number of tickets generated from one TestQL run"),
     testql_bin: str = typer.Option("testql", "--testql-bin", help="TestQL CLI executable name/path"),
-    testql_repo_path: Path = typer.Option(Path("/home/tom/github/oqlos/testql"), "--testql-repo-path", help="Fallback path to local TestQL repository"),
+    testql_repo_path: Path | None = typer.Option(
+        None,
+        "--testql-repo-path",
+        envvar="TESTQL_REPO_PATH",
+        help="Optional fallback path to local TestQL repository",
+    ),
 ) -> None:
     """Validate changes via TestQL DSL and optionally generate/sync tickets."""
     report = run_testql_validation(

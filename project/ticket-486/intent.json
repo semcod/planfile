@@ -1,0 +1,26 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-486",
+  "summary": "Remove hardcoded host home path from TestQL defaults",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-486/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/groups/validate/commands.py",
+    "planfile/testql_integration.py",
+    "tests/test_testql_integration.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}
