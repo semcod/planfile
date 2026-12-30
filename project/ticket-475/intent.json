@@ -26,7 +26,7 @@
   "conflictsWith": [],
   "integrationTicket": null,
   "delivery": {
-    "acceptedBaseSha": "55e918deb6a199ac6e4262090d960f826257abde",
+    "acceptedBaseSha": "1c008e7556908030cbea1a39280291af0ba665dd",
     "targetBranch": "main",
     "outcome": "planfile 0.1.133 is proposed with one version in every source, a recorded source commit, dependencies and qualification.",
     "nonGoals": [
