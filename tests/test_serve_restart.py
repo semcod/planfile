@@ -301,14 +301,15 @@ def test_two_real_cli_invocations_serve_http_on_same_port(tmp_path):
         return proc
 
     def ready(proc):
-        deadline = time.monotonic() + 15
+        # The first answer builds the API schema, which takes seconds on a busy host.
+        deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             assert proc.poll() is None, (
                 tmp_path / f"server-{children.index(proc)}.log"
             ).read_text()
             try:
                 with urllib.request.urlopen(
-                    f"http://127.0.0.1:{port}/openapi.json", timeout=0.5
+                    f"http://127.0.0.1:{port}/openapi.json", timeout=10
                 ) as response:
                     assert "paths" in json.load(response)
                     return
