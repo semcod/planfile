@@ -279,3 +279,34 @@ def test_resolve_testql_executable_falls_back_to_local_repo(tmp_path: Path, monk
     resolved = _resolve_testql_executable("testql", repo)
 
     assert resolved == str(executable)
+
+
+def test_resolve_testql_executable_uses_env_and_omits_hardcoded_home_path(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.delenv("TESTQL_REPO_PATH", raising=False)
+    monkeypatch.setattr("planfile.testql_integration.shutil.which", lambda _name: None)
+
+    assert (
+        _resolve_testql_executable("nonexistent-testql-bin-xyz", None)
+        == "nonexistent-testql-bin-xyz"
+    )
+
+    repo = tmp_path / "testql"
+    bin_path = repo / ".venv" / "bin"
+    bin_path.mkdir(parents=True, exist_ok=True)
+    executable = bin_path / "testql"
+    executable.write_text("#!/usr/bin/env bash\necho ok\n", encoding="utf-8")
+    monkeypatch.setenv("TESTQL_REPO_PATH", str(repo))
+
+    assert _resolve_testql_executable("nonexistent-testql-bin-xyz", None) == str(executable)
+
+
+def test_testql_modules_contain_no_hardcoded_home_path() -> None:
+    root = Path(__file__).resolve().parents[1]
+    for rel in (
+        "planfile/testql_integration.py",
+        "planfile/cli/groups/validate/commands.py",
+    ):
+        text = (root / rel).read_text(encoding="utf-8")
+        assert "/home/" not in text, f"hardcoded home path found in {rel}"

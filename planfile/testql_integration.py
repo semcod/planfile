@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -289,8 +290,11 @@ def _resolve_scenario_path(scenario_path: str | Path, project_root: Path) -> Pat
     return (project_root / scenario).resolve()
 
 
-def _resolve_testql_executable(testql_bin: str, testql_repo_path: str | Path) -> str:
-    """Resolve TestQL executable, preferring explicit binary then local repo checkout."""
+def _resolve_testql_executable(
+    testql_bin: str,
+    testql_repo_path: str | Path | None = None,
+) -> str:
+    """Resolve TestQL executable, preferring explicit binary then configured repo checkout."""
     explicit = Path(testql_bin)
     if explicit.is_absolute() and explicit.exists():
         return str(explicit)
@@ -298,15 +302,21 @@ def _resolve_testql_executable(testql_bin: str, testql_repo_path: str | Path) ->
     if shutil.which(testql_bin):
         return testql_bin
 
-    repo = Path(testql_repo_path)
-    repo_candidates = [
-        repo / ".venv" / "bin" / "testql",
-        repo / "venv" / "bin" / "testql",
-        repo / "bin" / "testql",
-    ]
-    for candidate in repo_candidates:
-        if candidate.exists():
-            return str(candidate)
+    repo_raw = (
+        testql_repo_path
+        if testql_repo_path is not None
+        else os.environ.get("TESTQL_REPO_PATH")
+    )
+    if repo_raw:
+        repo = Path(repo_raw)
+        repo_candidates = [
+            repo / ".venv" / "bin" / "testql",
+            repo / "venv" / "bin" / "testql",
+            repo / "bin" / "testql",
+        ]
+        for candidate in repo_candidates:
+            if candidate.exists():
+                return str(candidate)
 
     return testql_bin
 
@@ -319,7 +329,7 @@ def run_testql_validation(
     dry_run: bool = False,
     quiet: bool = True,
     testql_bin: str = "testql",
-    testql_repo_path: str | Path = "/home/tom/github/oqlos/testql",
+    testql_repo_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Run TestQL scenario and return normalized validation report."""
     project_root = Path(project_path).resolve()
