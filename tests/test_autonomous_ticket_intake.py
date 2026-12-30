@@ -7,7 +7,7 @@ import json
 import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -523,12 +523,12 @@ def test_rules_and_cli_match_the_pinned_autonomy_source(tmp_path: Path) -> None:
     root = _pinned_autonomy(tmp_path)
     if root is not None:
         assert _rules_digest(root / "src" / "autonomous_ticket_intake_rules.py") == CASES["rulesSha256"]
-        # The CLI has no evaluation time, so compare without one.
+        # The CLI compares consent dates with the current time, so do the same here.
         for case in CASES["cases"][::6]:
             document = case["document"]
             assert (
                 validate_via_canonical_autonomy_cli(document, autonomy_root=root)
-                == admit_intake_document(document).to_dict()
+                == admit_intake_document(document, at=datetime.now(timezone.utc)).to_dict()
             ), case["name"]
 
 

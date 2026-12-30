@@ -54,6 +54,13 @@ PLACEHOLDER_CRITERIA = frozenset({
     "declares no bounded acceptance; owner input is required",
 })
 
+# The generated waiting notice names the issue and sometimes repositories or paths.
+WAITING_NOTICE_RE = re.compile(
+    r"(?:issue '.*' |issue )?declares no bounded acceptance(?: in [^;]+)?;"
+    r" owner input is required(?: before this envelope becomes plannable work)?\.?",
+    re.DOTALL,
+)
+
 MISSING_INPUT_FIELD_CODES: dict[str, str] = {
     "ticketId": MISSING_TICKET_ID,
     "repository": MISSING_REPOSITORY,
@@ -89,7 +96,8 @@ CONSENT_STATUSES = frozenset({"valid", "missing", "expired", "revoked"})
 
 def is_placeholder_criterion(text: str) -> bool:
     """Return True only when the entire trimmed, case-folded string is a placeholder."""
-    return text.strip().casefold() in PLACEHOLDER_CRITERIA
+    value = text.strip().casefold()
+    return value in PLACEHOLDER_CRITERIA or WAITING_NOTICE_RE.fullmatch(value) is not None
 
 
 def check_closed_keys(
