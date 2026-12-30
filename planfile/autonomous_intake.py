@@ -1,7 +1,7 @@
 """Canonical autonomous coding ticket admission adapter for Planfile.
 
 Mirrors ``wellmanifest/autonomy`` ticket intake contract at revision
-``7858d8812bb4f46acc6c3677f31424e458195f58`` without adding runtime dependencies
+``6655b4b352ed33dd2aeb5c9bdbb6379b38fbb067`` without adding runtime dependencies
 or synthesizing missing operator input or dispatch authority. The field rules are a
 copy of the Autonomy module in ``planfile.autonomous_intake_rules``.
 """
@@ -58,7 +58,7 @@ from planfile.autonomous_intake_rules import (
     validate_route,
 )
 
-AUTONOMY_CONTRACT_REVISION = "7858d8812bb4f46acc6c3677f31424e458195f58"
+AUTONOMY_CONTRACT_REVISION = "6655b4b352ed33dd2aeb5c9bdbb6379b38fbb067"
 CANONICAL_INTAKE_SCHEMA = "wellmanifest.autonomy/autonomous-ticket-intake/v1"
 COMPAT_INTAKE_SCHEMA = "wellmanifest.autonomy/ticket-intake/v1"
 INTAKE_SCHEMAS = frozenset({CANONICAL_INTAKE_SCHEMA, COMPAT_INTAKE_SCHEMA})

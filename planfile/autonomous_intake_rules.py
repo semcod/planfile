@@ -51,13 +51,16 @@ PLACEHOLDER_CRITERIA = frozenset({
     "pending",
     "n/a",
     "none",
+    "owner input is required",
+    "owner decision is required",
     "declares no bounded acceptance; owner input is required",
 })
 
-# The generated waiting notice names the issue and sometimes repositories or paths.
+# The generated waiting notice names the issue and sometimes repositories or paths,
+# or may appear as a standalone "owner input/decision is required" phrase.
 WAITING_NOTICE_RE = re.compile(
-    r"(?:issue '.*' |issue )?declares no bounded acceptance(?: in [^;]+)?;"
-    r" owner input is required(?: before this envelope becomes plannable work)?\.?",
+    r"(?:(?:issue '.*' |issue )?declares no bounded acceptance(?: in [^;]+)?; )?"
+    r"owner (?:input|decision) is required(?: before this envelope becomes plannable work)?\.?",
     re.DOTALL,
 )
 
