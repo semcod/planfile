@@ -1,0 +1,29 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-478",
+  "summary": "Adopt the autonomy 57 admission contract",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-478/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/autonomous_intake.py",
+    "planfile/autonomous_intake_rules.py",
+    "planfile/cli/groups/ticket/commands.py",
+    "tests/fixtures/autonomy_intake_cases.json",
+    "tests/test_autonomous_admission_gate.py",
+    "tests/test_autonomous_ticket_intake.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}

@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -20,11 +21,13 @@ from planfile import (
     TicketInputs,
     TicketSource,
     TicketUriProcess,
+    autonomous_intake_rules,
     evaluate_executable_candidate,
     executable_queue,
 )
 from planfile.api import server as api_server
 from planfile.autonomous_intake import (
+    AUTONOMY_CONTRACT_REVISION,
     CANONICAL_INTAKE_SCHEMA,
     DECISION_ADMITTED,
     DECISION_NEEDS_INPUT,
@@ -474,27 +477,56 @@ def test_legacy_human_and_non_coding_tickets_remain_unaffected(store_env) -> Non
     assert health_op.id in queue_ids
 
 
-def test_parity_with_canonical_autonomy_cli_when_present() -> None:
-    cases = [
-        _valid_intake(ticketId="PLF-100", revision=1),
-        {
-            "schema": CANONICAL_INTAKE_SCHEMA,
-            "ticketId": "PLF-101",
-            "revision": 1,
-            "route": {"executor": "subactor-coding-agent", "operation": "code_implementation"},
-            "goal": "Missing repository, scope, criteria",
-        },
-        _valid_intake(ticketId="PLF-102", revision=1, scope=["../secret"]),
-        _valid_intake(ticketId="PLF-103", revision=2, scope=["planfile/autonomous_intake.py"]),
-    ]
-    probe = validate_via_canonical_autonomy_cli(cases[0])
-    if probe is not None:
-        for doc in cases:
-            local = admit_intake_document(doc).to_dict()
-            canonical = validate_via_canonical_autonomy_cli(doc)
-            assert canonical is not None
-            assert local == canonical
-    # Always verify build_intake_document never synthesizes operation on bare executor.
+CASES = json.loads(
+    (Path(__file__).parent / "fixtures" / "autonomy_intake_cases.json").read_text(encoding="utf-8")
+)
+
+
+@pytest.mark.parametrize("case", CASES["cases"], ids=lambda case: case["name"])
+def test_decision_matches_the_pinned_autonomy_contract(case) -> None:
+    """The expected values were produced by Autonomy at the pinned revision."""
+    assert CASES["contractRevision"] == AUTONOMY_CONTRACT_REVISION
+    at = datetime.fromisoformat(CASES["at"])
+    assert admit_intake_document(case["document"], at=at).to_dict() == case["expected"]
+
+
+def _pinned_autonomy(tmp_path: Path) -> Path | None:
+    """Unpack the pinned revision, so a moved sibling checkout changes nothing."""
+    for parent in Path(__file__).resolve().parents:
+        source = parent / "wellmanifest" / "autonomy"
+        if not (source / ".git").exists():
+            continue
+        archive = subprocess.run(
+            ["git", "-C", str(source), "archive", AUTONOMY_CONTRACT_REVISION, "src", "schemas", "profiles"],
+            capture_output=True, check=False,
+        )
+        if archive.returncode:
+            return None
+        root = tmp_path / "autonomy"
+        root.mkdir()
+        subprocess.run(["tar", "-x", "-C", str(root)], input=archive.stdout, check=True)
+        return root
+    return None
+
+
+def test_rules_and_cli_match_the_pinned_autonomy_source(tmp_path: Path) -> None:
+    root = _pinned_autonomy(tmp_path)
+    if root is None:
+        pytest.skip("wellmanifest/autonomy with the pinned revision is not available")
+    marker = "\nMISSING_SCHEMA = "
+    canonical = (root / "src" / "autonomous_ticket_intake_rules.py").read_text(encoding="utf-8")
+    copied = Path(autonomous_intake_rules.__file__).read_text(encoding="utf-8")
+    assert copied.partition(marker)[2] == canonical.partition(marker)[2] != ""
+    # The CLI has no evaluation time, so compare without one.
+    for case in CASES["cases"][::6]:
+        document = case["document"]
+        assert (
+            validate_via_canonical_autonomy_cli(document, autonomy_root=root)
+            == admit_intake_document(document).to_dict()
+        ), case["name"]
+
+
+def test_build_intake_document_never_synthesizes_an_operation() -> None:
     built = build_intake_document({
         "id": "PLF-104",
         "name": "No op",
