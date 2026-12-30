@@ -127,6 +127,8 @@ IMMUTABLE_IMAGE_RE = re.compile(r"^[^@\s]+@sha256:[a-f0-9]{64}$")
 COMPOSE_IMAGE_RE = re.compile(
     r"^\s*image\s*:\s*(?:\"([^\"]+)\"|'([^']+)'|([^\s#]+))"
 )
+COMPOSE_LITERAL_KEY_RE = re.compile(r"([A-Za-z0-9_.-]+):(?:[ \t]+(.*))?")
+COMPOSE_LOCAL_CONTEXTS = {".", '"."', "'.'"}
 DOMAIN_CONTRACTS_CQRS = {
     "mode": "cqrs",
     "commandsAndQueries": "operations/index.json",
@@ -3616,11 +3618,63 @@ def dockerfile_image_references(path: Path) -> list[tuple[int, str]]:
     return references
 
 
-def compose_image_references(path: Path) -> list[tuple[int, str]]:
+def literal_compose_mapping(lines, indent):
+    """Recognize a narrow block-mapping form for local image declarations."""
+    entries = {}
+    children = None
+    for line_number, line in lines:
+        depth = len(line) - len(line.lstrip(" "))
+        if depth > indent and children is not None:
+            children.append((line_number, line))
+            continue
+        if depth != indent:
+            return None
+        entry = COMPOSE_LITERAL_KEY_RE.fullmatch(line[indent:].split(" #", 1)[0].rstrip())
+        if entry is None or entry[1] in entries:
+            return None
+        children = []
+        entries[entry[1]] = line_number, entry[2] or "", children
+    return entries
+
+
+def compose_local_image_lines(lines):
+    root = literal_compose_mapping(lines, 0)
+    if not root or "include" in root or "services" not in root or root["services"][1]:
+        return set()
+    services = literal_compose_mapping(root["services"][2], 2)
+    local_images = set()
+    for _, declaration, service_lines in (services or {}).values():
+        fields = literal_compose_mapping(service_lines, 4) if not declaration else None
+        if not fields or "extends" in fields or not {"image", "build", "pull_policy"} <= fields.keys():
+            continue
+        _, policy, policy_children = fields["pull_policy"]
+        if policy not in {"never", '"never"', "'never'"} or policy_children or fields["image"][2]:
+            continue
+
+        _, build, build_children = fields["build"]
+        if build in COMPOSE_LOCAL_CONTEXTS and not build_children:
+            local_images.add(fields["image"][0])
+        elif not build:
+            options = literal_compose_mapping(build_children, 6)
+            if not options or not options.keys() <= {"context", "dockerfile", "args"} or "context" not in options:
+                continue
+            _, context, context_children = options["context"]
+            _, dockerfile, dockerfile_children = options.get("dockerfile", (0, "Dockerfile", []))
+            if (context in COMPOSE_LOCAL_CONTEXTS and not context_children and not dockerfile_children
+                    and dockerfile in {"Dockerfile", '"Dockerfile"', "'Dockerfile'"}):
+                local_images.add(fields["image"][0])
+    return local_images
+
+
+def compose_image_references(path: Path, *, allow_local_builds: bool = False) -> list[tuple[int, str]]:
     references: list[tuple[int, str]] = []
-    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    lines = list(enumerate(path.read_text(encoding="utf-8").splitlines(), 1))
+    local = compose_local_image_lines([
+        (number, line) for number, line in lines if line.strip() and not line.lstrip().startswith("#")
+    ]) if allow_local_builds else set()
+    for line_number, line in lines:
         match = COMPOSE_IMAGE_RE.match(line)
-        if match:
+        if match and line_number not in local:
             references.append((line_number, next(value for value in match.groups() if value is not None)))
     return references
 
@@ -3636,19 +3690,22 @@ def check_docker_image_references(root: Path, manifest: dict[str, Any], report: 
                 for line_number, reference in dockerfile_image_references(path)
                 if not immutable_image_reference(reference)
             )
+    root_dockerfile = "Dockerfile" in docker["dockerfiles"] and safe_repo_path(root, "Dockerfile").is_file()
     for raw_path in docker["composeFiles"]:
         path = safe_repo_path(root, raw_path)
         if path.is_file():
             invalid.extend(
                 (raw_path, line_number, reference)
-                for line_number, reference in compose_image_references(path)
+                for line_number, reference in compose_image_references(
+                    path, allow_local_builds=root_dockerfile and path.parent == root
+                )
                 if not immutable_image_reference(reference)
             )
     if invalid:
         report.add(
             "GOV-DOCKER-002",
             "Docker image references are not pinned to immutable SHA-256 digests.",
-            "Pin external images as name@sha256:<64 lowercase hex>; for a local-only Compose build, omit image so no mutable tag can be pulled.",
+            "Pin external images as name@sha256:<64 lowercase hex>; for a local-only Compose build, omit image or build the checked root Dockerfile with pull_policy: never.",
             [f"{path}:{line_number}" for path, line_number, _ in invalid],
             {"references": [reference for _, _, reference in invalid]},
         )

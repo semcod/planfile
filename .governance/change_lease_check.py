@@ -30,6 +30,7 @@ TERMINAL_REPLACEMENT_PHASES = {"merged", "closed", "cancelled", "released"}
 # wellmanifest/worktrees v5 layout: the single source for every lease and worktree reader.
 WORKTREES_ROOT = ".worktrees"
 LEASE_ROOT = ".subactor/leases"
+RETIREMENTS = ".governance/branch-retirements.json"
 MAX_LEASE_BYTES = 65536
 # Removing a ticket ref deletes no delivery content, so only a live delivery
 # keeps fencing the removal. Finished deliveries stay removable (ticket-487).
@@ -468,6 +469,39 @@ def merged_into_target(git, sha: str, branches: list[str]) -> str | None:
     return None
 
 
+def reviewed_retirement(git, ref: str, sha: str, branches: list[str]) -> dict[str, Any] | None:
+    """Return the owner's discard decision for exactly this repository, ref and tip.
+
+    Only a record already merged into a protected target branch on origin counts, so the
+    decision has passed independent review. Working tree files and local branches grant nothing.
+    """
+    try:
+        repository = canonical_owner_repository(git("config", "--get", "remote.origin.url"))
+    except subprocess.SubprocessError:
+        return None
+    for branch in branches:
+        try:
+            value = json.loads(git("show", f"refs/remotes/origin/{branch}:{RETIREMENTS}"))
+        except (subprocess.SubprocessError, ValueError):
+            continue
+        if (not isinstance(value, dict) or set(value) != {"schema", "repository", "retirements"}
+                or value["schema"] != "new-project.branch-retirements/v1"
+                or repository is None or value["repository"] != repository
+                or not isinstance(value["retirements"], list)):
+            continue
+        rows = [row for row in value["retirements"] if isinstance(row, dict) and row.get("ref") == ref and row.get("sha") == sha]
+        if len(rows) != 1 or set(rows[0]) != {"ref", "sha", "archiveSha256", "reportSha256", "decision"}:
+            continue
+        row, decision = rows[0], rows[0]["decision"]
+        if (all(isinstance(row[key], str) and re.fullmatch(r"[0-9a-f]{64}", row[key]) for key in ("archiveSha256", "reportSha256"))
+                and isinstance(decision, dict) and set(decision) == {"actor", "disposition", "reference", "decidedAt"}
+                and decision["disposition"] == "discard" and valid_time(decision["decidedAt"])
+                and all(isinstance(decision[key], str) and decision[key].strip() for key in ("actor", "reference"))
+                and decision["actor"].startswith("owner:")):
+            return row
+    return None
+
+
 def deletion_findings(root: Path, git, primary: Path, ref: str, sha: str, worktree_id: str,
                       owners: list[dict[str, str]], actor: str, session: str,
                       revision: str, fencing: str) -> list[dict[str, Any]]:
@@ -477,7 +511,8 @@ def deletion_findings(root: Path, git, primary: Path, ref: str, sha: str, worktr
     removal, exactly like a push. Once the delivery finished - the tip is merged
     into a declared target branch and no writer holds the lease - the ref stays
     removable, so a merged ticket branch can be retired after the worktree and
-    lease are gone. Anything else fails closed.
+    lease are gone. An unmerged leftover needs a reviewed owner decision for its
+    exact tip (see reviewed_retirement). Anything else fails closed.
     """
     if not GIT_SHA_RE.fullmatch(sha or "") or set(sha) == {"0"}:
         return [finding("GOV-CHANGE-LEASE-001", "Deletion requires the exact remote tip sha being removed.")]
@@ -495,7 +530,17 @@ def deletion_findings(root: Path, git, primary: Path, ref: str, sha: str, worktr
         return []
     if merged_into_target(git, sha, declared_target_branches(root)) is not None:
         return []
-    return [finding("GOV-CHANGE-LEASE-004", "The ticket ref is neither held by a live writer nor merged into a declared target branch; finish or abandon the delivery through the controller before deleting it.")]
+    if not owners and reviewed_retirement(git, ref, sha, declared_target_branches(root)) is not None:
+        try:
+            lease = read_writer_lease(primary / LEASE_ROOT / (worktree_id + ".json"))
+            held = bool(validate_lease(lease)) or lease_is_live(lease)
+        except FileNotFoundError:
+            held = False
+        except (OSError, ValueError, KeyError, TypeError):
+            held = True
+        if not held:
+            return []
+    return [finding("GOV-CHANGE-LEASE-004", "The ticket ref is neither held by a live writer nor merged into a declared target branch; finish the delivery, or retire the exact ref with retire_ticket_branch.py after the owner's discard decision is merged.")]
 
 
 def check_writer(root: Path, ref: str, operation: str, actor: str, session: str,
