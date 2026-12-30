@@ -11,6 +11,12 @@ permissions:
   contents: read
   pull-requests: read
 
+# A new head or a closed pull request makes the older run useless. Without this it
+# still waits for a runner and blocks other repositories that share the runner.
+concurrency:
+  group: new-project-governance-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   remote-lifecycle:
     name: governance / remote lifecycle

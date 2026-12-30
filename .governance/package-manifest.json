@@ -728,6 +728,12 @@
       "executable": false
     },
     {
+      "source": "scripts/retire_ticket_branch.py",
+      "target": ".governance/retire_ticket_branch.py",
+      "strategy": "managed",
+      "executable": false
+    },
+    {
       "source": "governance/branch-intent-reconciliation.schema.json",
       "target": ".governance/branch-intent-reconciliation.schema.json",
       "strategy": "managed",
