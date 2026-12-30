@@ -168,7 +168,7 @@ def discover_fleet_repositories(
     while queue:
         current, depth = queue.pop(0)
         is_git_repo = (current / ".git").exists()
-        if depth > 0:
+        if depth > 0 or (current == root and (current / ".git").is_dir()):
             try:
                 planfile_dir = current / ".planfile"
                 if planfile_dir.is_dir() and not planfile_dir.is_symlink():
@@ -437,11 +437,14 @@ def sync_fleet(
     priority_repositories = sum(
         1 for rank in lane_ranks.values() if rank < PRIORITY_LANE_NONE
     )
+    total_discovered = len(discovered)
     if max_projects:
         discovered = discovered[:max_projects]
 
     stats: dict[str, Any] = {
         "scanned": len(discovered),
+        "total_discovered": total_discovered,
+        "deferred_by_project_limit": total_discovered - len(discovered),
         "synced": 0,
         "deferred": 0,
         "failed": 0,
@@ -685,6 +688,7 @@ def fleet_cmd(
         table.add_row(res["repo"], res["github"], status_styled)
 
     console.print(table)
+    console.print(f"Discovered: {stats['total_discovered']} | Deferred by project limit: {stats['deferred_by_project_limit']}")
     console.print(
         f"[bold]Total scanned:[/bold] {stats['scanned']} | "
         f"[green bold]Synced:[/green bold] {stats['synced']} | "
