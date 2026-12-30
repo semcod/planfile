@@ -266,6 +266,10 @@ def is_autonomous_coding_ticket(ticket_or_mapping: Any) -> bool:
     inputs = _field(ticket_or_mapping, "inputs")
     if inputs is not None and _field(inputs, "autonomous_intake") is not None:
         return True
+    # A stored decision outlives the document: 0.1.132 drops the document when it changes inputs.
+    outputs = _field(ticket_or_mapping, "outputs")
+    if outputs is not None and _field(outputs, "autonomous_admission") is not None:
+        return True
     executor = _field(ticket_or_mapping, "executor")
     if executor is not None:
         kind = str(_field(executor, "kind", "") or "").strip().lower()

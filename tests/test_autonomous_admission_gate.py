@@ -9,6 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 import typer
+import yaml
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
@@ -96,6 +97,47 @@ def test_sdk_refuses_held_ticket_and_admits_it_after_correction(pf, entry) -> No
 
     corrected = pf.update_ticket(ticket.id, inputs={"autonomous_intake": VALID})
     assert corrected.id == ticket.id
+    assert ENTRIES[entry](pf, ticket.id)
+
+
+MARKERS = {
+    "document_only": {},
+    "label": {"labels": ["autonomous-coding"]},
+    "executor": {
+        "executor": {"kind": "agent", "mode": "automatic", "handler": "subactor-coding-agent"}
+    },
+}
+
+
+def _drop_document_from_file(pf, ticket_id):
+    """Do what 0.1.132 does on any change of ``inputs``: it does not know the document."""
+    dropped = 0
+    for path in (pf.store.base_dir / "sprints").rglob("*.yaml"):
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        ticket = (data["sprint"].get("tickets") or {}).get(ticket_id)
+        if ticket:
+            del ticket["inputs"]["autonomous_intake"]
+            path.write_text(yaml.safe_dump(data), encoding="utf-8")
+            dropped += 1
+    assert dropped == 1
+
+
+@pytest.mark.parametrize("entry", ENTRIES)
+@pytest.mark.parametrize("marker", MARKERS)
+@pytest.mark.parametrize("document", [HELD, VALID], ids=["held", "admitted"])
+def test_ticket_that_lost_its_document_stays_refused(pf, document, marker, entry) -> None:
+    ticket = pf.create_ticket(
+        "Coding ticket", inputs={"autonomous_intake": document}, **MARKERS[marker]
+    )
+    _drop_document_from_file(pf, ticket.id)
+    stored = pf.get_ticket(ticket.id)
+    assert stored.inputs.autonomous_intake is None
+    assert stored.outputs.autonomous_admission is not None
+
+    with pytest.raises(AutonomousAdmissionError, match="^autonomous_intake:"):
+        ENTRIES[entry](pf, ticket.id)
+
+    pf.update_ticket(ticket.id, inputs={"autonomous_intake": VALID})
     assert ENTRIES[entry](pf, ticket.id)
 
 
