@@ -21,17 +21,17 @@ Preparation only: no upload, no tag and no installation. The owner decides about
 | | |
 | --- | --- |
 | Version | 0.1.133 (PyPI and the central container have 0.1.132 from `dc26c4e`) |
-| Source of the code | `main` `55e918d`; metadata commit `51c646f` |
+| Source of the code | `main` `1c008e7`; qualified commit `8502bf0` |
 | Dependencies | unchanged since 0.1.132: typer, rich, pydantic, pydantic-settings, PyYAML, requests, httpx, filelock, python-dotenv, PyGithub, procache >=0.2.0 |
-| Trial wheel | `planfile-0.1.133-py3-none-any.whl`, SHA-256 `e9d5c0e7884f6ab0e9a7911e81679a52fef7d6514763cd050d64f20bcc1733e7`, not published |
+| Trial wheel | `planfile-0.1.133-py3-none-any.whl`, SHA-256 `a2efe4e66f59447bea4f628157e97ca57c72c67c5c409416b28031b8ac640300`, same digest in two builds, not published |
 | Clean installation | PASS on Python 3.12; the intake module is present |
-| Full suite | 2844 passed, 12 skipped, 48 failed or errored because a parallel pytest run removed the shared temporary folder; the seven affected files pass when run alone (106 passed) |
+| Full suite | 2876 passed, 22 skipped, 6 failed. Five need `signal.pidfd_send_signal`, which this Python 3.12 build lacks, and pass on Python 3.13. One is the contract change below |
 | Admission check (P0-B) | PASS on `581352f` for claim, start and duplicate keys |
 
 Open before publishing or installing:
 
 - Installing it in the central store stops claim and start for all 592 active autonomous tickets.
-- The Wellman export adapter does not accept this version yet: https://github.com/wellmanifest/wellman/issues/259
+- It uses the admission contract from before wellmanifest/autonomy#57 and admits tickets with revoked consent: https://github.com/semcod/planfile/issues/694
 - `onedev/local-verify` has failed on recent pull requests of this repository.
 
 The wheel does not contain its source commit. This table is the record until the build adds one. A published wheel must be built again from the merge commit.
