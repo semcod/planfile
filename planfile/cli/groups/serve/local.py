@@ -13,7 +13,6 @@ from pathlib import Path
 
 from .restart import RestartError, restart_container
 
-
 _SYS_PIDFD_SEND_SIGNAL = 424  # Unified Linux syscall number since Linux 5.1.
 
 
