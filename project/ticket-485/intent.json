@@ -1,0 +1,25 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-485",
+  "summary": "Add Linux ctypes fallback and clear error for missing signal.pidfd_send_signal",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-485/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/groups/serve/local.py",
+    "tests/test_serve_restart.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}

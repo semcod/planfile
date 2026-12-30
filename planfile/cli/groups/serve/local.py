@@ -14,6 +14,13 @@ from pathlib import Path
 from .restart import RestartError, restart_container
 
 
+_SYS_PIDFD_SEND_SIGNAL = 424  # Unified Linux syscall number since Linux 5.1.
+
+
+class _PidfdUnavailableError(RuntimeError):
+    """Raised when this Python/libc/kernel build cannot operate on pidfds."""
+
+
 def _process_start(pid: int) -> str:
     # comm may contain spaces and parentheses; field 22 is relative to its closing ')'.
     return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
@@ -22,19 +29,59 @@ def _process_start(pid: int) -> str:
 def _pidfd_open(pid: int) -> int:
     if hasattr(os, "pidfd_open"):
         return os.pidfd_open(pid)
-    # Some Linux Python builds (including Conda) omit os.pidfd_open although
+    # Some Linux Python builds (including Conda and uv) omit os.pidfd_open although
     # glibc and the kernel support it. Keep the same PID-reuse protection.
     import ctypes
 
     libc = ctypes.CDLL(None, use_errno=True)
-    function = libc.pidfd_open
+    function = getattr(libc, "pidfd_open", None)
+    if function is None:
+        raise _PidfdUnavailableError("pidfd_open is unavailable in this Python/libc build")
     function.argtypes = [ctypes.c_int, ctypes.c_uint]
     function.restype = ctypes.c_int
     fd = function(pid, 0)
     if fd < 0:
         error = ctypes.get_errno()
+        if error == errno.ENOSYS:
+            raise _PidfdUnavailableError(os.strerror(error))
         raise OSError(error, os.strerror(error))
     return fd
+
+
+def _pidfd_send_signal(fd: int, sig: int) -> None:
+    if hasattr(signal, "pidfd_send_signal"):
+        signal.pidfd_send_signal(fd, sig)
+        return
+    # Some Linux Python builds (including uv) omit signal.pidfd_send_signal although
+    # glibc and the kernel support it. Never fall back to unpinned os.kill(pid, sig).
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    function = getattr(libc, "pidfd_send_signal", None)
+    if function is not None:
+        function.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint]
+        function.restype = ctypes.c_int
+        rc = function(fd, sig, None, 0)
+    else:
+        syscall = getattr(libc, "syscall", None)
+        if syscall is None:
+            raise _PidfdUnavailableError(
+                "pidfd_send_signal is unavailable in this Python/libc build"
+            )
+        syscall.argtypes = [
+            ctypes.c_long,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            ctypes.c_uint,
+        ]
+        syscall.restype = ctypes.c_long
+        rc = syscall(_SYS_PIDFD_SEND_SIGNAL, fd, sig, None, 0)
+    if rc < 0:
+        error = ctypes.get_errno()
+        if error == errno.ENOSYS:
+            raise _PidfdUnavailableError(os.strerror(error))
+        raise OSError(error, os.strerror(error))
 
 
 def _stop_recorded(record: Path, host: str, port: int) -> None:
@@ -57,9 +104,14 @@ def _stop_recorded(record: Path, host: str, port: int) -> None:
         try:
             if _process_start(pid) != owner["start"]:
                 raise ValueError("Owner changed")
-            signal.pidfd_send_signal(fd, signal.SIGTERM)
+            _pidfd_send_signal(fd, signal.SIGTERM)
         finally:
             os.close(fd)
+    except _PidfdUnavailableError as exc:
+        raise RestartError(
+            f"Port {port} cannot be restarted automatically because this Python/kernel build "
+            "lacks pidfd_send_signal support. Stop the existing Planfile server manually or choose another port."
+        ) from exc
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         raise RestartError(
             f"Port {port} is occupied by an unverified service. Nothing was stopped. "
