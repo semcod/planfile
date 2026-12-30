@@ -1,6 +1,7 @@
 {
  "contract": "wellmanifest/autonomy",
- "contractRevision": "08d37aac445ef539aa0f2990c851ec10def05a84",
+ "contractRevision": "6322818db1dbdfc871f61b9a73f23c10e2deddc6",
+ "rulesSha256": "36fab2da184fdd5a42d02e637b36bab1e163abbeca6225983d3a092bcda78cb5",
  "at": "2026-12-30T12:00:00+00:00",
  "cases": [
   {
@@ -3997,6 +3998,152 @@
     "route": null,
     "fingerprint": "cd65ea2c2ad99e94a85b1b6df72efef9cb2ed0ae933a60c32ce16317f7d7d6aa",
     "draftPlanAllowed": false
+   }
+  },
+  {
+   "name": "full waiting notice",
+   "document": {
+    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "repository": "semcod/planfile",
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "goal": "Hold incomplete tickets",
+    "scope": [
+     "planfile/autonomous_intake.py"
+    ],
+    "successCriteria": [
+     "Issue 'Fix the gate' declares no bounded acceptance; owner input is required before this envelope becomes plannable work."
+    ]
+   },
+   "expected": {
+    "admitted": false,
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "decision": "needs_input",
+    "reasons": [
+     "MISSING_SUCCESS_CRITERIA"
+    ],
+    "missingFields": [
+     "successCriteria"
+    ],
+    "fieldOwners": {
+     "ticketId": "wellmanifest/ticket-lifecycle",
+     "revision": "wellmanifest/ticket-lifecycle",
+     "repository": "wellmanifest/new-project",
+     "route": "wellmanifest/autonomy",
+     "route.executor": "wellmanifest/autonomy",
+     "route.operation": "wellmanifest/autonomy",
+     "goal": "wellmanifest/goal",
+     "scope": "wellmanifest/new-project",
+     "successCriteria": "wellmanifest/new-project",
+     "consent": "wellmanifest/autonomy"
+    },
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "fingerprint": "aea374b56ed6169b3130c3f146e2ecb9fd14331d0a6957c01facd19a3bc8eb1f",
+    "draftPlanAllowed": false
+   }
+  },
+  {
+   "name": "full waiting notice with paths",
+   "document": {
+    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "repository": "semcod/planfile",
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "goal": "Hold incomplete tickets",
+    "scope": [
+     "planfile/autonomous_intake.py"
+    ],
+    "successCriteria": [
+     "Issue 'Don't stop' declares no bounded acceptance in a/b.py, c.md and the other paths it names; owner input is required before this envelope becomes plannable work."
+    ]
+   },
+   "expected": {
+    "admitted": false,
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "decision": "needs_input",
+    "reasons": [
+     "MISSING_SUCCESS_CRITERIA"
+    ],
+    "missingFields": [
+     "successCriteria"
+    ],
+    "fieldOwners": {
+     "ticketId": "wellmanifest/ticket-lifecycle",
+     "revision": "wellmanifest/ticket-lifecycle",
+     "repository": "wellmanifest/new-project",
+     "route": "wellmanifest/autonomy",
+     "route.executor": "wellmanifest/autonomy",
+     "route.operation": "wellmanifest/autonomy",
+     "goal": "wellmanifest/goal",
+     "scope": "wellmanifest/new-project",
+     "successCriteria": "wellmanifest/new-project",
+     "consent": "wellmanifest/autonomy"
+    },
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "fingerprint": "8fbf14446fef969eb0ad574d81953ba3a1fa4ef7ffa8a31fc5a0b9afb8f6dc17",
+    "draftPlanAllowed": false
+   }
+  },
+  {
+   "name": "criterion mentions the notice",
+   "document": {
+    "schema": "wellmanifest.autonomy/autonomous-ticket-intake/v1",
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "repository": "semcod/planfile",
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "goal": "Hold incomplete tickets",
+    "scope": [
+     "planfile/autonomous_intake.py"
+    ],
+    "successCriteria": [
+     "The report lists each issue that declares no bounded acceptance"
+    ]
+   },
+   "expected": {
+    "admitted": true,
+    "ticketId": "PLF-100",
+    "revision": 1,
+    "decision": "admitted",
+    "reasons": [],
+    "missingFields": [],
+    "fieldOwners": {
+     "ticketId": "wellmanifest/ticket-lifecycle",
+     "revision": "wellmanifest/ticket-lifecycle",
+     "repository": "wellmanifest/new-project",
+     "route": "wellmanifest/autonomy",
+     "route.executor": "wellmanifest/autonomy",
+     "route.operation": "wellmanifest/autonomy",
+     "goal": "wellmanifest/goal",
+     "scope": "wellmanifest/new-project",
+     "successCriteria": "wellmanifest/new-project",
+     "consent": "wellmanifest/autonomy"
+    },
+    "route": {
+     "executor": "subactor-coding-agent",
+     "operation": "code_implementation"
+    },
+    "fingerprint": "58d07d145ba51e0f8bad9e306123c2bd1c4c2b94e4ba415e2c0ac2648e817b49",
+    "draftPlanAllowed": true
    }
   }
  ]

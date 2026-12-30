@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -509,21 +510,26 @@ def _pinned_autonomy(tmp_path: Path) -> Path | None:
     return None
 
 
+def _rules_digest(path: Path) -> str:
+    """Digest of the rules below the imports, the part that must stay identical."""
+    body = path.read_text(encoding="utf-8").partition("\nMISSING_SCHEMA = ")[2]
+    assert body
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
 def test_rules_and_cli_match_the_pinned_autonomy_source(tmp_path: Path) -> None:
+    # The recorded digest checks the copy everywhere, also without an Autonomy checkout.
+    assert _rules_digest(Path(autonomous_intake_rules.__file__)) == CASES["rulesSha256"]
     root = _pinned_autonomy(tmp_path)
-    if root is None:
-        pytest.skip("wellmanifest/autonomy with the pinned revision is not available")
-    marker = "\nMISSING_SCHEMA = "
-    canonical = (root / "src" / "autonomous_ticket_intake_rules.py").read_text(encoding="utf-8")
-    copied = Path(autonomous_intake_rules.__file__).read_text(encoding="utf-8")
-    assert copied.partition(marker)[2] == canonical.partition(marker)[2] != ""
-    # The CLI has no evaluation time, so compare without one.
-    for case in CASES["cases"][::6]:
-        document = case["document"]
-        assert (
-            validate_via_canonical_autonomy_cli(document, autonomy_root=root)
-            == admit_intake_document(document).to_dict()
-        ), case["name"]
+    if root is not None:
+        assert _rules_digest(root / "src" / "autonomous_ticket_intake_rules.py") == CASES["rulesSha256"]
+        # The CLI compares consent dates with the current time, so do the same here.
+        for case in CASES["cases"][::6]:
+            document = case["document"]
+            assert (
+                validate_via_canonical_autonomy_cli(document, autonomy_root=root)
+                == admit_intake_document(document, at=datetime.now(timezone.utc)).to_dict()
+            ), case["name"]
 
 
 def test_build_intake_document_never_synthesizes_an_operation() -> None:

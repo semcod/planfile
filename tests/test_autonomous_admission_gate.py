@@ -98,7 +98,10 @@ def test_sdk_refuses_held_ticket_and_admits_it_after_correction(pf, entry) -> No
     assert ENTRIES[entry](pf, ticket.id)
 
 
-WAITING_NOTICE = "Declares no bounded acceptance; owner input is required"
+WAITING_NOTICE = (
+    "Issue 'Fix the gate' declares no bounded acceptance; owner input is required "
+    "before this envelope becomes plannable work."
+)
 NOT_EXECUTABLE = {
     "only_scope_missing": ({"scope": None}, "needs_input", ["MISSING_SCOPE"], True),
     "criterion_tbd": ({"successCriteria": ["TBD"]}, "needs_input", ["MISSING_SUCCESS_CRITERIA"], False),
