@@ -1,0 +1,91 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-494",
+  "summary": "Verify and pin the optional Reactor policy for workspace installations",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-494/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "VERSION",
+    "docs/workspace-github.md",
+    "docs/workspace-github/requirements.txt",
+    "planfile/release-metadata.json",
+    "planfile/version_identity.py",
+    "pyproject.toml",
+    "tests/test_release_availability.py",
+    "uv.lock"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "c84183c78f55ac63d6c651b341cfa29a974921aa",
+    "targetBranch": "main",
+    "outcome": "Install the GitHub workspace command and its tested Reactor policy from PyPI, with explicit enrollment and read-only previews.",
+    "nonGoals": [
+      "Changes to synchronization decisions or repository permissions.",
+      "Changing active timers or host configuration."
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 35,
+    "budgets": {
+      "maxImplementationFiles": 8,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 1
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Provide a hash-checked optional requirements file for the existing workspace module and test its installation contract. Keep ordinary Planfile installs free of the experimental dependency.",
+      "components": [
+        {
+          "name": "workspace-distribution",
+          "paths": [
+            "VERSION",
+            "planfile/version_identity.py",
+            "planfile/release-metadata.json",
+            "pyproject.toml",
+            "uv.lock",
+            "tests/test_release_availability.py",
+            "docs/workspace-github.md",
+            "docs/workspace-github/requirements.txt"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Reinstall the previous Planfile package and leave the existing pinned host timer unchanged."
+    },
+    "runtimeDependencies": [
+      "urireactor"
+    ],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "./project/governance-check.sh",
+          "uv lock --check",
+          "python -m pytest tests/test_release_availability.py tests/test_workspace_github.py",
+          "python -m planfile.sync.workspace --help"
+        ],
+        "evidence": "project/ticket-494/README.md"
+      }
+    ]
+  }
+}
