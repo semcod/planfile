@@ -60,6 +60,22 @@ def _activate_managed_hook(root: Path) -> None:
     )
 
 
+def _merged_base(root: Path, base: str, head: object) -> str:
+    """Return the base that GitHub merged with the pull request head.
+
+    The event keeps the base from the last base update of the pull request, while
+    the test merge starts from the current target branch. Comparing with the old
+    base would blame the pull request for changes that others merged since then.
+    Any other checkout, or a merge that does not continue the event base, keeps it.
+    """
+    parents = (_git(root, "rev-list", "--parents", "-n", "1", "HEAD") or "").split()[1:]
+    if len(parents) != 2 or parents[1] != head:
+        return base
+    if _git(root, "merge-base", "--is-ancestor", base, parents[0]) is None:
+        return base
+    return parents[0]
+
+
 def _github_event_base(root: Path) -> str | None:
     event_path = os.environ.get("GITHUB_EVENT_PATH", "").strip()
     if not event_path:
@@ -67,7 +83,8 @@ def _github_event_base(root: Path) -> str | None:
     try:
         event = json.loads(Path(event_path).read_text(encoding="utf-8"))
         base = event["pull_request"]["base"]["sha"]
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
+        head = event["pull_request"].get("head", {}).get("sha")
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError, AttributeError):
         return None
     if not isinstance(base, str) or re.fullmatch(r"[0-9a-f]{40}", base) is None:
         return None
@@ -80,7 +97,7 @@ def _github_event_base(root: Path) -> str | None:
             check=False,
         )
     if _git(root, "cat-file", "-e", f"{base}^{{commit}}") is not None:
-        return base
+        return _merged_base(root, base, head)
     return None
 
 
