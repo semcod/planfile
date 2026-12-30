@@ -116,8 +116,8 @@ warn_unreachable = true
 strict_equality = true
 
 [tool.wellmanifest]
-standard = "0.20.189"
-revision = "7538c11771d58356fddf5bcf8d4d2dfa829d3872"
+standard = "0.20.190"
+revision = "adad41a1600bc09af252a1f341e2c02de89da37f"
 gate = "project/governance-check.sh"
 
 [tool.pytest.ini_options]

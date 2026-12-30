@@ -63,7 +63,7 @@
     ".governance/legacy_terminal_retirement.py": "835473ce9025ae64448f98eeddb7a4ae481fb12cd6ef82f86b4773812c951ce1",
     ".governance/lock.schema.json": "ad80c98f800a4a3310870336dcdaf0aa689cc4988f71084d25d76bea2df1242f",
     ".governance/managed-copies.json": "f0f2a8c662c924185261fda50a785d6de28c7697ee340f2c7a13d349438b89f6",
-    ".governance/manifest.base.json": "53c63f9a552572bc39c80c86729a1e4dc4f92a7256d9f5f1c726314b8d431d5d",
+    ".governance/manifest.base.json": "0d28c53d59ef16b06bc1d5c8a7fc3d12b5df6f68a834ef9c1773b41521297580",
     ".governance/manifest.schema.json": "2194aa771caa7d84d2f4b5b8bdd5b7c06182ffcd0cb910a86a8228326967a9da",
     ".governance/owner_handoff.py": "3eb6d07b96106e8c6042a815a6133bf24aba510dc7b84cb476f6a453241e31d3",
     ".governance/package-manifest.json": "a7a2dd23d3546318e0f13dcdf8259b4f65f36aeb028d0e81b8f479769d086831",
@@ -128,7 +128,7 @@
     "project/readme.sh": "21474eb3aafc34b36eed596e785c5e2bb4fefed0b13c2bd2e617f3269ec3fe9a",
     "scripts/install-agent-hosts.sh": "380e0e7eebffaa1c8d17f5a53afb0cbd02960eb6f6478bf1736664f6080033b6",
     "scripts/runtime.sh": "057d6b06de069f57abfdcad8e53c784c651bab7787c7a30053c8243aca8a5c34",
-    "wellmanifest_governance.py": "a5898cf803882f6eb507dfa5de968a630f0d300179348af94ed8658a91638350",
+    "wellmanifest_governance.py": "4933f3632e9b870fa3d5a6fa6201af177140b9ab9c0dc417784a69198cdea1db",
     "worktree-guard.yaml": "8533a7c03a121a6df68b89cab212187313ffb0720aaf457941439148a25c3345"
   },
   "schema": "new-project.lock/v1",
@@ -136,7 +136,7 @@
     "id": "wellmanifest/new-project",
     "publicationStatus": "published",
     "sourceRepository": "wellmanifest/new-project",
-    "sourceRevision": "7538c11771d58356fddf5bcf8d4d2dfa829d3872",
-    "version": "0.20.189"
+    "sourceRevision": "adad41a1600bc09af252a1f341e2c02de89da37f",
+    "version": "0.20.190"
   }
 }
