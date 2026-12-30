@@ -1,0 +1,4 @@
+# Optional policy for python -m planfile.sync.workspace
+urireactor==0.1.0.dev0 \
+    --hash=sha256:66748a5898d91afca1bad1611886cf1e5a8bce5135e3284d4cf3580ae05f4a98 \
+    --hash=sha256:87b011a709df224062e6522f413b6361a26debf0b7db136f9115d9bd0a49fad7

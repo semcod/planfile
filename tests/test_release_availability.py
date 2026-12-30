@@ -152,3 +152,27 @@ def test_published_requirements_are_accepted_by_pypi_and_cover_procache():
     )
     if imports_procache:
         assert "procache" in {_requirement_name(req) for req in project["dependencies"]}
+
+
+def test_workspace_policy_is_optional_and_hash_pinned():
+    root = Path(__file__).parents[1]
+    project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
+    assert "urireactor" not in {_requirement_name(req) for req in project["dependencies"]}
+    pin = (root / "docs/workspace-github/requirements.txt").read_text()
+    lines = [line.strip().rstrip("\\").strip() for line in pin.splitlines() if not line.startswith("#")]
+    assert re.fullmatch(r"urireactor==[0-9][0-9a-z.]*", lines[0])
+    assert len(lines) == 3 and lines[1] != lines[2]
+    assert all(re.fullmatch(r"--hash=sha256:[0-9a-f]{64}", part) for part in lines[1:])
+
+
+def test_workspace_help_without_optional_policy(monkeypatch, capsys):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "urireactor", None)
+    from planfile.sync.workspace import main
+
+    monkeypatch.setattr(sys, "argv", ["workspace", "--help"])
+    with pytest.raises(SystemExit) as result:
+        main()
+    assert result.value.code == 0
+    assert "--apply" in capsys.readouterr().out
