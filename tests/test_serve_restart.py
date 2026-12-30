@@ -102,9 +102,102 @@ def test_stale_or_wrong_owner_never_signaled(state, monkeypatch, change):
     }
     owner.update(change)
     path.write_text(json.dumps(owner))
-    monkeypatch.setattr(signal, "pidfd_send_signal", lambda *a: pytest.fail("unverified signal"))
+    monkeypatch.setattr(local, "_pidfd_send_signal", lambda *a: pytest.fail("unverified signal"))
     with pytest.raises(restart.RestartError):
         local._stop_recorded(path, "127.0.0.1", 8765)
+
+
+def test_real_process_is_replaced_without_signal_pidfd_send_signal(state, monkeypatch):
+    monkeypatch.delattr(signal, "pidfd_send_signal", raising=False)
+    port = free_port()
+    source = """
+import time
+from planfile.cli.groups.serve.local import serve_endpoint
+with serve_endpoint("127.0.0.1", PORT) as (sock, _):
+    print("ready", flush=True)
+    time.sleep(30)
+""".replace("PORT", str(port))
+    child = subprocess.Popen([sys.executable, "-c", source], stdout=subprocess.PIPE, text=True)
+    try:
+        import select
+
+        assert select.select([child.stdout], [], [], 10)[0], "listener startup timed out"
+        assert child.stdout.readline().strip() == "ready"
+        with local.serve_endpoint("127.0.0.1", port) as (listener, _):
+            assert child.wait(timeout=5) == -signal.SIGTERM
+            assert listener.getsockname()[1] == port
+    finally:
+        if child.poll() is None:
+            child.terminate()
+        child.wait(timeout=5)
+
+
+def test_missing_pidfd_send_signal_and_libc_fallback_refuses_with_clear_message(state, monkeypatch):
+    import ctypes
+
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        record = state / "owner.json"
+        record.write_text(
+            json.dumps(
+                {
+                    "pid": child.pid,
+                    "start": local._process_start(child.pid),
+                    "host": "127.0.0.1",
+                    "port": 8765,
+                    "project": str(Path.cwd().resolve()),
+                }
+            )
+        )
+        monkeypatch.delattr(signal, "pidfd_send_signal", raising=False)
+        monkeypatch.setattr(ctypes, "CDLL", lambda *a, **kw: SimpleNamespace())
+        with pytest.raises(restart.RestartError, match="pidfd_send_signal") as exc_info:
+            local._stop_recorded(record, "127.0.0.1", 8765)
+        assert "unverified service" not in str(exc_info.value)
+        assert child.poll() is None
+    finally:
+        child.terminate()
+        child.wait(timeout=5)
+
+
+def test_pidfd_send_signal_enosys_refuses_with_clear_message(state, monkeypatch):
+    import ctypes
+    import errno
+
+    r_fd, w_fd = os.pipe()
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        os.close(w_fd)
+        w_fd = -1
+        record = state / "owner.json"
+        record.write_text(
+            json.dumps(
+                {
+                    "pid": child.pid,
+                    "start": local._process_start(child.pid),
+                    "host": "127.0.0.1",
+                    "port": 8765,
+                    "project": str(Path.cwd().resolve()),
+                }
+            )
+        )
+        monkeypatch.delattr(signal, "pidfd_send_signal", raising=False)
+        monkeypatch.setattr(local, "_pidfd_open", lambda pid: r_fd)
+        monkeypatch.setattr(
+            ctypes,
+            "CDLL",
+            lambda *a, **kw: SimpleNamespace(pidfd_send_signal=lambda *args: -1),
+        )
+        monkeypatch.setattr(ctypes, "get_errno", lambda: errno.ENOSYS)
+        with pytest.raises(restart.RestartError, match="pidfd_send_signal") as exc_info:
+            local._stop_recorded(record, "127.0.0.1", 8765)
+        assert "unverified service" not in str(exc_info.value)
+        assert child.poll() is None
+    finally:
+        if w_fd >= 0:
+            os.close(w_fd)
+        child.terminate()
+        child.wait(timeout=5)
 
 
 @pytest.mark.parametrize(
