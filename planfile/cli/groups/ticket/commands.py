@@ -87,6 +87,20 @@ LOCAL_ONLY_POLICY_ENV = "PLANFILE_LOCAL_ONLY_POLICY"
 LOCAL_ONLY_POLICY_SETTING = "local_only_policy"
 
 
+def _workspace_enrolled(pf: Any) -> bool:
+    root = getattr(pf.store, "base_dir", None)
+    return isinstance(root, Path) and (root / "sync" / "workspace.json").is_file()
+
+
+def _workspace_choice(state: dict, enabled: bool) -> dict:
+    result = dict(state or {})
+    if enabled:
+        result.pop("workspace_local_only", None)
+    else:
+        result["workspace_local_only"] = True
+    return result
+
+
 def _github_origin_repository(project_dir: Path) -> str | None:
     """Return the GitHub ``owner/name`` bound to the checkout's ``origin`` remote."""
     try:
@@ -231,6 +245,11 @@ def _preview_ticket_create(
             reused = _find_live_dedupe_readonly(store, dedupe_label)
 
     route_text = ", ".join(target_integrations) if target_integrations else "local-only"
+    if not integration and (project_root / ".planfile/sync/workspace.json").is_file():
+        route_text = "local-only" if sync is False else "github (workspace)"
+        if reused is not None:
+            route_text = "existing ticket policy"
+
     if reused is not None:
         console.print(
             f"[cyan]--dry-run[/cyan]: Would reuse {reused['id']}: {reused['name']} "
@@ -760,11 +779,14 @@ def ticket_create(
     if executor_payload is not None:
         ticket_data["executor"] = TicketExecutor(**executor_payload)
 
+    workspace = _workspace_enrolled(pf)
+    if workspace and (sync is False or sync_dry_run):
+        ticket_data["sync"] = _workspace_choice({}, False)
     # A GitHub-bound checkout without any integration: under the default
     # ``configure`` policy, enable GitHub for its origin first, so this ticket and
     # every later one reaches the issue tracker. Not when the caller names
     # integrations or asks for no sync.
-    if not integration and sync is not False:
+    if not workspace and not integration and sync is not False:
         origin_repository = _github_origin_repository(Path(pf.store.project_dir))
         if origin_repository and _local_only_policy(pf.store) == "configure":
             from planfile.core.ticket_integrations import configure_github_integration
@@ -865,6 +887,11 @@ def ticket_create(
         target_integrations = list(ticket.integration or [])
         if sync is True and not target_integrations:
             target_integrations = ["markdown"]
+
+    if workspace and not integration:
+        if not (ticket.sync or {}).get("workspace_local_only"):
+            console.print("Workspace GitHub reconciliation pending.")
+        return
 
     # Determine whether to auto-sync
     if sync is True:
@@ -1217,6 +1244,13 @@ def ticket_update(ticket_id: str=typer.Argument(..., help='Ticket ID'), status: 
         if local_only != prior and (local_only or sync is True):
             updates['sync'] = sync_state
             expected_updated_at = current.updated_at
+    if _workspace_enrolled(pf) and (sync is not None or sync_dry_run):
+        current = current or pf.get_ticket(ticket_id)
+        if current:
+            updates["sync"] = _workspace_choice(
+                updates.get("sync", current.sync), sync is True and not sync_dry_run
+            )
+            expected_updated_at = current.updated_at
     from planfile.autonomous_intake import AutonomousAdmissionError
     try:
         ticket = pf.update_ticket(ticket_id, expected_updated_at=expected_updated_at, **updates)
@@ -1230,6 +1264,8 @@ def ticket_update(ticket_id: str=typer.Argument(..., help='Ticket ID'), status: 
     _print_autonomous_admission(ticket)
     _emit_transition(pf, 'update', ticket, note=note)
 
+    if _workspace_enrolled(pf):
+        return
     if sync is True:
         _auto_sync(str(pf.store.project_dir), None, sync_dry_run, ticket_ids=[ticket_id])
     else:
@@ -1305,13 +1341,21 @@ def ticket_done(
     """
     from planfile import Planfile
     pf = Planfile.auto_discover()
-    ticket = pf.complete_ticket(ticket_id)
+    workspace = _workspace_enrolled(pf)
+    current = pf.get_ticket(ticket_id) if workspace and not sync else None
+    if current:
+        ticket = pf.update_ticket(
+            ticket_id, status="done", expected_updated_at=current.updated_at,
+            sync=_workspace_choice(current.sync, False),
+        )
+    else:
+        ticket = pf.complete_ticket(ticket_id)
     if not ticket:
         console.print(f'[red]✗[/red] Ticket {ticket_id} not found.')
         raise typer.Exit(1)
     console.print(f'[green]✓[/green] Marked {ticket.id} as [green]done[/green]')
     _emit_transition(pf, 'done', ticket)
-    if sync:
+    if sync and not workspace:
         _auto_sync(str(pf.store.project_dir), None, False, ticket_ids=[ticket.id])
 
 def ticket_claim(
@@ -1580,12 +1624,16 @@ def _execute_bulk_updates(
     add_label: list[str] | None,
     remove_label: list[str] | None,
     move_to_sprint: str | None,
+    workspace_sync: bool | None = None,
 ) -> tuple[list[str], list[tuple[str, str]]]:
     updated: list[str] = []
     failed: list[tuple[str, str]] = []
     for t in tickets:
         try:
             ticket_updates = _apply_label_changes(t, base_updates, add_label, remove_label)
+            if workspace_sync is not None:
+                ticket_updates["sync"] = _workspace_choice(t.sync, workspace_sync)
+                ticket_updates["expected_updated_at"] = t.updated_at
             pf.update_ticket(t.id, **ticket_updates)
             if move_to_sprint:
                 pf.store.move_ticket(t.id, move_to_sprint)
@@ -1655,7 +1703,11 @@ def ticket_bulk_update(
             console.print('[dim]Cancelled.[/dim]')
             raise typer.Exit(0)
 
-    updated, failed = _execute_bulk_updates(pf, tickets, base_updates, add_label, remove_label, move_to_sprint)
+    workspace = _workspace_enrolled(pf)
+    updated, failed = _execute_bulk_updates(
+        pf, tickets, base_updates, add_label, remove_label, move_to_sprint,
+        (False if sync_dry_run else sync) if workspace else None,
+    )
 
     if updated:
         console.print(f'[green]✓[/green] Updated {len(updated)} ticket(s): {", ".join(updated)}')
@@ -1664,7 +1716,7 @@ def ticket_bulk_update(
         for tid, err in failed:
             console.print(f'  - {tid}: {err}')
 
-    if updated:
+    if updated and not workspace:
         if sync is True:
             _auto_sync(str(pf.store.project_dir), None, sync_dry_run, ticket_ids=updated)
         else:
