@@ -1,0 +1,81 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-490",
+  "summary": "Prepare planfile 0.1.134 release metadata",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-490/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "VERSION",
+    "planfile/release-metadata.json",
+    "planfile/version_identity.py",
+    "pyproject.toml",
+    "uv.lock"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "7682e055b8ec657efa1b8ce23a1e9a450a0a6c64",
+    "targetBranch": "main",
+    "outcome": "planfile 0.1.134 is proposed with one version in every source.",
+    "nonGoals": [
+      "Publishing, tagging or installing the release.",
+      "Changing behavior or dependencies."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 15,
+    "budgets": {
+      "maxImplementationFiles": 5,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Change only release metadata.",
+      "components": [
+        {
+          "name": "release-metadata",
+          "paths": [
+            "VERSION",
+            "pyproject.toml",
+            "uv.lock",
+            "planfile/release-metadata.json",
+            "planfile/version_identity.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit. Nothing is published."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "./project/governance-check.sh",
+          "pytest tests/test_release_availability.py tests/test_release_capabilities.py tests/test_autonomous_ticket_intake.py tests/test_autonomous_admission_gate.py"
+        ],
+        "evidence": "project/ticket-490/README.md"
+      }
+    ]
+  }
+}
