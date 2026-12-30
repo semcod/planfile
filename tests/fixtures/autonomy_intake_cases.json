@@ -1,6 +1,7 @@
 {
  "contract": "wellmanifest/autonomy",
  "contractRevision": "08d37aac445ef539aa0f2990c851ec10def05a84",
+ "rulesSha256": "c16276756ca0322e46c422905bf5fb3e38930b83582624cd36a66f4676e6fe1c",
  "at": "2026-12-30T12:00:00+00:00",
  "cases": [
   {

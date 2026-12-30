@@ -1,0 +1,25 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-479",
+  "summary": "Check the copied admission rules without the Autonomy source",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-479/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "tests/fixtures/autonomy_intake_cases.json",
+    "tests/test_autonomous_ticket_intake.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}
