@@ -33,6 +33,7 @@ VALID = {
     "goal": "Refuse execution of held tickets",
     "scope": ["planfile/autonomous_intake.py"],
     "successCriteria": ["A held ticket is never claimed"],
+    "consent": {"status": "valid", "grantId": "grant-1"},
 }
 HELD = {key: VALID[key] for key in ("schema", "repository", "route", "goal")}
 DUPLICATE = '{"goal": "first", ' + json.dumps(VALID)[1:]
@@ -112,10 +113,15 @@ NOT_EXECUTABLE = {
         {"missingInputs": [{"field": "successCriteria", "code": "MISSING_SUCCESS_CRITERIA"}]},
         "needs_input", ["MISSING_SUCCESS_CRITERIA"], False,
     ),
-    "consent_missing": ({"consent": {"status": "missing"}}, "needs_input", ["MISSING_CONSENT"], False),
+    "no_consent": ({"consent": None}, "needs_input", ["MISSING_CONSENT"], True),
+    "consent_missing": ({"consent": {"status": "missing"}}, "needs_input", ["MISSING_CONSENT"], True),
+    "consent_without_grant": ({"consent": {"status": "valid"}}, "needs_input", ["MISSING_CONSENT"], True),
+    "no_scope_and_no_consent": (
+        {"scope": None, "consent": None}, "needs_input", ["MISSING_CONSENT", "MISSING_SCOPE"], True,
+    ),
     "consent_revoked": ({"consent": {"status": "revoked"}}, "rejected", ["REVOKED_CONSENT"], False),
     "consent_past_its_date": (
-        {"consent": {"status": "valid", "expiresAt": "2020-01-01T00:00:00Z"}},
+        {"consent": {"status": "valid", "grantId": "grant-1", "expiresAt": "2020-01-01T00:00:00Z"}},
         "rejected", ["EXPIRED_CONSENT"], False,
     ),
     "no_schema": ({"schema": None}, "rejected", ["MISSING_SCHEMA"], False),
@@ -135,7 +141,7 @@ def test_contract_57_holds_are_refused_by_claim_and_start(pf, case) -> None:
         with pytest.raises(AutonomousAdmissionError):
             entry(pf, ticket.id)
 
-    document = {**VALID, "consent": {"status": "valid", "expiresAt": "2999-01-01T00:00:00Z"}}
+    document = {**VALID, "consent": {"status": "valid", "grantId": "grant-1", "expiresAt": "2999-01-01T00:00:00Z"}}
     corrected = pf.update_ticket(ticket.id, inputs={"autonomous_intake": document})
     assert corrected.id == ticket.id
     assert corrected.outputs.autonomous_admission["draft_plan_allowed"] is True
@@ -143,7 +149,7 @@ def test_contract_57_holds_are_refused_by_claim_and_start(pf, case) -> None:
 
 
 def test_consent_that_expires_after_admission_stops_the_start(pf, monkeypatch) -> None:
-    consent = {"status": "valid", "expiresAt": "2999-01-01T00:00:00Z"}
+    consent = {"status": "valid", "grantId": "grant-1", "expiresAt": "2999-01-01T00:00:00Z"}
     ticket = _create(pf, {**VALID, "consent": consent})
     assert ticket.outputs.autonomous_admission["admitted"] is True
 
