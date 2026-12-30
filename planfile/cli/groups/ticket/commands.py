@@ -554,7 +554,11 @@ def _parse_autonomous_intake_options(
     """Parse optional autonomous coding intake CLI flags without synthesizing authority."""
     from pathlib import Path as _Path
 
-    from planfile.autonomous_intake import StrictIntakeJsonError, strict_intake_json_loads
+    from planfile.autonomous_intake import (
+        CANONICAL_INTAKE_SCHEMA,
+        StrictIntakeJsonError,
+        strict_intake_json_loads,
+    )
 
     raw = _unwrap_opt(autonomous_intake_raw)
     repo = _unwrap_opt(repository)
@@ -563,7 +567,8 @@ def _parse_autonomous_intake_options(
     if raw is None and repo is None and exec_name is None and op_name is None:
         return None, None
 
-    intake: dict = {}
+    # Flags alone describe a document built here; supplied JSON names its own schema.
+    intake: dict = {"schema": CANONICAL_INTAKE_SCHEMA} if raw is None else {}
     if raw is not None:
         text = str(raw).strip()
         if text.startswith("@"):

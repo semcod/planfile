@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -11,9 +12,10 @@ import typer
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
-from planfile import Planfile, TicketExecution
+from planfile import Planfile, TicketExecution, autonomous_intake
 from planfile.api import server as api_server
 from planfile.autonomous_intake import (
+    CANONICAL_INTAKE_SCHEMA,
     INVALID_DOCUMENT_STRUCTURE,
     AutonomousAdmissionError,
     StrictIntakeJsonError,
@@ -25,13 +27,14 @@ from planfile.client import PlanfileClient
 from planfile.core import ticket_radar as radar
 
 VALID = {
+    "schema": CANONICAL_INTAKE_SCHEMA,
     "repository": "semcod/planfile",
     "route": {"executor": "subactor-coding-agent", "operation": "code_implementation"},
     "goal": "Refuse execution of held tickets",
     "scope": ["planfile/autonomous_intake.py"],
     "successCriteria": ["A held ticket is never claimed"],
 }
-HELD = {key: VALID[key] for key in ("repository", "route", "goal")}
+HELD = {key: VALID[key] for key in ("schema", "repository", "route", "goal")}
 DUPLICATE = '{"goal": "first", ' + json.dumps(VALID)[1:]
 NAN = json.dumps({**VALID, "note": float("nan")})
 
@@ -93,6 +96,62 @@ def test_sdk_refuses_held_ticket_and_admits_it_after_correction(pf, entry) -> No
     corrected = pf.update_ticket(ticket.id, inputs={"autonomous_intake": VALID})
     assert corrected.id == ticket.id
     assert ENTRIES[entry](pf, ticket.id)
+
+
+WAITING_NOTICE = "Declares no bounded acceptance; owner input is required"
+NOT_EXECUTABLE = {
+    "only_scope_missing": ({"scope": None}, "needs_input", ["MISSING_SCOPE"], True),
+    "criterion_tbd": ({"successCriteria": ["TBD"]}, "needs_input", ["MISSING_SUCCESS_CRITERIA"], False),
+    "criterion_waiting_notice": (
+        {"successCriteria": [WAITING_NOTICE]}, "needs_input", ["MISSING_SUCCESS_CRITERIA"], False,
+    ),
+    "declared_missing_input": (
+        {"missingInputs": [{"field": "successCriteria", "code": "MISSING_SUCCESS_CRITERIA"}]},
+        "needs_input", ["MISSING_SUCCESS_CRITERIA"], False,
+    ),
+    "consent_missing": ({"consent": {"status": "missing"}}, "needs_input", ["MISSING_CONSENT"], False),
+    "consent_revoked": ({"consent": {"status": "revoked"}}, "rejected", ["REVOKED_CONSENT"], False),
+    "consent_past_its_date": (
+        {"consent": {"status": "valid", "expiresAt": "2020-01-01T00:00:00Z"}},
+        "rejected", ["EXPIRED_CONSENT"], False,
+    ),
+    "no_schema": ({"schema": None}, "rejected", ["MISSING_SCHEMA"], False),
+    "unknown_field": ({"ticket_id": "PLF-001"}, "rejected", ["UNKNOWN_FIELD"], False),
+}
+
+
+@pytest.mark.parametrize("case", NOT_EXECUTABLE)
+def test_contract_57_holds_are_refused_by_claim_and_start(pf, case) -> None:
+    changes, decision, reasons, draft_plan = NOT_EXECUTABLE[case]
+    document = {key: value for key, value in {**VALID, **changes}.items() if value is not None}
+    ticket = _create(pf, document)
+    record = ticket.outputs.autonomous_admission
+    assert (record["decision"], record["reasons"]) == (decision, reasons)
+    assert record["draft_plan_allowed"] is draft_plan
+    for entry in ENTRIES.values():
+        with pytest.raises(AutonomousAdmissionError):
+            entry(pf, ticket.id)
+
+    document = {**VALID, "consent": {"status": "valid", "expiresAt": "2999-01-01T00:00:00Z"}}
+    corrected = pf.update_ticket(ticket.id, inputs={"autonomous_intake": document})
+    assert corrected.id == ticket.id
+    assert corrected.outputs.autonomous_admission["draft_plan_allowed"] is True
+    assert pf.start_ticket(ticket.id, assigned_to="worker")
+
+
+def test_consent_that_expires_after_admission_stops_the_start(pf, monkeypatch) -> None:
+    consent = {"status": "valid", "expiresAt": "2999-01-01T00:00:00Z"}
+    ticket = _create(pf, {**VALID, "consent": consent})
+    assert ticket.outputs.autonomous_admission["admitted"] is True
+
+    class Later(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2999, 1, 2, tzinfo=tz)
+
+    monkeypatch.setattr(autonomous_intake, "datetime", Later)
+    with pytest.raises(AutonomousAdmissionError, match="EXPIRED_CONSENT"):
+        pf.start_ticket(ticket.id, assigned_to="worker")
 
 
 def test_correction_and_start_in_one_update_is_judged_on_the_corrected_document(pf) -> None:
