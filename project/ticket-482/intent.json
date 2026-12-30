@@ -1,0 +1,78 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-482",
+  "summary": "Let the server restart test wait for a slow first answer",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-482/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "tests/test_serve_restart.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "30717b1b0662741626e28548cabe5012898a19cd",
+    "targetBranch": "main",
+    "outcome": "The server restart test measures the product and not the speed of the host.",
+    "nonGoals": [
+      "No product code change."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Allow 10 s for one answer and 30 s for the start.",
+      "components": [
+        {
+          "name": "tests",
+          "paths": [
+            "tests/test_serve_restart.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the pull request."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -m pytest -q tests/test_serve_restart.py"
+        ],
+        "evidence": "Passes on Python 3.12 and 3.13 on a loaded host."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python3 -m pytest -q tests/test_serve_restart.py"
+        ],
+        "evidence": "A server that sleeps or exits fails the test."
+      }
+    ]
+  }
+}
