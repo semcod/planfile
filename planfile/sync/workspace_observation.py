@@ -7,14 +7,14 @@ helpers from ``planfile.sync.workspace`` and ``planfile.sync.workspace_github``.
 from __future__ import annotations
 
 import argparse
-from collections import Counter
-from datetime import datetime, timezone
 import json
 import re
 import subprocess
-import sys
+from collections import Counter
+from collections.abc import Mapping
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 from planfile.core.store import Store
 from planfile.sync.publication_status import extract_github_issue_binding as binding
