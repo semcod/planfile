@@ -168,6 +168,9 @@ class TicketStoreMixin:
                 result = self._filter_by_files(result, value)
             elif key == 'labels':
                 result = self._filter_by_labels(result, value)
+            elif key == 'source' and isinstance(value, str):
+                # A ticket stores a whole source record; callers name its tool.
+                result = [t for t in result if t.source is not None and t.source.tool == value]
             else:
                 result = self._filter_by_attribute(result, key, value)
         return result
