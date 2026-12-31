@@ -1,0 +1,184 @@
+{
+  "schema": "semcod.planfile.atlas-r693-queue-readback/v1",
+  "observed_at": "2026-12-31",
+  "base_commit": "65f056b665fe37d352f7be3cb0e62644c353ded6",
+  "atlas": {
+    "revision": "r6.93-20261231-130909Z",
+    "base_revision": "r6.92-20261231-123923Z",
+    "inventory_files_verified": 9593,
+    "inventory_bad": 0,
+    "inventory_missing": 0,
+    "inventory_sha256": "4db1331ab1a58a40114da114374e5f3dba80c2266fc10e1f8e02aea648a0acf4",
+    "ledger_sha256": "dd3c64debd89732d095634bc1e6540b8245ce4a9d345e3b5d5131c0452ab51f9",
+    "scopes": 143,
+    "tasks": 256,
+    "criteria": 564,
+    "gates": 42,
+    "formal_acceptance": 0
+  },
+  "annexes": [
+    {
+      "filename": "Scope-Planfile-Queue-CoTutorial-0.1.0.zip",
+      "sha256": "d17cb0701d5d8e84783fff95ac8adbfa99210328a4bf1ab1fd913d0e39a5e2d1",
+      "inner_sha256sums": "OK",
+      "preflight_status": "OBSERVATION_ONLY",
+      "preflight_counts": {
+        "RECONCILE_EXISTING_LOCAL_QUEUE": 359,
+        "VARIANT_CONFLICT_REVIEW": 2,
+        "REPO_CANDIDATE_REVIEW": 25
+      }
+    },
+    {
+      "filename": "Atlas-48h-Queue-Regression-CoTutorial-0.1.0.zip",
+      "sha256": "b2312a9d5d955ffa6eb9a4087da905f20155f4b9c934857901b906fea122b62f",
+      "inner_sha256sums": "OK",
+      "cotutorial_exit": 1,
+      "cotutorial_failure": "shell probe timed out after 600s",
+      "receipt_verify_exit": 0,
+      "receipt_digest": "sha256:75f898922718a76e2c83d0f1e55cee94760065e57956aa9c92054a4822f87dd1",
+      "direct_read_only_exit": 125,
+      "audit_report_present": false,
+      "history_complete": false,
+      "notes": "114 Scope-Ecosystem-Atlas*.zip archives under Downloads with 4-5 concurrent run_config.py processes caused 600s/900s timeouts during full ZIP rehashing."
+    }
+  ],
+  "dispositions": {
+    "CANONICAL_LINKED": 256,
+    "ADVISORY_LINKED": 105,
+    "CANDIDATE_RETAINED": 25,
+    "total": 386
+  },
+  "broad_local_store_scan": {
+    "scope": "workspace-root and org/repo/.planfile stores without .worktrees",
+    "stores_found": 980,
+    "files_read": 4874,
+    "ticket_records": 27570,
+    "unreadable": 0,
+    "planfile_proposals_checked": 361,
+    "identity_counts": {
+      "LOCAL_EXACT_STORE_MATCH": 241,
+      "LOCAL_WORKSPACE_OR_OTHER_STORE_MATCH": 39,
+      "AMBIGUOUS": 1,
+      "UNKNOWN_NOT_OBSERVED": 80
+    },
+    "matched_ticket_statuses": {
+      "DONE": 191,
+      "OPEN": 70,
+      "IN_PROGRESS": 12,
+      "REVIEW": 7,
+      "BLOCKED": 2
+    },
+    "remote_verified": false
+  },
+  "canonical_reconciliation": {
+    "total": 256,
+    "matched_exact_repo_store": 243,
+    "matched_renamed_or_sibling_store": 13,
+    "unmatched": 0,
+    "local_github_ref_claimed_unverified": 82,
+    "statuses": {
+      "DONE": 166,
+      "OPEN": 69,
+      "IN_PROGRESS": 12,
+      "REVIEW": 7,
+      "BLOCKED": 2
+    },
+    "renamed_or_sibling_mappings": [
+      {"proposal_id": "onmykey/hid/hid-01", "store": "onmykey/hid.onmykey", "ticket": "PLF-052", "status": "open", "gh_ref": "49"},
+      {"proposal_id": "onmykey/hid/hid-02", "store": "onmykey/hid.onmykey", "ticket": "PLF-053", "status": "open", "gh_ref": "53"},
+      {"proposal_id": "oqlos/org-metadata/inv-01", "store": "oqlos/.github", "ticket": "PLF-001", "status": "open", "gh_ref": null},
+      {"proposal_id": "onitok/onitok/on-01", "store": "onitok-com/onitok-com", "ticket": "PLF-002", "status": "open", "gh_ref": "5"},
+      {"proposal_id": "onitok/onitok/on-02", "store": "onitok-com/onitok-com", "ticket": "PLF-003", "status": "open", "gh_ref": "6"},
+      {"proposal_id": "onitok/onitok/on-core-routing-01", "store": "onitok-com/onitok-com", "ticket": "PLF-004", "status": "open", "gh_ref": "7"},
+      {"proposal_id": "onitok/onitok/on-marketplace-01", "store": "onitok-com/onitok-com", "ticket": "PLF-005", "status": "open", "gh_ref": "8"},
+      {"proposal_id": "onitok/onitok/on-nas-01", "store": "onitok-com/onitok-com", "ticket": "PLF-006", "status": "open", "gh_ref": "9"},
+      {"proposal_id": "onitok/onitok/on-voice-01", "store": "onitok-com/onitok-com", "ticket": "PLF-007", "status": "open", "gh_ref": "10"},
+      {"proposal_id": "heyasa/pagevm-wasm/pv-01", "store": "pagevm/pagevm", "ticket": "PLF-005", "status": "open", "gh_ref": "5"},
+      {"proposal_id": "heyasa/pagevm-wasm/pv-02", "store": "pagevm/pagevm", "ticket": "PLF-006", "status": "open", "gh_ref": "6"},
+      {"proposal_id": "prototypowanie/paxlet/px-01", "store": "dockuri/paxlet", "ticket": "PLF-21647", "status": "done", "gh_ref": "29"},
+      {"proposal_id": "prototypowanie/uripot/up-01", "store": "uri-pot/old_uripot", "ticket": "PLF-001", "status": "done", "gh_ref": null}
+    ],
+    "case_difference_exact_match": {
+      "proposal_id": "tom-sapletta-com/onlydsl/od-01",
+      "store": "tom-sapletta-com/onlyDSL",
+      "ticket": "PLF-001",
+      "status": "done",
+      "gh_ref": null
+    },
+    "onitok_duplicate_check": {
+      "store": "onitok-com/onitok-com/.planfile",
+      "duplicates_present": false,
+      "current_yaml_tickets": 6,
+      "history_2026_12_22_yaml_tickets": 1,
+      "note": "Earlier double output came from scanning the same directory twice in a diagnostic helper."
+    }
+  },
+  "special_cases": {
+    "ambiguous_advisory": [
+      {
+        "proposal_id": "prototypowanie/fabless/fbb-01",
+        "disposition": "ADVISORY_LINKED",
+        "observations": [
+          {"store": "<workspace-root>", "ticket": "PLF-44414", "status": "done"},
+          {"store": "prototypowanie/fabless", "ticket": "PLF-014", "status": "done"}
+        ]
+      }
+    ],
+    "variant_conflict_review": [
+      {
+        "proposal_id": "prototypowanie/interaction-form/if-intake-policy-links-01",
+        "variants": 2,
+        "sources": 2,
+        "local_store": "prototypowanie/interaction-form",
+        "ticket": "PLF-003",
+        "status": "in_progress"
+      },
+      {
+        "proposal_id": "semcod/planfile/tc-03",
+        "variants": 2,
+        "sources": 5,
+        "local_store": "semcod/planfile",
+        "ticket": "PLF-29441",
+        "status": "done"
+      }
+    ],
+    "advisory_cross_checks_six_largest_repos": {
+      "unmatched_total": 30,
+      "canonical_missing": 0,
+      "all_unmatched_are_advisory_linked": true,
+      "repos": {
+        "prototypowanie/fabless": 9,
+        "semcod/testwins": 7,
+        "cotutorial/cotutorial": 6,
+        "maskservice/c2004": 3,
+        "prototypowanie/szybkawycena": 3,
+        "semcod/planfile": 2
+      },
+      "cotutorial_existing_match_without_dedupe_label": {
+        "proposal_id": "cotutorial/cotutorial/cotutorial-md-discovery",
+        "store": "<workspace-root>",
+        "ticket": "PLF-44460",
+        "status": "open",
+        "gh_ref": "433"
+      },
+      "ruled_out_false_positives": [
+        {"ticket": "PLF-024", "gh_ref": "184", "actual_name": "[D04] Potwierdzenie synchronizacji pojedynczego incydentu z GitHubem"},
+        {"ticket": "PLF-36523", "gh_ref": "299", "actual_name": "Register read-only CoTutorial operations in api-registry and discover dockuri queries"}
+      ]
+    },
+    "local_repos_without_planfile_store": {
+      "dockuri/urifront": {"canonical": 0, "advisory": 6},
+      "dockuri/sessionflow": {"canonical": 0, "advisory": 2},
+      "semcod/fixgpu": {"canonical": 0, "advisory": 1}
+    }
+  },
+  "related_autonomous_merges": [
+    {"repository": "semcod/fixos", "pr": 354, "ticket": "ticket-266", "merge_commit": "a6d784d517dc4fe29c9467970978b032f25b39ad", "merged_by": "app/ifuri-validator-agent", "classification": "autonomous-validator-proof"},
+    {"repository": "semcod/fixmem", "pr": 39, "ticket": "ticket-033", "merge_commit": "96ee3e757d7b6a40ad9158c924ba002cf728d8cb", "merged_by": "app/ifuri-validator-agent", "classification": "autonomous-validator-proof"}
+  ],
+  "local_import": "NOT_RUN",
+  "remote_sync": "NOT_RUN",
+  "execution_authority": false,
+  "acceptance_granted": false,
+  "production_gate": "HOLD"
+}

@@ -29,6 +29,8 @@ Atlas r6.89: [evidence for 21 Planfile and UriBus criteria](analysis/atlas-r689-
 
 Atlas r6.85–r6.87 session: [local readbacks and delivery closeout](analysis/atlas-r687-session-readback.md) ([JSON](analysis/atlas-r687-session-readback.json)).
 
+Atlas r6.93 queue readback: [256/256 canonical reconciliation and alias map](analysis/atlas-r693-queue-reconciliation-readback.md) ([JSON](analysis/atlas-r693-queue-reconciliation-readback.json)).
+
 For maintained documentation navigation, start with
 [`NAVIGATION.md`](information/navigation.md). The content below is a generated
 source-analysis snapshot and may be refreshed by code2docs.
