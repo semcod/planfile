@@ -1,0 +1,192 @@
+{
+  "schema": "semcod.planfile/atlas-readback/v1",
+  "observedAt": "2026-12-31T10:11:30Z",
+  "productionGate": "HOLD",
+  "published": false,
+  "acceptanceGranted": false,
+  "executionAuthority": false,
+  "atlasReadbacks": [
+    {
+      "release": "r6.85-20261231-072225Z",
+      "inventoryCount": 9231,
+      "inventorySha256": "ae42d6bbb9ba42a902019a36e148648f9393a57ca11175eef4d51e73fc6baa68",
+      "readbackZip": "Atlas-r6.85-072225Z-readback-20261231-081525Z.zip",
+      "readbackZipSha256": "ed14b39a6ea36c1058d26278e5d32987e0e36a1961d9d993904a7f20c5e88baf",
+      "note": "Created by a parallel process; verified read-only without overwriting."
+    },
+    {
+      "release": "r6.86-20261231-082254Z",
+      "deltaZipSha256": "21bc54b54cd2d883bf01e11472b38975cf88a31ad491dd3db252a5477d0362d7",
+      "deltaFiles": {
+        "total": 1095,
+        "added": 39,
+        "changed": 149,
+        "unchanged": 907,
+        "removed": 0
+      },
+      "inventoryCount": 9270,
+      "inventorySha256": "e732bb0f29c1eec45606b4ec52e30dbeb5425b5e03b5f801c4edae9b726e52d2",
+      "cotutorial": "0.13.0",
+      "runId": "run_atlas-scope-continuity_99cb9f17",
+      "receiptDigest": "sha256:b62210dd28d8e9ea36da68edad3689f9c12e1d61535055cb6d03aff749d55fc2",
+      "negativeControl": "HOLD",
+      "readbackZip": "Atlas-r6.86-082254Z-readback-20261231-090731Z.zip",
+      "readbackZipSha256": "1607d3bf6d2d617bedc90245f61b94a833faf6c5c3bfd863daf3a8eb1bce0010"
+    },
+    {
+      "release": "r6.87-20261231-091019Z",
+      "deltaZipSha256": "b7e8982d5f38d286df5be2f7024a88c46b89e1fd997e029d68e13f3fbcc17242",
+      "deltaFiles": {
+        "total": 1134,
+        "added": 39,
+        "changed": 154,
+        "unchanged": 941,
+        "removed": 0
+      },
+      "inventoryCount": 9309,
+      "inventorySha256": "be8ff5e81a7de3b75ed3224586eddffbd04b6919626f785c77bd3169d0441e5e",
+      "cotutorial": "0.13.0",
+      "runId": "run_atlas-scope-continuity_7a9c69d2",
+      "receiptDigest": "sha256:f14c319051d6f657d87de61a06d5c5d1977f41e3958ae317133cf37436c1ea9b",
+      "receiptVerified": true,
+      "stdoutSha256Match": "3/3",
+      "appliedCopyGuard": "PASS",
+      "negativeControl": {
+        "guard": "HOLD",
+        "codes": {
+          "DELTA_SCOPE_DIGEST_MISMATCH": 1
+        },
+        "exchangeMeta": "HOLD"
+      },
+      "sprintFixture": {
+        "runId": "run_atlas-evidence-fixture_ab2f0fcd",
+        "status": "FIXTURE_ONLY",
+        "checksPassed": 4,
+        "receiptDigest": "sha256:871ee09075a3e01222b9615833047c13d0d9111958cc855ccca8ac861f4b7d35"
+      },
+      "readbackZip": "Atlas-r6.87-091019Z-readback-20261231-091701Z.zip",
+      "readbackZipSha256": "5ceb97ab0cd00986d9360fa36dad94044d7bc40eefddea1b7d0be18921c06d99",
+      "counts": {
+        "scopes": 140,
+        "tasks": 256,
+        "criteria": 564,
+        "gates": 36
+      },
+      "sprintItemsAllocated": false,
+      "gatesG35G36Allocated": false
+    }
+  ],
+  "hostguardWindows": {
+    "gate": "G31",
+    "windows": 3,
+    "returnZipsSha256": {
+      "W1": "60d8f42d182b08b869faacf64d1a11dc31ebf0668a91680d1e3b415b4a90e7b2",
+      "W2": "6467a1909761c8b57c57ea355646ff234171aa10112bfe5dcda068e1109445d8",
+      "W3": "37127e25084c390b69d922bdbd0fa6c78a0e21d4c982fa96d1f56a2ba4601e40"
+    },
+    "causality": "UNKNOWN"
+  },
+  "deliveries": [
+    {
+      "repository": "twinerd/hostguard",
+      "pullRequest": 57,
+      "ticket": "ticket-042",
+      "criterion": "HST-05",
+      "mergeCommit": "12ba23520dc765aa363ec1f183f828c0333ed3d1",
+      "actorClass": "autonomous-validator-proof"
+    },
+    {
+      "repository": "semcod/fixswap",
+      "pullRequest": 4,
+      "ticket": "ticket-002",
+      "criterion": "HST-03",
+      "mergeCommit": "b78784000b6f6e4b2a170d205af099e3703f7ed8",
+      "actorClass": "autonomous-validator-proof"
+    },
+    {
+      "repository": "subactor/twin-bench",
+      "pullRequest": 15,
+      "ticket": "ticket-012",
+      "criterion": "HST-15",
+      "mergeCommit": "0cb828ab513c7128fef3d40c67b053350079d872",
+      "actorClass": "manual-owner-override"
+    },
+    {
+      "repository": "oqllm/oqllm",
+      "pullRequest": 38,
+      "ticket": "ticket-031",
+      "criterion": "HST-10",
+      "mergeCommit": "b1eb66408cea9d81336463f84c0d338927d10f6c",
+      "actorClass": "autonomous-validator-proof"
+    },
+    {
+      "repository": "twinerd/hostguard",
+      "pullRequest": 58,
+      "ticket": "ticket-043",
+      "criterion": "G31 analysis",
+      "mergeCommit": "018f5faec0a463b4baed554ecb4848bb8ad0612c",
+      "actorClass": "manual-owner-override"
+    },
+    {
+      "repository": "dockuri/urifront",
+      "pullRequest": 5,
+      "ticket": "ticket-002",
+      "criterion": "FBB-06",
+      "mergeCommit": "734240ee5c66fc8556c3e8dc58e8545a25ec4186",
+      "actorClass": "autonomous-validator-proof",
+      "note": "Explicit run-local-direct-pr.sh adapter call because registry scheduled_scan is false."
+    },
+    {
+      "repository": "twinerd/hostguard",
+      "pullRequest": 59,
+      "ticket": "ticket-044",
+      "criterion": "docs index",
+      "mergeCommit": "fb8f0247e5e33aa2aadce22ad9a8e2b1aebfd1b3",
+      "actorClass": "autonomous-validator-proof"
+    },
+    {
+      "repository": "semcod/planfile",
+      "pullRequest": 769,
+      "ticket": "ticket-498",
+      "criterion": "goal 2.2.15 lock",
+      "mergeCommit": "f5fda9f49e7cfa00a8ddcbe88b0cdfe30499035c",
+      "actorClass": "manual-owner-override"
+    },
+    {
+      "repository": "semcod/planfile",
+      "pullRequest": 768,
+      "ticket": "ticket-497",
+      "criterion": "G29",
+      "mergeCommit": "cc956a200febab3ae53e0fa36a2054c4fe009e0b",
+      "actorClass": "autonomous-validator-proof"
+    }
+  ],
+  "g29": {
+    "wheelSha256": "29fd1f8567d55a0b9c57e2ab1107d42d3ce9bc5c30582869192b3b11e289476d",
+    "activeMapping": "6/6",
+    "testsPassed": 17,
+    "detailsRef": "docs/analysis/atlas-r687-g29-fleet-audit-readback.json"
+  },
+  "planfileTickets": [
+    { "id": "PLF-26199", "repository": "semcod/planfile" },
+    { "id": "PLF-26201", "repository": "twinerd/hostguard" },
+    { "id": "PLF-44412", "repository": "prototypowanie/fabless" },
+    { "id": "PLF-44413", "repository": "semcod/fixswap" },
+    { "id": "PLF-44414", "repository": "prototypowanie/fabless" },
+    { "id": "PLF-44419", "repository": "dockuri/urifront" },
+    { "id": "PLF-44438", "repository": "subactor/twin-bench" },
+    { "id": "PLF-44453", "repository": "oqllm/oqllm" }
+  ],
+  "workspaceEnrollment": {
+    "file": ".planfile/sync/workspace.json",
+    "mode": "0600",
+    "before": 70,
+    "after": 79,
+    "added": 9
+  },
+  "openOwnerDecisions": [
+    "Upgrade host planfile CLI wrapper from 0.1.134 to 0.1.136 (primary checkout dirty).",
+    "Wire hostguard memory-audit CLI after foreign dirty ticket-026 is reconciled or taken over.",
+    "Decide whether to allocate the 15 Atlas r6.87 sprint items and gates G35/G36."
+  ]
+}
