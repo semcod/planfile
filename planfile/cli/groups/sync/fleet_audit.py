@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from collections import Counter, deque
 from pathlib import Path
@@ -11,6 +12,7 @@ from typing import Any
 import typer
 import yaml
 
+from planfile.core.fastio import FastLoader
 from planfile.project_paths import OPERATIONAL_RECEIPT_FILENAME
 
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -153,7 +155,7 @@ def _safe_yaml(path: Path) -> dict[str, Any]:
     """Never use Store: opening an operational store can bootstrap writes."""
     if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_FILE_BYTES:
         raise ValueError("unreadable_store_file")
-    result = yaml.safe_load(path.read_text(encoding="utf-8"))
+    result = yaml.load(path.read_text(encoding="utf-8"), Loader=FastLoader)
     if result is None:
         return {}
     if not isinstance(result, dict):
@@ -501,7 +503,10 @@ def audit_fleet_stores(root: Path, max_depth: int = 5, extra_stores: list[Path] 
             pruned["depth_boundary_directories"] += 1
             continue
         try:
-            for child in sorted(current.iterdir()):
+            # The directory listing already knows each type, so no file needs its own stat.
+            with os.scandir(current) as entries:
+                children = sorted(entries, key=lambda entry: entry.name)
+            for child in children:
                 try:
                     if child.is_symlink():
                         pruned["symlink_directory"] += 1
@@ -509,7 +514,7 @@ def audit_fleet_stores(root: Path, max_depth: int = 5, extra_stores: list[Path] 
                         if child.name.startswith(".") or child.name.lower() in PRUNE:
                             pruned["named_directory_excluded"] += 1
                         else:
-                            queue.append((child, depth + 1))
+                            queue.append((current / child.name, depth + 1))
                 except OSError:
                     pruned["unreadable_directory"] += 1
         except OSError:
