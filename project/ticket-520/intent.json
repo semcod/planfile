@@ -1,0 +1,25 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-520",
+  "summary": "Add read-only ticket dependency and dispatch-right observation (PLF-44524)",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-520/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/groups/ticket/dependency_observation.py",
+    "tests/test_dependency_observation.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}
