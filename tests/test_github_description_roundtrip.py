@@ -98,6 +98,96 @@ def test_legacy_unmarked_imports_remain_explicit(tmp_path):
     assert backend(tmp_path, issue).get_ticket("42").description == issue.body
 
 
+@pytest.mark.parametrize("suffix", ["", "  \r\n"])
+def test_legacy_identity_echo_allows_state_only_and_never_copies_the_body(tmp_path, suffix):
+    marker = "<!-- planfile:deduplication-key=owner/repo:1234567890abcdef:PLF-1 -->"
+    original = f"{marker}\nPlanfile `PLF-1` · `open` · `normal`\n\nTracking only.{suffix}"
+    issue = Issue(original)
+    provider = backend(tmp_path, issue)
+
+    for _ in range(3):
+        imported = provider.get_ticket("42").description
+        assert imported == original
+        provider.update_ticket("42", body=imported.strip(), status="closed")
+
+    assert issue.body == original
+    assert issue.edits == [{"state": "closed"}]
+    assert issue.body.count(marker) == 1
+
+
+@pytest.mark.parametrize(
+    "drift", ["evidence", "identity", "removed", "duplicate", "managed", "after"]
+)
+def test_conflicting_legacy_identity_echo_is_refused_before_any_mutation(tmp_path, drift):
+    marker = "<!-- planfile:deduplication-key=owner/repo:1234567890abcdef:PLF-1 -->"
+    issue = Issue(f"{marker}\noriginal")
+    provider = backend(tmp_path, issue)
+    imported = provider.get_ticket("42").description
+    if drift == "evidence":
+        issue.body += "\nnew human evidence"
+    elif drift == "identity":
+        issue.body = issue.body.replace("PLF-1", "PLF-2")
+    elif drift == "removed":
+        issue.body = "identity removed by the owner"
+    elif drift == "duplicate":
+        issue.body += "\n" + marker
+        imported = issue.body
+    elif drift == "managed":
+        issue.body = GitHubBackend._merge_description(issue.body, "a different description")
+    else:
+        issue.body = GitHubBackend._merge_description(None, "new plan") + "\n" + marker
+    before = issue.body
+
+    with pytest.raises(ValueError, match="description_identity_conflict"):
+        provider.update_ticket("42", body=imported, status="closed", labels=["change"])
+
+    assert issue.body == before
+    assert issue.state == "open" and issue.labels == [] and issue.edits == []
+
+
+def test_echo_does_not_prevent_later_owned_text_or_human_edits(tmp_path):
+    marker = "<!-- planfile:deduplication-key=owner/repo:1234567890abcdef:PLF-1 -->"
+    original = f"{marker}\ninitial note"
+    issue = Issue(original)
+    provider = backend(tmp_path, issue)
+    provider.update_ticket("42", body=provider.get_ticket("42").description)
+    assert issue.edits == []
+    provider.update_ticket("42", body="local plan")
+    issue.body += "\nexternal evidence"
+    provider.update_ticket("42", body="next plan")
+
+    assert issue.body == f"{original}\n\n{START}\nnext plan\n{END}\nexternal evidence"
+    assert provider.get_ticket("42").description == "next plan"
+    assert len(issue.edits) == 2
+
+
+def test_outbound_receipt_reuses_the_unmodified_legacy_identity(tmp_path):
+    provider, issue, store, ticket = publication(tmp_path)
+    marker = "<!-- planfile:deduplication-key=owner/repo:1234567890abcdef:PLF-1 -->"
+    issue.body = original = f"{marker}\nlegacy note  \n"
+    ticket.update(description=provider.get_ticket("42").description, status="done")
+    first = sync_to_external(provider, [("PLF-1", ticket)], False, store, "github")
+    repeat = sync_to_external(provider, [("PLF-1", ticket)], False, store, "github")
+
+    assert first.updated == ("PLF-1",)
+    assert repeat.reused == ("PLF-1",)
+    assert issue.body == original
+    assert issue.edits == [{"state": "closed"}]
+    assert provider.repo.created == []
+
+
+def test_echo_of_an_identity_already_in_the_managed_section_is_idempotent(tmp_path):
+    marker = "<!-- planfile:deduplication-key=owner/repo:1234567890abcdef:PLF-1 -->"
+    original = GitHubBackend._merge_description("human evidence", f"{marker}\nmanaged text")
+    issue = Issue(original)
+    provider = backend(tmp_path, issue)
+
+    provider.update_ticket("42", body=provider.get_ticket("42").description)
+
+    assert issue.body == original
+    assert issue.edits == []
+
+
 def test_empty_clears_owned_description_and_none_leaves_it_unchanged(tmp_path):
     provider, issue, store, ticket = publication(tmp_path)
     sync_to_external(provider, [("PLF-1", ticket)], False, store, "github")
