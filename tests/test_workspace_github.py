@@ -204,6 +204,136 @@ def test_real_reactor_local_close_and_shared_issue(env):
     assert store.get_ticket(x.id).status == "open"
 
 
+class ProjectionObservation(SimpleNamespace):
+    terminal_projection_matches = False
+
+
+@pytest.mark.parametrize(("status", "reason"), [("done", "completed"), ("canceled", "not_planned")])
+def test_terminal_agreement_is_observed_without_a_second_effect(env, status, reason):
+    store, _, provider, journal = env
+    t = create(store)
+    assert not run(env, ["create"])["alerts"]
+    store.update_ticket(t.id, status=status)
+    provider.items[REPO, 1].update(state="closed", stateReason=reason)
+    original = store.get_ticket(t.id)
+    baseline = journal.read()[t.id]
+    journal.save(t.id, {**baseline, "error": "hold_conflict", "due": 1})
+    policy = SimpleNamespace(Observation=ProjectionObservation, decide=Mock(return_value="observe"))
+    assert Workspace(*env, policy, apply=False).run()["counts"] == {"observe": 1}
+    assert policy.decide.call_args.args[0].terminal_projection_matches is True
+    assert journal.read()[t.id]["error"] == "hold_conflict"
+    assert not Workspace(*env, policy, apply=True).run()["alerts"]
+    assert policy.decide.call_args.args[0].terminal_projection_matches is True
+    saved = journal.read()[t.id]
+    assert "error" not in saved and saved["local"] == [status, "normal"]
+    assert saved["remote"] == {**baseline["remote"], "state": reason}
+    assert not Workspace(*env, policy, apply=True).run()["alerts"]
+    assert policy.decide.call_args.args[0].terminal_projection_matches is False
+    assert journal.read()[t.id] == saved
+    assert store.get_ticket(t.id) == original
+    assert provider.calls == ["create"]
+
+
+@pytest.mark.parametrize(
+    "drift",
+    ["title", "body", "baseline", "priority", "reason", "job_node", "old_state", "managed"],
+)
+def test_terminal_agreement_requires_the_original_open_projection(env, drift):
+    store, _, provider, journal = env
+    t = create(store)
+    assert not run(env, ["create"])["alerts"]
+    store.update_ticket(t.id, status="done", priority="high" if drift == "priority" else "normal")
+    item = provider.items[REPO, 1]
+    item.update(state="closed", stateReason="not_planned" if drift == "reason" else "completed")
+    job = journal.read()[t.id]
+    if drift in {"title", "body"}:
+        item[drift] += " edit"
+    elif drift == "baseline":
+        # Two identical payloads are insufficient if the baseline was already edited.
+        item["body"] += " edit"
+        job["remote"]["revision"] = view(item)["revision"]
+    elif drift == "job_node":
+        job["node"] = "another"
+    elif drift == "old_state":
+        job["remote"]["state"] = "not_planned"
+    elif drift == "managed":
+        job["managed"] = False
+    journal.save(t.id, job)
+    policy = SimpleNamespace(
+        Observation=ProjectionObservation, decide=Mock(return_value="hold_conflict")
+    )
+    result = Workspace(*env, policy, apply=True).run()
+    assert result["alerts"] == {t.id: "hold_conflict"}
+    assert policy.decide.call_args.args[0].terminal_projection_matches is False
+    assert provider.calls == ["create"]
+
+
+def test_old_policy_receives_the_original_conflict_inputs(env):
+    store, _, provider, _ = env
+    t = create(store)
+    assert not run(env, ["create"])["alerts"]
+    store.update_ticket(t.id, status="done")
+    provider.items[REPO, 1].update(state="closed", stateReason="completed")
+    policy = SimpleNamespace(Observation=SimpleNamespace, decide=Mock(return_value="hold_conflict"))
+    result = Workspace(*env, policy, apply=True).run()
+    obs = policy.decide.call_args.args[0]
+    assert not hasattr(obs, "terminal_projection_matches")
+    assert obs.local_changed and obs.remote_changed and obs.managed
+    assert result["alerts"] == {t.id: "hold_conflict"}
+    assert provider.calls == ["create"]
+
+
+def test_real_reactor_simultaneous_completion_with_optional_proof(env):
+    policy = pytest.importorskip("urireactor.planfile_sync")
+    store, _, provider, journal = env
+    ticket = create(store)
+    assert not run(env)["alerts"]
+    store.update_ticket(ticket.id, status="done")
+    provider.items[REPO, 1].update(state="closed", stateReason="completed")
+    result = run(env)
+    if hasattr(policy.Observation, "terminal_projection_matches"):
+        assert not result["alerts"] and result["counts"] == {"observe": 1}
+        assert journal.read()[ticket.id]["remote"]["state"] == "completed"
+    else:
+        assert result["alerts"] == {ticket.id: "hold_conflict"}
+        assert journal.read()[ticket.id]["remote"]["state"] == "open"
+    assert provider.calls == ["create"]
+
+
+@pytest.mark.parametrize("side", ["local", "remote", "local_during_read"])
+def test_terminal_agreement_rechecks_the_snapshot_before_recording_it(env, side, monkeypatch):
+    store, _, provider, journal = env
+    t = create(store)
+    assert not run(env, ["create"])["alerts"]
+    store.update_ticket(t.id, status="done")
+    provider.items[REPO, 1].update(state="closed", stateReason="completed")
+    before = journal.read()[t.id]
+    original_read = provider.read
+
+    def read(repo, n):
+        if side == "local_during_read":
+            store.update_ticket(t.id, priority="high")
+        return original_read(repo, n)
+
+    monkeypatch.setattr(provider, "read", read)
+
+    def decide(obs):
+        assert obs.terminal_projection_matches is True
+        if side == "local":
+            store.update_ticket(t.id, priority="high")
+        elif side == "remote":
+            provider.items[REPO, 1]["body"] += " changed during readback"
+        return "observe"
+
+    policy = SimpleNamespace(Observation=ProjectionObservation, decide=decide)
+    result = Workspace(*env, policy, apply=True).run()
+    expected = "terminal_issue_changed" if side == "remote" else "local_changed"
+    assert result["alerts"] == {t.id: expected}
+    saved = journal.read()[t.id]
+    assert saved["remote"] == before["remote"] and saved["local"] == before["local"]
+    assert provider.calls == ["create"]
+
+
 def test_verified_remote_priority_and_manual_edit(env):
     store, _, provider, _ = env
     t = create(store)
