@@ -1,11 +1,16 @@
 """Regression tests for reading github.state.yaml ticket_map in fleet-audit (PLF-26212)."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
+import pytest
 import yaml
 
+from planfile.cli.groups.sync import fleet_audit
 from planfile.cli.groups.sync.fleet_audit import audit_fleet_stores
+from planfile.project_paths import OPERATIONAL_RECEIPT_FILENAME
+from planfile.sync.state import SyncState
 
 
 def _write_yaml(path: Path, data: object) -> None:
@@ -172,6 +177,75 @@ def test_invalid_numeric_repository_id_held_as_conflict(tmp_path: Path) -> None:
         assert row["repository_id_status"] == "invalid"
         assert row["reference_status"] == "CONFLICT"
         assert row["disposition"] == "HOLD"
+
+
+def test_operational_copy_shares_the_native_sync_identity_without_writes(tmp_path: Path) -> None:
+    root = tmp_path / "workspace"
+    tickets = {
+        "PLF-001": _ticket(integration=["github"]),
+        "PLF-002": _ticket(integration=["github"], sync={"github": {"workspace_local_only": True}}),
+    }
+    canonical = _make_git_store(root / "alpha", tickets)
+    copy = _make_git_store(tmp_path / "external", tickets)
+    receipt = {
+        "canonical_planfile_dir": str(canonical),
+        "operational_base_dir": str(copy),
+        "enabled": True,
+        "status": "ready",
+    }
+    (copy / OPERATIONAL_RECEIPT_FILENAME).write_text(json.dumps(receipt), encoding="utf-8")
+    expected = SyncState(copy, "github", "org/alpha").store_identity
+    assert expected == SyncState(canonical, "github", "org/alpha").store_identity
+
+    def snapshot() -> dict[Path, bytes | None]:
+        return {p: p.read_bytes() if p.is_file() else None for p in tmp_path.rglob("*")}
+
+    before = snapshot()
+    report = audit_fleet_stores(root, extra_stores=[copy])
+    assert report == audit_fleet_stores(root, extra_stores=[copy])
+    assert snapshot() == before
+    assert report["remote_reads"] == report["remote_writes"] == 0
+    assert report["execution_allowed"] is False
+    assert str(tmp_path) not in json.dumps(report)
+    observations = report["store_observations"]
+    assert {obs["scope"] for obs in observations} == {"git_repository", "explicit_operational"}
+    for obs in observations:
+        assert obs["store_identity"] == expected
+        rows = obs["tickets"]
+        assert len(rows) == 2
+        assert {row["store_identity"] for row in rows} == {expected}
+        assert sum(row["workspace_local_only"] for row in rows) == 1
+        assert all(
+            not row["execution_allowed"] and not row["duplicate_creation_proposed"] for row in rows
+        )
+
+
+@pytest.mark.parametrize("kind", ["unrelated", "invalid", "symlink", "oversized", "empty"])
+def test_audit_ignores_unusable_identity_receipts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    store = _make_git_store(tmp_path / "alpha", {"PLF-001": _ticket()})
+    expected = SyncState(store, "github", "org/alpha").store_identity
+    receipt = store / OPERATIONAL_RECEIPT_FILENAME
+    payload = json.dumps({"canonical_planfile_dir": str(tmp_path / "other" / ".planfile")})
+    if kind == "unrelated":
+        (store / "operational-receipt.json").write_text(payload, encoding="utf-8")
+    elif kind == "invalid":
+        receipt.write_bytes(b"{")
+    elif kind == "symlink":
+        target = tmp_path / "other.json"
+        target.write_text(payload, encoding="utf-8")
+        receipt.symlink_to(target)
+    elif kind == "oversized":
+        monkeypatch.setattr(fleet_audit, "MAX_FILE_BYTES", 512)
+        receipt.write_text(payload + " " * 513, encoding="utf-8")
+    else:
+        receipt.write_text(json.dumps({"canonical_planfile_dir": " "}), encoding="utf-8")
+
+    (obs,) = audit_fleet_stores(tmp_path)["store_observations"]
+    assert obs["store_identity"] == expected
+    assert obs["tickets"][0]["store_identity"] == expected
+    assert not (store / "sync").exists()
 
 
 def test_same_ticket_id_in_two_stores_keeps_distinct_store_identity(tmp_path: Path) -> None:
