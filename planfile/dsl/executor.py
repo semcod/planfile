@@ -36,6 +36,9 @@ class DSLResult:
 class DSLExecutor:
     """Execute DSL commands against a Planfile instance."""
 
+    # Raises to refuse a ticket update that the calling surface does not allow.
+    _update_guard: Callable[[Any, str, dict[str, Any]], None] | None = None
+
     def __init__(
         self,
         project_path: str = ".",
@@ -43,7 +46,6 @@ class DSLExecutor:
         discover_project: bool = True,
         update_guard: Callable[[Any, str, dict[str, Any]], None] | None = None,
     ):
-        # Raises to refuse a ticket update that the calling surface does not allow.
         self._update_guard = update_guard
         self._project_path = project_path
         self._discover_project = discover_project
