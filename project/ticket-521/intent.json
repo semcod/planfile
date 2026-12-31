@@ -1,0 +1,81 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-521",
+  "summary": "Classify workspace sync alerts into hard errors vs transient and held items",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-521/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/sync/workspace.py",
+    "tests/test_workspace_github.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "38f00b8e1ba404f0437df44e61dc2fd6871365b1",
+    "targetBranch": "main",
+    "outcome": "Workspace sync reports expose alert_classes (transient, held, hard) alongside the unmodified alerts dict and exit-code behavior (PLF-44534).",
+    "nonGoals": [
+      "Do not suppress, delete, or alter any alert entry in report['alerts']",
+      "Do not change main() exit code semantics or deploy workspace-sync runtime bundles"
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add classify_alerts() in planfile/sync/workspace.py grouping retry_busy/deferred_budget as transient, hold_transition/hold_conflict as held, and all remaining alerts as hard (fail-closed).",
+      "components": [
+        {
+          "name": "workspace-sync-alert-classification",
+          "paths": [
+            "planfile/sync/workspace.py",
+            "tests/test_workspace_github.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q tests/test_workspace_github.py"
+        ],
+        "evidence": "classify_alerts() partitions transient, held, and hard alerts without losing keys; Workspace.run() emits alert_classes."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "pytest -q tests/test_workspace_github.py"
+        ],
+        "evidence": "Existing and new tests in tests/test_workspace_github.py pass."
+      }
+    ]
+  }
+}
