@@ -792,6 +792,28 @@ def _requires_completion_receipt(ticket) -> bool:
     )
 
 
+def _guard_governed_completion(current, status, outputs: TicketOutputs | None = None) -> None:
+    """Hold every generic update to the receipt rule of ``/complete``.
+
+    The receipt may arrive with the update or already be stored. Aliases such
+    as ``closed`` count as done, exactly as the ticket model normalizes them.
+    """
+    if status is None or Ticket._normalize_status(status) != "done":
+        return
+    if current.status == "done" or not _requires_completion_receipt(current):
+        return
+    source = current.outputs
+    if outputs is not None and "completion_receipt" in outputs.model_fields_set:
+        source = outputs
+    _validate_completion_receipt(source.completion_receipt if source else None, current.id)
+
+
+def _guard_command_update(pf, ticket_id: str, updates: dict[str, Any]) -> None:
+    current = pf.get_ticket(ticket_id, repair_index=False)
+    if current:
+        _guard_governed_completion(current, updates.get("status"))
+
+
 def _require_governed_history_metadata(ticket, actor: str | None, reason: str | None) -> None:
     if not _requires_completion_receipt(ticket):
         return
@@ -2298,6 +2320,7 @@ def _update_ticket_atomic(pf, ticket_id: str, body: TicketUpdate) -> tuple[Ticke
         if not current:
             raise HTTPException(404, f"Ticket {ticket_id} not found")
         _require_governed_history_metadata(current, body.actor, body.reason)
+        _guard_governed_completion(current, body.status, body.outputs)
         _validate_process_envelope(
             body.labels if body.labels is not None else current.labels,
             body.inputs if body.inputs is not None else current.inputs,
@@ -2331,6 +2354,7 @@ def _update_ticket_atomic(pf, ticket_id: str, body: TicketUpdate) -> tuple[Ticke
         if not current:
             raise HTTPException(404, f"Ticket {ticket_id} not found")
         _require_governed_history_metadata(current, body.actor, body.reason)
+        _guard_governed_completion(current, body.status, body.outputs)
         _validate_process_envelope(
             body.labels if body.labels is not None else current.labels,
             body.inputs if body.inputs is not None else current.inputs,
@@ -3058,7 +3082,7 @@ def update_configuration(
 def dsl_command(body: DSLRequest) -> DSLResponse:
     """Execute a DSL / natural language command against planfile."""
     from planfile.dsl import DSLExecutor
-    executor = DSLExecutor(project_path=body.project_path)
+    executor = DSLExecutor(project_path=body.project_path, update_guard=_guard_command_update)
     result = executor.run(body.command)
     if result.error and str(result.error).startswith("planfile_store_lock_timeout"):
         raise StoreLockTimeoutError("planfile_store_lock_timeout")
@@ -3069,7 +3093,7 @@ def dsl_command(body: DSLRequest) -> DSLResponse:
 def query_command(body: QueryRequest) -> DSLResponse:
     """Execute a natural language query against planfile via NL-DSL-LLM."""
     from planfile.dsl import DSLExecutor
-    executor = DSLExecutor(project_path=body.project_path)
+    executor = DSLExecutor(project_path=body.project_path, update_guard=_guard_command_update)
     result = executor.run(body.query, allow_llm_fallback=body.allow_llm_fallback)
     if result.error and str(result.error).startswith("planfile_store_lock_timeout"):
         raise StoreLockTimeoutError("planfile_store_lock_timeout")
@@ -3106,6 +3130,7 @@ def assistant_execute(body: AssistantActionRequest):
         if not ticket_id:
             return JSONResponse(status_code=400, content={"ok": False, "error": "Identyfikator zadania (ticket_id) jest wymagany"})
         status = body.status or "done"
+        _guard_command_update(pf, ticket_id, {"status": status})
         ticket = pf.update_ticket(ticket_id, status=status)
         if not ticket:
             return JSONResponse(status_code=404, content={"ok": False, "error": f"Nie znaleziono zadania {ticket_id}"})
