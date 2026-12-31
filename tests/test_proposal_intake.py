@@ -166,3 +166,14 @@ def test_receipt_carries_the_contract_identity(pf):
     expected = TicketProposalV1.model_validate(proposal())
     assert receipt["proposal_hash"] == expected.proposal_hash
     assert receipt["dedupe_key"] == "testwins:tw-overlap"
+
+
+def test_ambiguous_live_dedupe_key_is_rejected_without_choosing_oldest(pf):
+    first, second = pf.create_tickets_bulk([
+        {"name": "first", "labels": ["dedupe:testwins:tw-overlap"]},
+        {"name": "second", "labels": ["dedupe:testwins:tw-overlap"]},
+    ])
+    expected_ids = ",".join(sorted((first.id, second.id)))
+    with pytest.raises(ValueError, match=f"ambiguous_dedupe_key:dedupe:testwins:tw-overlap:{expected_ids}"):
+        admit(pf, [proposal()])
+    assert [t.id for t in pf.list_tickets(sprint="all")] == [first.id, second.id]
