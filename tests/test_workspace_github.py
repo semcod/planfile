@@ -621,3 +621,41 @@ def test_recovery_cli_isolated_from_scheduled_work(env, monkeypatch, capsys):
     assert heartbeat.read_text() == "unchanged"
     assert not binding(store.get_ticket(other.id))[1]
     assert workspace.main() == 2
+
+
+def test_classify_alerts_partitions_transient_held_and_hard():
+    from planfile.sync.workspace import classify_alerts
+
+    alerts = {
+        "PLF-1": "retry_busy",
+        "PLF-2": "deferred_budget",
+        "PLF-3": "hold_transition",
+        "PLF-4": "hold_conflict",
+        "PLF-5": "StoreLockTimeoutError",
+        "org/repo": "identity_changed",
+    }
+    classes = classify_alerts(alerts)
+    assert classes == {
+        "transient": {"PLF-1": "retry_busy", "PLF-2": "deferred_budget"},
+        "held": {"PLF-3": "hold_transition", "PLF-4": "hold_conflict"},
+        "hard": {"PLF-5": "StoreLockTimeoutError", "org/repo": "identity_changed"},
+    }
+    merged = {k: v for bucket in classes.values() for k, v in bucket.items()}
+    assert merged == alerts
+
+
+def test_workspace_run_emits_alert_classes_for_hold_conflict(env):
+    store, _, _, _ = env
+    t = create(store)
+    assert not run(env, ["create"])["alerts"]
+    store.update_ticket(t.id, status="done")
+    policy = SimpleNamespace(
+        Observation=ProjectionObservation, decide=Mock(return_value="hold_conflict")
+    )
+    result = Workspace(*env, policy, apply=True).run()
+    assert result["alerts"] == {t.id: "hold_conflict"}
+    assert result["alert_classes"] == {
+        "transient": {},
+        "held": {t.id: "hold_conflict"},
+        "hard": {},
+    }
