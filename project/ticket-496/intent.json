@@ -1,0 +1,75 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-496",
+  "summary": "Keep the fleet audit running past unreadable directories",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-496/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/groups/sync/fleet_audit.py",
+    "tests/test_fleet_scope_continuity.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "90b63ca94794c4539c6e7dcf5d28d6a485a59335",
+    "targetBranch": "main",
+    "outcome": "sync fleet-audit reports unreadable directories as a coverage gap and audits the rest.",
+    "nonGoals": [
+      "Changing permissions or reading protected directories.",
+      "Changing synchronization, routing or eligibility."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Handle OSError per directory in the existing scan loop.",
+      "components": [
+        {
+          "name": "fleet-audit",
+          "paths": [
+            "planfile/cli/groups/sync/fleet_audit.py",
+            "tests/test_fleet_scope_continuity.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit; the command only reads."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "./project/governance-check.sh",
+          "pytest tests/test_fleet_scope_continuity.py tests/test_fleet_sync.py"
+        ],
+        "evidence": "project/ticket-496/README.md"
+      }
+    ]
+  }
+}
