@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -35,7 +36,15 @@ class DSLResult:
 class DSLExecutor:
     """Execute DSL commands against a Planfile instance."""
 
-    def __init__(self, project_path: str = ".", *, discover_project: bool = True):
+    def __init__(
+        self,
+        project_path: str = ".",
+        *,
+        discover_project: bool = True,
+        update_guard: Callable[[Any, str, dict[str, Any]], None] | None = None,
+    ):
+        # Raises to refuse a ticket update that the calling surface does not allow.
+        self._update_guard = update_guard
         self._project_path = project_path
         self._discover_project = discover_project
         self._pf = None
@@ -582,6 +591,11 @@ class DSLExecutor:
             ok=True, command=cmd.to_dict(), data=ticket.model_dump(mode="json", exclude_none=True),
         )
 
+    def _update_ticket(self, ticket_id: str, **updates: Any):
+        if self._update_guard is not None:
+            self._update_guard(self.pf, ticket_id, updates)
+        return self.pf.update_ticket(ticket_id, **updates)
+
     def _exec_update(self, cmd: DSLCommand) -> DSLResult:
         if cmd.object_type == "config":
             return self._exec_update_config(cmd)
@@ -600,7 +614,7 @@ class DSLExecutor:
                 data={"dry_run": True, "ticket_id": ticket_id, "updates": params},
                 message=f"[dry-run] Would update {ticket_id}",
             )
-        ticket = self.pf.update_ticket(ticket_id, **params)
+        ticket = self._update_ticket(ticket_id, **params)
         if not ticket:
             return DSLResult(ok=False, command=cmd.to_dict(), error=f"Ticket {ticket_id} not found.")
         return DSLResult(
@@ -671,7 +685,7 @@ class DSLExecutor:
                 data={"dry_run": True, "ticket_id": ticket_id, "status": status},
                 message=dry_msg.format(ticket_id=ticket_id),
             )
-        ticket = self.pf.update_ticket(ticket_id, status=status)
+        ticket = self._update_ticket(ticket_id, status=status)
         if not ticket:
             return DSLResult(ok=False, command=cmd.to_dict(), error=f"Ticket {ticket_id} not found.")
         return DSLResult(
