@@ -435,6 +435,7 @@ class GitHubBackend(BasePMBackend):
                     metadata_section += f"- {phase}: {tier}\n"
         return body + metadata_section
 
+    _PLANFILE_IDENTITY = re.compile(r"<!--\s*planfile:deduplication-key=[^>]+?\s*-->")
     DESCRIPTION_START = "<!-- planfile:description:start -->"
     DESCRIPTION_END = "<!-- planfile:description:end -->"
 
@@ -482,10 +483,26 @@ class GitHubBackend(BasePMBackend):
             return section
         return f"{current}\n\n{section}"
 
-    @staticmethod
-    def _deduplication_markers(body: str | None) -> list[str]:
+    @classmethod
+    def _description_update(cls, existing: str | None, description: str) -> str:
+        """A provider identity may be echoed, but never copied into another region."""
+        current = existing or ""
+        if cls._PLANFILE_IDENTITY.search(description):
+            # Legacy reads expose the whole issue. An unchanged echo already
+            # satisfies readback. A stale echo could restore an old binding or
+            # copy another writer's evidence into the managed description.
+            if (
+                len(cls._PLANFILE_IDENTITY.findall(current)) == 1
+                and cls._description_text(current).strip() == description.strip()
+            ):
+                return current
+            raise ValueError("sync_github_description_identity_conflict")
+        return cls._merge_description(current, description)
+
+    @classmethod
+    def _deduplication_markers(cls, body: str | None) -> list[str]:
         patterns = (
-            r"<!--\s*planfile:deduplication-key=[^>]+?\s*-->",
+            cls._PLANFILE_IDENTITY,
             r"<!--\s*ifuri-doctor:deduplication_key=[^>]+?\s*-->",
             r"<!--\s*ifuri-doctor:fingerprint=[^>]+?\s*-->",
         )
@@ -1102,7 +1119,7 @@ class GitHubBackend(BasePMBackend):
         # name silently shortened semcod/fixos#46 on 2026-09-16, so a rename is
         # a deliberate action on the issue, not a side effect of a sync.
         if body is not None:
-            merged = self._merge_description(issue.body, body)
+            merged = self._description_update(issue.body, body)
             markers = self._deduplication_markers(issue.body)
             missing_markers = [marker for marker in markers if marker not in merged]
             if missing_markers:
