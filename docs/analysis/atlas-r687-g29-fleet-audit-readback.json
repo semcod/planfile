@@ -1,0 +1,176 @@
+{
+  "schema": "semcod.planfile/atlas-readback/v1",
+  "observedAt": "2026-12-31T09:31:50Z",
+  "productionGate": "HOLD",
+  "published": false,
+  "executionAllowed": false,
+  "remoteReads": 0,
+  "remoteWrites": 0,
+  "artifact": {
+    "package": "planfile",
+    "version": "0.1.136",
+    "tag": "v0.1.136",
+    "commit": "e8815138c5b30c482353f792277f9556a3cf1d89",
+    "wheel": "planfile-0.1.136-py3-none-any.whl",
+    "wheelSha256": "29fd1f8567d55a0b9c57e2ab1107d42d3ce9bc5c30582869192b3b11e289476d",
+    "pypiDigestMatch": true,
+    "module": "planfile/cli/groups/sync/fleet_audit.py",
+    "moduleSha256": "9aa8723b61db902e3e37807c04c9c7f06564f203499a4a47f087871ea0d71fed",
+    "moduleTagDigestMatch": true
+  },
+  "hostCli": {
+    "version": "0.1.134",
+    "commit": "100b7e7",
+    "upgraded": false,
+    "note": "Primary checkout dirty; upgrading host wrapper is an owner decision."
+  },
+  "fleetAudit": {
+    "schema": "planfile.fleet-audit/v1-proposal",
+    "status": "OBSERVATION_ONLY",
+    "root": "~/github",
+    "depth": 5,
+    "maxDirectories": 50000,
+    "stores": 1099,
+    "visitedDirectories": 50000,
+    "scanCompleteWithinDeclaredBounds": false,
+    "scopeLimitations": {
+      "depth_boundary_directories": 10329,
+      "named_directory_excluded": 15371,
+      "symlink_directory": 326,
+      "unreadable_directory": 29
+    },
+    "counts": {
+      "active_records": 4832,
+      "candidate_requires_authorized_readback": 92,
+      "configured_store_repository_unverified": 492,
+      "existing_reference_local_only": 3271,
+      "explicit_integration": 2850,
+      "explicit_path_requires_local_verification": 108,
+      "explicit_ticket_repository_unverified": 3102,
+      "historical_or_symlink_sources_excluded": 6164,
+      "inactive_or_unknown_status": 4868,
+      "missing_integration": 1980,
+      "other_integration": 2,
+      "store_ticket_repository_conflict": 111,
+      "target_repository_unspecified": 1014,
+      "ticket_repository_conflict": 5
+    },
+    "summaryOutputSha256": "d76109c230bb82af2de85b030f9e675c27aa211523036847193636a06fc8fcdd",
+    "fullOutputSha256": "8df3b70fc2ad59c031e726d3159824574eb6257c4263459b41ca77617f87be47"
+  },
+  "workspaceStoreCheck": {
+    "storeLocator": ".planfile",
+    "filesBefore": 3,
+    "filesAfter": 3,
+    "changedFiles": [],
+    "counts": {
+      "active_records": 281,
+      "candidate_requires_authorized_readback": 1,
+      "existing_reference_local_only": 280,
+      "explicit_integration": 70,
+      "explicit_ticket_repository_unverified": 281,
+      "historical_or_symlink_sources_excluded": 36,
+      "inactive_or_unknown_status": 24,
+      "missing_integration": 211
+    }
+  },
+  "ticketMapping": {
+    "activeMatched": "6/6",
+    "doneOmittedByDesign": 2,
+    "checkedTotal": 8,
+    "rows": [
+      {
+        "ticketId": "PLF-26199",
+        "expectedRepository": "semcod/planfile",
+        "observedRepository": "semcod/planfile",
+        "integrationStatus": "explicit_integration",
+        "localIssueReference": "763",
+        "ticketStatus": "open",
+        "disposition": "HOLD",
+        "match": true
+      },
+      {
+        "ticketId": "PLF-26201",
+        "expectedRepository": "twinerd/hostguard",
+        "observedRepository": "twinerd/hostguard",
+        "integrationStatus": "explicit_integration",
+        "localIssueReference": "55",
+        "ticketStatus": "open",
+        "disposition": "HOLD",
+        "match": true
+      },
+      {
+        "ticketId": "PLF-44412",
+        "expectedRepository": "prototypowanie/fabless",
+        "observedRepository": "prototypowanie/fabless",
+        "integrationStatus": "explicit_integration",
+        "localIssueReference": "95",
+        "ticketStatus": "open",
+        "disposition": "HOLD",
+        "match": true
+      },
+      {
+        "ticketId": "PLF-44414",
+        "expectedRepository": "prototypowanie/fabless",
+        "observedRepository": "prototypowanie/fabless",
+        "integrationStatus": "explicit_integration",
+        "localIssueReference": "96",
+        "ticketStatus": "open",
+        "disposition": "HOLD",
+        "match": true
+      },
+      {
+        "ticketId": "PLF-44413",
+        "expectedRepository": "semcod/fixswap",
+        "observedRepository": "semcod/fixswap",
+        "integrationStatus": "explicit_integration",
+        "localIssueReference": "3",
+        "ticketStatus": "open",
+        "disposition": "HOLD",
+        "match": true
+      },
+      {
+        "ticketId": "PLF-44419",
+        "expectedRepository": "dockuri/urifront",
+        "observedRepository": null,
+        "integrationStatus": null,
+        "localIssueReference": null,
+        "ticketStatus": "done",
+        "disposition": null,
+        "match": false,
+        "reason": "omitted_inactive_done"
+      },
+      {
+        "ticketId": "PLF-44438",
+        "expectedRepository": "subactor/twin-bench",
+        "observedRepository": null,
+        "integrationStatus": null,
+        "localIssueReference": null,
+        "ticketStatus": "done",
+        "disposition": null,
+        "match": false,
+        "reason": "omitted_inactive_done"
+      },
+      {
+        "ticketId": "PLF-44453",
+        "expectedRepository": "oqllm/oqllm",
+        "observedRepository": "oqllm/oqllm",
+        "integrationStatus": "explicit_integration",
+        "localIssueReference": "39",
+        "ticketStatus": "open",
+        "disposition": "HOLD",
+        "match": true
+      }
+    ]
+  },
+  "unitTests": {
+    "file": "tests/test_fleet_scope_continuity.py",
+    "python": "3.13.7",
+    "pytest": "9.2.0",
+    "passed": 17,
+    "failed": 0,
+    "skipped": 0,
+    "durationSeconds": 1.0,
+    "status": "PASS"
+  }
+}
