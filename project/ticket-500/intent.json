@@ -1,0 +1,26 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-500",
+  "summary": "Reconcile an uncertain workspace issue creation against exact evidence",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-500/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/sync/workspace.py",
+    "planfile/sync/workspace_github.py",
+    "tests/test_workspace_github.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}

@@ -27,9 +27,9 @@ class Transport:
         self.lost = False
 
     def snapshot(self, requests):
-        return {key: view(x) for key, x in self.items.items() if key[1] in requests[key[0]]}
+        return {key: view(x) for key, x in self.items.items() if key[1] in requests.get(key[0], ())}
 
-    def find(self, repo, marker):
+    def find(self, repo, marker, *, ticket=None):
         return next(
             (view(x) for (r, _n), x in self.items.items() if r == repo and marker in x["body"]),
             None,
@@ -269,3 +269,225 @@ def test_workspace_dry_run_shows_deferred_integration(env):
         assert result.exit_code == 0
         assert expected in " ".join(result.stdout.split())
     assert not env[0].load_sprint("current").get("tickets")
+
+
+def interrupted(env, *, absent=False, status="done"):
+    store, _, provider, journal = env
+    t = create(store).id
+    provider.lost = True
+    assert run(env, ["create"])["alerts"][t] == "TimeoutError"
+    provider.lost = False
+    if absent:
+        provider.items.clear()
+    store.update_ticket(t, status=status)
+    journal.save(t, {**journal.read()[t], "due": 0})
+    assert run(env, [])["alerts"][t] == "pending_revision_changed"
+    return t
+
+
+def recover(env, t, revision=None, *, replace=False):
+    worker = Workspace(*env, None, apply=revision is not None)
+    return worker.reconcile_create(t, expect=revision, replace_missing=replace)
+
+
+@pytest.mark.parametrize("absent", [False, True])
+def test_recovery_keeps_completion_and_original_projection(env, absent):
+    store, _, provider, journal = env
+    t = interrupted(env, absent=absent)
+    before = journal.read()
+    preview = recover(env, t)
+    assert preview["action"] == ("replace_missing" if absent else "bind")
+    assert not preview["applied"] and "private text" not in str(preview)
+    assert journal.read() == before and not binding(store.get_ticket(t))[1]
+    revision = preview["revision"]
+    with pytest.raises(Mismatch, match="action_changed"):
+        recover(env, t, revision, replace=not absent)
+    assert journal.read() == before and provider.calls == ["create"]
+    result = recover(env, t, revision, replace=absent)
+    assert result["applied"] and result["number"] == 1
+    assert binding(store.get_ticket(t)) == (REPO, 1)
+    assert store.get_ticket(t).status == "done"
+    assert journal.read()[t]["local"] == ["open", "normal"]
+    assert provider.calls == ["create"] * (1 + absent)
+    assert "private text" not in str(provider.items[REPO, 1])
+    assert "private title" not in str(provider.items[REPO, 1])
+    events = journal.db.execute("SELECT event FROM create_recovery ORDER BY rowid").fetchall()
+    assert events == ([("dispatch",)] if absent else []) + [("bind",), ("resolved",)]
+    with pytest.raises(Mismatch, match="not_pending"):
+        recover(env, t, revision, replace=absent)
+    assert run(env, ["close_remote"])["counts"] == {"close_remote": 1}
+    assert view(provider.items[REPO, 1])["state"] == "completed"
+
+
+def test_replacement_timeout_and_restart_only_allow_readback(env):
+    store, cfg, provider, _ = env
+    t = interrupted(env, absent=True)
+    provider.lost = True
+    with pytest.raises(TimeoutError):
+        recover(env, t, recover(env, t)["revision"], replace=True)
+    item = provider.items.pop((REPO, 1))
+    restarted = (store, cfg, provider, Journal(store.project_dir / "journal.sqlite3"))
+    with pytest.raises(Mismatch, match="readback_only"):
+        recover(restarted, t)
+    provider.items[REPO, 1] = item
+    recover(restarted, t, recover(restarted, t)["revision"])
+    assert provider.calls == ["create", "create"]
+    assert store.get_ticket(t).status == "done"
+
+
+def test_restore_baseline_after_interrupted_store_write(env, monkeypatch):
+    store, _, provider, journal = env
+    t = interrupted(env)
+    original = journal.reconciliation
+
+    def stop_after_binding(*args):
+        if args[3] == "resolved":
+            raise TimeoutError
+        original(*args)
+
+    with monkeypatch.context() as m:
+        m.setattr(journal, "reconciliation", stop_after_binding)
+        with pytest.raises(TimeoutError):
+            recover(env, t, recover(env, t)["revision"])
+    assert binding(store.get_ticket(t)) == (REPO, 1)
+    preview = recover(env, t)
+    assert preview["action"] == "restore_baseline"
+    recover(env, t, preview["revision"])
+    assert provider.calls == ["create"] and journal.read()[t]["managed"]
+
+
+@pytest.mark.parametrize("drift", ["journal", "local", "remote", "pin"])
+def test_stale_recovery_is_read_only(env, drift):
+    store, cfg, provider, journal = env
+    t = interrupted(env)
+    revision = recover(env, t)["revision"]
+    if drift == "local":
+        store.update_ticket(t, description="edited")
+    elif drift == "journal":
+        journal.save(t, {**journal.read()[t], "attempts": 8})
+    elif drift == "pin":
+        cfg["repositories"][REPO]["id"] = 42
+    else:
+        provider.items.clear()
+    before = journal.read()
+    with pytest.raises(Mismatch, match="stale_revision"):
+        recover(env, t, revision)
+    assert journal.read() == before and not binding(store.get_ticket(t))[1]
+    assert provider.calls == ["create"]
+
+
+@pytest.mark.parametrize("problem", ["shared", "excluded", "identity", "edited", "number", "busy"])
+def test_refuse_unsafe_recovery(env, problem):
+    store, _, provider, journal = env
+    t = interrupted(env, status="in_progress" if problem == "busy" else "done")
+    if problem == "shared":
+        create(store, sync={"github": link(REPO, 1)})
+    elif problem == "excluded":
+        store.update_ticket(t, sync={"workspace_local_only": True})
+    elif problem == "identity":
+        provider.valid = set()
+    elif problem == "edited":
+        provider.items[REPO, 1]["title"] = "other"
+    elif problem == "busy":
+        store.update_ticket(t, execution={"state": "running", "assigned_to": "other"})
+    else:
+        journal.save(t, {**journal.read()[t], "n": 9})
+    with pytest.raises(Mismatch):
+        recover(env, t)
+    assert provider.calls == ["create"] and journal.read()[t]["pending"]
+
+
+def test_recovery_journal_cas_and_edit_after_dispatch(env, monkeypatch):
+    store, _, provider, journal = env
+    t = interrupted(env, absent=True)
+    revision = recover(env, t)["revision"]
+    worker = Workspace(*env, None, apply=True)
+    journal.save(t, {**journal.read()[t], "attempts": 6})
+    with pytest.raises(Mismatch, match="journal_changed"):
+        worker.reconcile_create(t, expect=revision, replace_missing=True)
+    original = provider.create
+
+    def racing_create(*args):
+        store.update_ticket(t, priority="high")
+        return original(*args)
+
+    monkeypatch.setattr(provider, "create", racing_create)
+    with pytest.raises(Mismatch, match="local_changed"):
+        recover(env, t, recover(env, t)["revision"], replace=True)
+    assert not binding(store.get_ticket(t))[1]
+    recover(env, t, recover(env, t)["revision"])
+    assert provider.calls == ["create", "create"]
+    assert store.get_ticket(t).priority == "high"
+
+
+def test_recovery_search_rejects_ambiguous_or_incomplete_pages(monkeypatch):
+    from planfile.sync import workspace_github as github
+
+    transport = github.GitHub.__new__(github.GitHub)
+    transport.owner = 1
+    monkeypatch.setattr(transport, "endpoint", lambda _: "issues")
+    item = {
+        "number": 1,
+        "id": 3,
+        "url": "url",
+        "state": "open",
+        "user": {"id": 1},
+        "body": "marker",
+        "title": "[PLF-42]",
+    }
+    prs = [{"pull_request": {}}] * 100
+    for pages, cause in [
+        ([prs, [item, item]], "duplicate_marker"),
+        ([[{**item, "user": {"id": 2}}]], "marker_author"),
+        ([[{**item, "body": ""}]], "possible_edited_issue"),
+        ([prs] * 100, "incomplete_search"),
+        ([{}], "incomplete_search"),
+    ]:
+        monkeypatch.setattr(github, "api", Mock(side_effect=pages))
+        with pytest.raises(Mismatch, match=cause):
+            transport.find(REPO, "marker", ticket="PLF-42")
+
+
+def test_recovery_cli_isolated_from_scheduled_work(env, monkeypatch, capsys):
+    import json
+    import sys
+
+    from planfile.sync import workspace
+
+    pytest.importorskip("urireactor.planfile_sync")
+    store, cfg, provider, journal = env
+    t = interrupted(env, absent=True)
+    other = create(store)
+    folder = store.base_dir / "sync"
+    (folder / "workspace.json").write_text(json.dumps(cfg))
+    heartbeat = folder / "workspace-status.json"
+    heartbeat.write_text("unchanged")
+    Journal(folder / "workspace.sqlite3").save(t, journal.read()[t])
+    monkeypatch.setattr(workspace, "GitHub", lambda _: provider)
+    monkeypatch.setattr(workspace, "Store", lambda _: store)
+    cmd = ["workspace", str(store.project_dir)]
+    for flags in [
+        ["--replace-missing", "--apply"],
+        ["--expect-revision", "test"],
+        ["--reconcile-create", t, "--apply"],
+        ["--reconcile-create", t, "--replace-missing"],
+        ["--reconcile-create", "bad"],
+    ]:
+        monkeypatch.setattr(sys, "argv", cmd + flags)
+        with pytest.raises(SystemExit) as exc:
+            workspace.main()
+        assert exc.value.code == 2
+    capsys.readouterr()
+    cmd += ["--reconcile-create", t]
+    monkeypatch.setattr(sys, "argv", cmd)
+    assert workspace.main() == 0
+    preview = json.loads(capsys.readouterr().out)
+    assert not preview["applied"] and provider.calls == ["create"]
+    flags = ["--apply", "--replace-missing", "--expect-revision", preview["revision"]]
+    monkeypatch.setattr(sys, "argv", cmd + flags)
+    assert workspace.main() == 0
+    assert json.loads(capsys.readouterr().out)["applied"]
+    assert provider.calls == ["create", "create"]
+    assert heartbeat.read_text() == "unchanged"
+    assert not binding(store.get_ticket(other.id))[1]
+    assert workspace.main() == 2

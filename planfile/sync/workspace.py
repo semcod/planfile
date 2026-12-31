@@ -10,6 +10,7 @@ planfile-workspace label. Never import an executor or permissions from an issue.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -97,6 +98,23 @@ class Journal:
     def save(self, key, data):
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO jobs VALUES (?,?)", (key, json.dumps(data)))
+
+    def reconciliation(self, ticket, revision, before, event, after):
+        """One locked CAS for the audit record and the job transition."""
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            row = self.db.execute("SELECT data FROM jobs WHERE ticket=?", (ticket,)).fetchone()
+            checked(row and json.loads(row[0]) == before, "journal_changed")
+            self.db.execute(
+                "CREATE TABLE IF NOT EXISTS create_recovery "
+                "(ticket TEXT, revision TEXT, event TEXT, occurred INTEGER, prior TEXT, "
+                "PRIMARY KEY(ticket, revision, event))"
+            )
+            self.db.execute(
+                "INSERT INTO create_recovery VALUES (?,?,?,?,?)",
+                (ticket, revision, event, int(time.time()), row[0]),
+            )
+            self.db.execute("UPDATE jobs SET data=? WHERE ticket=?", (json.dumps(after), ticket))
 
 
 class Workspace:
@@ -196,6 +214,149 @@ class Workspace:
             },
         )
         self.alerts[t] = code
+
+    def _pending_create(self, ticket):
+        job = self.jobs.get(ticket, {})
+        checked(
+            re.fullmatch(r"PLF-[0-9]+", ticket)
+            and job.get("pending") is True
+            and not job.get("remote")
+            and not job.get("node"),
+            "not_pending",
+        )
+        rows = self.rows()
+        row = rows.get(ticket)
+        checked(
+            row and row.get("id", ticket) == ticket and not excluded(row), "missing_or_excluded"
+        )
+        self.current(ticket, row)
+        repo, number = route(row, self.config)
+        checked(
+            job.get("repo") == repo and ticket not in self.config.get("bindings", {}),
+            "changed_binding",
+        )
+        known = job.get("n")
+        checked(known is None or (type(known) is int and known > 0), "invalid_number")
+        checked(not number or number == known, "changed_binding")
+        checked(
+            not row.get("external_id") or (number and str(number) == str(row["external_id"])),
+            "changed_binding",
+        )
+        execution = row.get("execution") or {}
+        checked(
+            not (
+                execution.get("assigned_to")
+                or execution.get("lease_expires_at")
+                or execution.get("state") in {"claimed", "running"}
+            ),
+            "busy",
+        )
+        checked(row["status"] in ACTIVE | TERMINAL and self.budget > 0, "invalid_recovery")
+        old = job.get("local")
+        checked(isinstance(old, list) and len(old) == 2 and old[0] in ACTIVE, "invalid_original")
+        marker = f"<!-- planfile:deduplication-key={repo}:{self.identity}:{ticket} -->"
+        payload = projection(ticket, {"status": old[0], "priority": old[1]}, marker)
+        self.provider.snapshot({repo: set()})
+        checked(repo in self.provider.valid, "provider_identity")
+        remote = self.provider.find(repo, marker, ticket=ticket)
+        if remote:
+            n = remote["number"]
+            checked(
+                type(n) is int
+                and n > 0
+                and job.get("n") in (None, n)
+                and not any(k != ticket and binding(v) == (repo, n) for k, v in rows.items())
+                and link(repo, n)["key"] not in self.config.get("bindings", {}).values(),
+                "changed_binding",
+            )
+            self._verify_create(repo, remote, payload)
+        else:
+            checked(not number and not job.get("n") and not job.get("replacement"), "readback_only")
+        return row, job, repo, remote, payload, marker
+
+    def _verify_create(self, repo, remote, payload):
+        n = remote["number"]
+        checked(
+            type(n) is int
+            and n > 0
+            and remote.get("node")
+            and remote["url"] == link(repo, n)["url"]
+            and remote["state"] == "open"
+            and remote["revision"]
+            == view({"id": "check", "number": 0, "url": "", "state": "open", **payload})["revision"]
+            and view(self.provider.read(repo, n)) == remote,
+            "creation_readback",
+        )
+
+    def reconcile_create(self, ticket, *, expect=None, replace_missing=False):
+        """Explicit, single-ticket operation. Scheduled runs never enter here."""
+        row, job, repo, remote, payload, marker = self._pending_create(ticket)
+        pin = self.config["repositories"][repo]
+        bound = binding(row)[1]
+        evidence = [self.identity, self.config.get("account"), repo, pin, ticket, row, job, remote]
+        revision = hashlib.sha256(
+            json.dumps(evidence, sort_keys=True, default=str).encode()
+        ).hexdigest()
+        action = "restore_baseline" if bound else "bind" if remote else "replace_missing"
+        report = {
+            "ticket": ticket,
+            "repository": repo,
+            "repository_id": pin["id"],
+            "revision": revision,
+            "action": action,
+            "number": remote["number"] if remote else None,
+            "applied": False,
+            "alerts": {},
+        }
+        if not self.apply:
+            return report
+        checked(expect == revision, "stale_revision")
+        checked((remote is None) == replace_missing, "action_changed")
+        self.current(ticket, row)
+        if remote is None:
+            checked(self.provider.find(repo, marker, ticket=ticket) is None, "marker_changed")
+            self.current(ticket, row)
+            # One explicit replacement at most. A lost reply permits readback only.
+            reserved = {**job, "replacement": revision}
+            self.journal.reconciliation(ticket, revision, job, "dispatch", reserved)
+            self.jobs[ticket] = job = reserved
+            remote = self.provider.create(repo, payload)
+            self._verify_create(repo, remote, payload)
+        n = remote["number"]
+        checked(
+            self.provider.find(repo, marker, ticket=ticket) == remote,
+            "marker_changed",
+        )
+        checked(
+            not any(k != ticket and binding(v) == (repo, n) for k, v in self.rows().items()),
+            "shared_issue",
+        )
+        self.current(ticket, row)
+        if not bound:
+            reserved = {**job, "n": n}
+            self.journal.reconciliation(ticket, revision, job, "bind", reserved)
+            self.jobs[ticket] = job = reserved
+            self.change(
+                ticket,
+                row,
+                "Reconciled workspace issue " + revision,
+                sync={**(row.get("sync") or {}), "github": link(repo, n)},
+                backend="github",
+                external_id=str(n),
+            )
+        # This is the issue's original projection. The normal policy observes any
+        # subsequent local change (including completion) on the next timer tick.
+        after = {
+            "repo": repo,
+            "n": n,
+            "node": remote["node"],
+            "local": job["local"],
+            "remote": remote,
+            "managed": True,
+        }
+        self.journal.reconciliation(ticket, revision, job, "resolved", after)
+        self.jobs[ticket] = after
+        return {**report, "number": n, "applied": True}
 
     def read_priority(self, t, row, marker, remote, repo):
         # Only accept a change to the bounded priority field. A free-text
@@ -477,7 +638,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--reconcile-create", metavar="TICKET")
+    parser.add_argument("--expect-revision")
+    parser.add_argument("--replace-missing", action="store_true")
     args = parser.parse_args()
+    if args.reconcile_create is not None:
+        if not re.fullmatch(r"PLF-[0-9]+", args.reconcile_create):
+            parser.error("invalid ticket")
+        if args.apply != bool(args.expect_revision) or (args.replace_missing and not args.apply):
+            parser.error("applying recovery requires --expect-revision from a preview")
+    elif args.expect_revision is not None or args.replace_missing:
+        parser.error("recovery options require --reconcile-create")
     os.umask(0o077)
     root = args.root.resolve()
     folder = root / ".planfile" / "sync"
@@ -501,11 +672,20 @@ def main():
             worker = Workspace(
                 Store(root), config, GitHub(config), journal, planfile_sync, apply=args.apply
             )
-            report = worker.run()
+            if args.reconcile_create:
+                report = worker.reconcile_create(
+                    args.reconcile_create,
+                    expect=args.expect_revision,
+                    replace_missing=args.replace_missing,
+                )
+            else:
+                report = worker.run()
+        except Mismatch as exc:
+            report = {"alerts": {args.reconcile_create or "workspace": str(exc)}}
         except Exception as exc:
             report = {"alerts": {"workspace": type(exc).__name__}}
         report["heartbeat"] = int(time.time())
-        if args.apply:
+        if args.apply and not args.reconcile_create:
             _atomic_write_text(folder / "workspace-status.json", json.dumps(report, indent=2))
         print(json.dumps(report))
         return 2 if report["alerts"] else 0
