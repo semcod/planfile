@@ -15,10 +15,13 @@ No network work is done while the request is being handled.  The API schedules
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger(__name__)
+
+_ERROR_CODE_RE = re.compile(r"[A-Za-z0-9_]{1,80}")
 
 _INGEST_LABEL_PREFIXES = (
     "external-key:",
@@ -109,6 +112,19 @@ def _configured_backend(config: Any, integration: str, ticket: Any):
     return config.get_integration_backend(integration)
 
 
+def _auto_sync_error_code(exc: Exception) -> str:
+    """Return a safe diagnostic code for retry logs without leaking raw messages."""
+    if isinstance(exc, ValueError):
+        from planfile.sync.github_token import MISSING_GITHUB_AUTH_MESSAGE
+
+        message = str(exc).strip()
+        if message == MISSING_GITHUB_AUTH_MESSAGE:
+            return "github_token_missing"
+        if _ERROR_CODE_RE.fullmatch(message):
+            return message
+    return type(exc).__name__[:80]
+
+
 def _sync_one(
     *,
     pf: Any,
@@ -141,10 +157,11 @@ def _sync_one(
             backend, [(str(ticket.id), payload)], False, pf.store, integration
         )
     except Exception as exc:  # a provider failure must not erase the local ticket
+        error_code = _auto_sync_error_code(exc)
         entry["state"] = "failed"
-        entry["error"] = type(exc).__name__
+        entry["error"] = error_code
         if queue is not None and job is not None:
-            queue.finish(job, error=type(exc).__name__[:80], retry_after=retry_hint(exc))
+            queue.finish(job, error=error_code, retry_after=retry_hint(exc))
         return entry
 
     if outcome.failed:
