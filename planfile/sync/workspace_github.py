@@ -134,14 +134,23 @@ class GitHub:
         )
         return path + "/issues"
 
-    def find(self, repo, marker):
+    def find(self, repo, marker, *, ticket=None):
         path = self.endpoint(repo)
         found = []
         # A truncated search is not proof of absence.
         for page in range(1, 101):
             rows = api(f"{path}?state=all&per_page=100&page={page}&sort=created&direction=asc")
+            checked(isinstance(rows, list), "incomplete_search")
             for row in rows:
-                if "pull_request" not in row and marker in (row["body"] or ""):
+                if "pull_request" in row:
+                    continue
+                body = row["body"] or ""
+                if ticket and marker not in body:
+                    checked(
+                        f"[{ticket}]" not in row["title"] and f"`{ticket}`" not in body,
+                        "possible_edited_issue",
+                    )
+                if marker in body:
                     checked(row["user"]["id"] == self.owner, "marker_author")
                     found.append(view(row))
             if len(rows) < 100:
