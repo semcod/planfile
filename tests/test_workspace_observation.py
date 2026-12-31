@@ -188,12 +188,12 @@ class WorkspaceObservationTests(unittest.TestCase):
         res_missing = observe_ticket(self.store, self.config, FakeProvider(), "PLF-12")
         self.assertEqual(res_missing["verdict"], "missing_mapping")
 
-        err = subprocess.TimeoutExpired(cmd=["gh", "api", "token=SECRET_TOKEN"], timeout=40)
+        err = subprocess.TimeoutExpired(cmd=["gh", "api", "synthetic-arg-must-not-leak"], timeout=40)
         provider = FakeProvider({(REPO, 20): err})
         res_down = observe_ticket(self.store, self.config, provider, "PLF-13")
         self.assertEqual(res_down["verdict"], "read_unavailable")
         self.assertTrue(res_down["transient"])
-        self.assertNotIn("SECRET_TOKEN", json.dumps(res_down))
+        self.assertNotIn("synthetic-arg-must-not-leak", json.dumps(res_down))
 
 
 if __name__ == "__main__":
