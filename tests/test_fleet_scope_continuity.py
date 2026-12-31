@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from unittest.mock import patch
 
@@ -143,19 +142,25 @@ def test_explicit_operational_store_is_read_without_bootstrap(tmp_path):
 
 
 @pytest.fixture
-def lock_directory():
-    """Take every permission from a directory for one test; root would still read it."""
-    if os.geteuid() == 0:
-        pytest.skip("root reads every directory")
+def lock_directory(monkeypatch):
+    """Refuse access inside a directory, as the kernel does without r-x; works for root too."""
     locked: list[Path] = []
 
-    def lock(path: Path) -> None:
-        path.chmod(0)
-        locked.append(path)
+    def refuse(name: str, own: bool) -> None:
+        original = getattr(Path, name)
 
-    yield lock
-    for path in locked:
-        path.chmod(0o700)
+        def guarded(self, *args, **kwargs):
+            if any(d in self.parents or (own and self == d) for d in locked):
+                raise PermissionError(13, "Permission denied", str(self))
+            return original(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, name, guarded)
+
+    for name in ("is_symlink", "is_dir", "is_file", "exists", "stat", "open", "read_text", "read_bytes"):
+        refuse(name, own=False)
+    for name in ("iterdir", "glob", "rglob"):
+        refuse(name, own=True)
+    return locked.append
 
 
 def test_unreadable_directory_is_a_gap_and_not_a_failed_audit(tmp_path, lock_directory):
