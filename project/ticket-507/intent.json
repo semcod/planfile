@@ -1,0 +1,26 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-507",
+  "summary": "Read github.state.yaml ticket_map in fleet-audit (PLF-26212)",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-507/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/groups/sync/fleet_audit.py",
+    "tests/test_fleet_audit_state_map.py",
+    "tests/test_fleet_scope_continuity.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}
