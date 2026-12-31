@@ -83,6 +83,33 @@ def projection(ticket, row, marker):
     }
 
 
+def _terminal_projection_matches(ticket, row, marker, repo, n, job, remote):
+    """Prove that only the state of this generated open issue has changed."""
+    reason = {"done": "completed", "canceled": "not_planned"}.get(row["status"])
+    if not reason or not remote or remote["state"] != reason:
+        return False
+    old = job.get("local")
+    node = job.get("node")
+    if not (
+        job.get("managed") is True
+        and job.get("repo") == repo
+        and n
+        and job.get("n") == n
+        and isinstance(node, str)
+        and node
+        and isinstance(old, list)
+        and len(old) == 2
+        and old[0] in ACTIVE
+        and old[1] == row["priority"]
+    ):
+        return False
+    payload = projection(ticket, {"status": old[0], "priority": old[1]}, marker)
+    original = view(
+        {"id": node, "number": n, "url": link(repo, n)["url"], "state": "open", **payload}
+    )
+    return job.get("remote") == original and remote == {**original, "state": reason}
+
+
 class Journal:
     def __init__(self, path):
         self.db = sqlite3.connect(path)
@@ -441,6 +468,14 @@ class Workspace:
             or execution.get("state") in {"claimed", "running"}
         )
         managed = job.get("managed", False)
+        # Older URIReactor policies keep their original conflict behavior.
+        evidence = {}
+        if (
+            not (shared or pending or busy)
+            and hasattr(self.policy.Observation, "terminal_projection_matches")
+            and _terminal_projection_matches(t, row, marker, repo, n, job, remote)
+        ):
+            evidence["terminal_projection_matches"] = True
         action = self.policy.decide(
             self.policy.Observation(
                 status=row["status"],
@@ -454,6 +489,7 @@ class Workspace:
                 remote_changed=bool(previous and previous != remote),
                 managed=managed or pending,
                 busy=busy,
+                **evidence,
             )
         )
         self.counts[action] += 1
@@ -461,6 +497,11 @@ class Workspace:
             self.fail(t, job, action)
             return
         if action == "observe":
+            if evidence and self.apply:
+                # The policy permits a fresh baseline only. Keep the prior
+                # journal entry if another writer moved either side.
+                checked(view(self.provider.read(repo, n)) == remote, "terminal_issue_changed")
+                self.current(t, row)
             # Never overwrite human edits to a generated issue on a later pass.
             if previous and remote["revision"] != previous["revision"]:
                 changed = None
