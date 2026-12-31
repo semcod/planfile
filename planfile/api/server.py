@@ -783,13 +783,33 @@ COMPLETION_RECEIPT_SCHEMA = "subactor.completion-receipt.v1"
 PROCESS_ENVELOPE_SCHEMA = "subactor.process-envelope.v2"
 
 
-def _requires_completion_receipt(ticket) -> bool:
-    labels = set(ticket.labels or [])
-    manifest = ticket.inputs.process_manifest if ticket.inputs else None
+def _is_enveloped(labels, manifest) -> bool:
     return (
-        "process-envelope:v2" in labels
+        "process-envelope:v2" in set(labels or [])
         or (isinstance(manifest, dict) and manifest.get("schema") == PROCESS_ENVELOPE_SCHEMA)
     )
+
+
+def _requires_completion_receipt(ticket) -> bool:
+    return _is_enveloped(ticket.labels, ticket.inputs.process_manifest if ticket.inputs else None)
+
+
+def _guard_envelope_removal(current, updates: dict[str, Any]) -> None:
+    """Keep a generic update from releasing a ticket from its process envelope.
+
+    ``updates`` are the values about to be stored. Correcting the manifest is
+    allowed; without this rule one update could drop the envelope and the next
+    one close the ticket without a receipt.
+    """
+    if not _requires_completion_receipt(current):
+        return
+    labels = updates["labels"] if updates.get("labels") is not None else current.labels
+    manifest = current.inputs.process_manifest if current.inputs else None
+    if updates.get("inputs") is not None:
+        inputs = updates["inputs"]
+        manifest = inputs.get("process_manifest") if isinstance(inputs, dict) else None
+    if not _is_enveloped(labels, manifest):
+        raise HTTPException(409, "process_envelope_removal_refused")
 
 
 def _guard_governed_completion(current, status, outputs: TicketOutputs | None = None) -> None:
@@ -812,6 +832,7 @@ def _guard_command_update(pf, ticket_id: str, updates: dict[str, Any]) -> None:
     current = pf.get_ticket(ticket_id, repair_index=False)
     if current:
         _guard_governed_completion(current, updates.get("status"))
+        _guard_envelope_removal(current, updates)
 
 
 def _require_governed_history_metadata(ticket, actor: str | None, reason: str | None) -> None:
@@ -2336,6 +2357,7 @@ def _update_ticket_atomic(pf, ticket_id: str, body: TicketUpdate) -> tuple[Ticke
                 children=body.children,
             )
         updates = _merged_ticket_updates(body, current)
+        _guard_envelope_removal(current, updates)
         if body.status is not None and str(body.status) != str(current.status.value):
             updates["actor"] = body.actor or "unknown:api"
             updates["reason"] = (
@@ -2379,6 +2401,7 @@ def _update_ticket_atomic(pf, ticket_id: str, body: TicketUpdate) -> tuple[Ticke
                 lock_held=True,
             )
         updates = _merged_ticket_updates(body, current)
+        _guard_envelope_removal(current, updates)
         if body.status is not None and str(body.status) != str(current.status.value):
             updates["actor"] = body.actor or "unknown:api"
             updates["reason"] = (
