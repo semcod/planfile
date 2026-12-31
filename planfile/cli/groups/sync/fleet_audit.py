@@ -13,10 +13,13 @@ import yaml
 
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 TICKET_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
+NUMERIC_ID = re.compile(r"[1-9][0-9]*")
+REPO_KEY = re.compile(r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([1-9][0-9]*)")
 ACTIVE = frozenset({"open", "in_progress", "review", "blocked", "todo", "backlog", "active", "doing"})
 HISTORY_PREFIXES = ("history-", "archive-")
 PRUNE = frozenset({"archives", "archive", "fixtures", "examples", "node_modules", "vendor", "__pycache__", "worktrees"})
 MAX_FILE_BYTES = 16 * 1024 * 1024
+REFERENCE_VERIFICATION_LEVELS = ("NONE", "UNVERIFIED_REMOTE", "CONFLICT", "INDEPENDENTLY_VERIFIED")
 
 
 def integration_reason(ticket: dict[str, Any], integration: str) -> str:
@@ -35,6 +38,113 @@ def _slug(value: Any) -> str | None:
     if isinstance(value, str) and REPO.fullmatch(value) and all(x not in {".", ".."} for x in value.split("/")):
         return value.lower()
     return None
+
+
+def _numeric_id(value: Any) -> str | None:
+    """Return a normalized positive integer string, rejecting booleans and non-digits."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return str(value) if value > 0 else None
+    if isinstance(value, str):
+        text = value.strip()
+        return text if NUMERIC_ID.fullmatch(text) else None
+    return None
+
+
+def _canonical_store_identity(store: Path) -> str:
+    """Derive non-secret 16-char store identity matching SyncState.store_identity."""
+    receipt_path = store / "operational-receipt.json"
+    canonical = store.resolve()
+    try:
+        if not receipt_path.is_symlink() and receipt_path.is_file() and receipt_path.stat().st_size <= MAX_FILE_BYTES:
+            data = json.loads(receipt_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                raw = data.get("canonical_planfile_dir")
+                if isinstance(raw, str) and raw.strip():
+                    canonical = Path(raw).resolve()
+    except (OSError, ValueError, UnicodeError):
+        pass
+    return hashlib.sha256(str(canonical).encode("utf-8")).hexdigest()[:16]
+
+
+def _read_github_state(store: Path) -> dict[str, Any]:
+    """Read sync/github.state.yaml without initializing locks or mutating the store."""
+    state_path = store / "sync" / "github.state.yaml"
+    base: dict[str, Any] = {
+        "status": "absent",
+        "schema": None,
+        "repository": None,
+        "repository_aliases": (),
+        "repository_invalid": False,
+        "repository_id": None,
+        "repository_id_status": "missing",
+        "ticket_map": {},
+        "invalid_map_entries": set(),
+    }
+    try:
+        if state_path.is_symlink():
+            return {**base, "status": "unreadable"}
+        if not state_path.exists():
+            return base
+        data = _safe_yaml(state_path)
+    except (OSError, ValueError, UnicodeError, yaml.YAMLError):
+        return {**base, "status": "unreadable"}
+
+    raw_repo = data.get("repository")
+    repo_slug = _slug(raw_repo) if raw_repo is not None else None
+    repo_invalid = raw_repo is not None and repo_slug is None
+
+    raw_repo_id = data.get("repository_id")
+    if raw_repo_id is None:
+        repo_id = None
+        repo_id_status = "missing"
+    else:
+        repo_id = _numeric_id(raw_repo_id)
+        repo_id_status = "valid" if repo_id is not None else "invalid"
+
+    aliases: list[str] = []
+    raw_aliases = data.get("repository_aliases")
+    if isinstance(raw_aliases, list):
+        for item in raw_aliases[:16]:
+            slug = _slug(item)
+            if slug and slug not in aliases:
+                aliases.append(slug)
+
+    raw_map = data.get("ticket_map")
+    ticket_map: dict[str, str] = {}
+    invalid_entries: set[str] = set()
+    if raw_map is not None:
+        if not isinstance(raw_map, dict):
+            return {
+                **base,
+                "status": "invalid",
+                "schema": str(data["schema"]) if isinstance(data.get("schema"), str) else None,
+                "repository": repo_slug,
+                "repository_aliases": tuple(aliases),
+                "repository_invalid": repo_invalid,
+                "repository_id": repo_id,
+                "repository_id_status": repo_id_status,
+            }
+        for key, value in raw_map.items():
+            ident = str(key)
+            ref = _numeric_id(value)
+            if ref is None:
+                invalid_entries.add(ident)
+            else:
+                ticket_map[ident] = ref
+
+    return {
+        "status": "ok",
+        "schema": str(data["schema"]) if isinstance(data.get("schema"), str) else None,
+        "repository": repo_slug,
+        "repository_aliases": tuple(aliases),
+        "repository_invalid": repo_invalid,
+        "repository_id": repo_id,
+        "repository_id_status": repo_id_status,
+        "ticket_map": ticket_map,
+        "invalid_map_entries": invalid_entries,
+    }
 
 
 def _safe_yaml(path: Path) -> dict[str, Any]:
@@ -152,12 +262,34 @@ def _store_observation(root: Path, project: Path, store: Path, *, explicit: bool
     is_git = (project / ".git").is_dir()
     aggregate = (project == root and not is_git) or (not is_git and not explicit)
     repo, config_status = _target_config(project, store)
+    store_identity = _canonical_store_identity(store)
+    gh_state = _read_github_state(store)
+    allowed_state_repos = {
+        r for r in (gh_state["repository"], *gh_state["repository_aliases"]) if r
+    }
+    state_config_conflict = bool(
+        not aggregate
+        and gh_state["status"] == "ok"
+        and repo
+        and allowed_state_repos
+        and repo not in allowed_state_repos
+    )
     result: dict[str, Any] = {
         "store_locator": output_locator,
+        "store_identity": store_identity,
         "local_locator_sha256": local_digest,
         "scope": "explicit_operational" if explicit else "root" if project == root else "git_repository" if is_git else "container_or_non_git",
         "target_config": config_status,
         "configured_repository": repo,
+        "github_state": {
+            "status": gh_state["status"],
+            "schema": gh_state["schema"],
+            "repository": gh_state["repository"],
+            "repository_id": gh_state["repository_id"],
+            "repository_id_status": gh_state["repository_id_status"],
+            "mapped_tickets": len(gh_state["ticket_map"]),
+            "invalid_map_entries": len(gh_state["invalid_map_entries"]),
+        },
         "read_only": True,
         "execute_allowed": False,
         "tickets": [],
@@ -165,6 +297,12 @@ def _store_observation(root: Path, project: Path, store: Path, *, explicit: bool
     }
     sources, excluded = _ticket_sources(store)
     counts: Counter[str] = Counter({"historical_or_symlink_sources_excluded": excluded})
+    if gh_state["status"] in {"unreadable", "invalid"}:
+        counts[f"github_state_{gh_state['status']}"] += 1
+    if gh_state["repository_id_status"] == "invalid":
+        counts["state_repository_id_invalid"] += 1
+    if state_config_conflict:
+        counts["state_config_repository_conflict"] += 1
     records: dict[str, dict[str, Any]] = {}
     seen: set[str] = set()
     duplicates: set[str] = set()
@@ -197,21 +335,130 @@ def _store_observation(root: Path, project: Path, store: Path, *, explicit: bool
             target, target_status = None, "ticket_id_conflict"
         gh = ticket.get("sync")
         mapping = gh.get("github") if isinstance(gh, dict) else None
-        raw_ref = mapping.get("id") or mapping.get("issue") if isinstance(mapping, dict) else None
-        ref = str(raw_ref) if raw_ref is not None and str(raw_ref).isdigit() else None
+        workspace_local_only = bool(isinstance(mapping, dict) and mapping.get("workspace_local_only") is True)
+        if workspace_local_only:
+            counts["workspace_local_only"] += 1
+        ticket_ref_repo: str | None = None
+        ticket_ref: str | None = None
+        if isinstance(mapping, dict):
+            ticket_ref = _numeric_id(mapping.get("id") or mapping.get("issue"))
+            ticket_ref_repo = _slug(mapping.get("repository") or mapping.get("repo"))
+            raw_key = mapping.get("key")
+            if isinstance(raw_key, str):
+                m_key = REPO_KEY.fullmatch(raw_key.strip())
+                if m_key:
+                    if ticket_ref_repo is None:
+                        ticket_ref_repo = _slug(m_key.group(1))
+                    if ticket_ref is None:
+                        ticket_ref = m_key.group(2)
+        state_ref = gh_state["ticket_map"].get(ident)
+        state_entry_invalid = ident in gh_state["invalid_map_entries"]
+        state_repo_conflict = bool(
+            gh_state["status"] == "ok"
+            and allowed_state_repos
+            and (
+                state_config_conflict
+                or (target and target not in allowed_state_repos)
+                or (ticket_ref_repo and ticket_ref_repo not in allowed_state_repos)
+            )
+        )
+        state_id_invalid = gh_state["repository_id_status"] == "invalid" or gh_state["repository_invalid"]
+
+        # Classify local link vs conflict vs missing without ever claiming remote verification.
+        ref: str | None = None
+        reference_source = "none"
+        local_link_kind = "none"
+        reference_status = "NONE"
+        if ticket_ref and state_ref:
+            reference_source = "ticket_and_state_map"
+            if ticket_ref != state_ref:
+                ref = None
+                reference_status = "CONFLICT"
+                local_link_kind = "issue_id_conflict"
+            elif state_repo_conflict or state_id_invalid or ident in duplicates:
+                ref = state_ref
+                reference_status = "CONFLICT"
+                local_link_kind = "state_repository_conflict" if state_repo_conflict else "state_identity_conflict"
+            else:
+                ref = ticket_ref
+                reference_status = "UNVERIFIED_REMOTE"
+                local_link_kind = "matched_local_sources"
+        elif ticket_ref:
+            ref = ticket_ref
+            reference_source = "ticket"
+            if state_entry_invalid:
+                reference_status = "CONFLICT"
+                local_link_kind = "invalid_state_map_entry"
+            elif ticket_ref_repo and target and ticket_ref_repo != target:
+                reference_status = "CONFLICT"
+                local_link_kind = "ticket_repository_conflict"
+            else:
+                reference_status = "UNVERIFIED_REMOTE"
+                local_link_kind = "ticket_field_only"
+        elif state_ref:
+            ref = state_ref
+            reference_source = "github_state_map"
+            if state_repo_conflict or state_id_invalid or ident in duplicates:
+                reference_status = "CONFLICT"
+                local_link_kind = "state_repository_conflict" if state_repo_conflict else "state_identity_conflict"
+                if state_repo_conflict:
+                    target_status = "state_repository_conflict"
+            else:
+                reference_status = "UNVERIFIED_REMOTE"
+                local_link_kind = "state_map_only"
+                if target is None and not aggregate and gh_state["repository"]:
+                    target = gh_state["repository"]
+                    target_status = "state_repository_unverified"
+        elif state_entry_invalid:
+            reference_source = "github_state_map"
+            reference_status = "CONFLICT"
+            local_link_kind = "invalid_state_map_entry"
+
         # This is a local reference claim, not a remote receipt.
         decision = "HOLD"
         counts[integration] += 1
         counts[target_status] += 1
-        if ref:
+        if reference_status == "UNVERIFIED_REMOTE" and ref:
             counts["existing_reference_local_only"] += 1
-        if integration == "explicit_integration" and target and ident not in duplicates and target_status.endswith("_unverified") and not ref:
+            if reference_source == "github_state_map":
+                counts["existing_reference_from_state_map_only"] += 1
+            elif reference_source == "ticket_and_state_map":
+                counts["existing_reference_matched_sources"] += 1
+        elif reference_status == "CONFLICT":
+            counts["existing_reference_conflict"] += 1
+        elif reference_status == "NONE":
+            counts["missing_local_reference"] += 1
+        if (
+            integration == "explicit_integration"
+            and target
+            and ident not in duplicates
+            and target_status.endswith("_unverified")
+            and not ref
+            and not workspace_local_only
+            and reference_status == "NONE"
+        ):
             counts["candidate_requires_authorized_readback"] += 1
         public_id = ident if TICKET_ID.fullmatch(ident) else "sha256:"+hashlib.sha256(ident.encode()).hexdigest()
-        result["tickets"].append({"ticket_id":public_id,"ticket_status":status,"integration_status":integration,
-                                  "repository_candidate":target,"repository_status":target_status,
-                                  "local_issue_reference":ref,"reference_status":"UNVERIFIED_REMOTE" if ref else "NONE",
-                                  "disposition":decision,"execution_allowed":False})
+        result["tickets"].append({
+            "ticket_id": public_id,
+            "ticket_status": status,
+            "integration_status": integration,
+            "repository_candidate": target,
+            "repository_status": target_status,
+            "repository_id": gh_state["repository_id"],
+            "repository_id_status": gh_state["repository_id_status"],
+            "store_identity": store_identity,
+            "workspace_local_only": workspace_local_only,
+            "local_issue_reference": ref,
+            "ticket_issue_reference": ticket_ref,
+            "state_issue_reference": state_ref,
+            "reference_source": reference_source,
+            "local_link_kind": local_link_kind,
+            "reference_status": reference_status,
+            "duplicate_creation_proposed": False,
+            "disposition": decision,
+            "execution_allowed": False,
+        })
     result["counts"] = dict(sorted(counts.items()))
     return result
 
@@ -284,6 +531,7 @@ def audit_fleet_stores(root: Path, max_depth: int = 5, extra_stores: list[Path] 
         aggregate.update(item["counts"])
     return {"schema":"planfile.fleet-audit/v1-proposal","status":"OBSERVATION_ONLY",
             "production_gate":"HOLD","execution_allowed":False,"remote_reads":0,"remote_writes":0,
+            "reference_verification_levels":list(REFERENCE_VERIFICATION_LEVELS),"duplicate_proposals":0,
             "stores":len(stores),"visited_directories":visited,"scan_complete_within_declared_bounds":not queue and not pruned["unreadable_directory"] and not pruned["unreadable_store"] and not pruned["explicit_store_unreadable"] and not aggregate["unreadable_sources"],
             "scope_limitations":dict(pruned),"counts":dict(sorted(aggregate.items())),"store_observations":stores}
 
