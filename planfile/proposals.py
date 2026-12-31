@@ -96,7 +96,7 @@ def admit(
         name = kwargs.pop("name")
         kwargs["labels"] = _labels(proposal, ready)
         ticket, created = planfile.create_ticket_deduplicated(
-            name, dedupe_key=proposal.dedupe_key, **kwargs)
+            name, dedupe_key=proposal.dedupe_key, reject_ambiguous=True, **kwargs)
         receipts.append({"proposal_id": proposal.proposal_id,
                          "proposal_hash": proposal.proposal_hash,
                          "dedupe_key": proposal.dedupe_key,

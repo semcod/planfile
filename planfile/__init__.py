@@ -157,6 +157,7 @@ class Planfile:
         """Atomically create or reuse a live key, optionally appending an occurrence note."""
         dedupe_key = kwargs.pop("dedupe_key", None)
         dedupe_note = kwargs.pop("dedupe_note", None)
+        reject_ambiguous = bool(kwargs.pop("reject_ambiguous", False))
         if dedupe_note is not None and not isinstance(dedupe_note, str):
             raise ValueError("dedupe_note must be a string")
         labels = list(kwargs.pop("labels", None) or [])
@@ -179,6 +180,9 @@ class Planfile:
         with self.store.deduplication_lock(dedupe_label) as live:
             if dedupe_label:
                 if live:
+                    if reject_ambiguous and len(live) > 1:
+                        matched = ",".join(sorted(str(record.get("id") or "") for record in live))
+                        raise ValueError(f"ambiguous_dedupe_key:{dedupe_label}:{matched}")
                     oldest = min(live, key=lambda record: str(record.get("created_at") or ""))
                     # Rebuilding a stale projection here would decode every archive
                     # while holding mutation_lock. Use the durable-source fallback.
