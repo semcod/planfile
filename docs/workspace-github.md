@@ -49,3 +49,51 @@ Inspect `.planfile/sync/workspace-status.json` after applying. Monitor the
 `heartbeat` Unix timestamp as well as `alerts`. Exit code 2 can indicate a
 reconciliation alert or a command-line error. If startup fails, the previous
 status file can remain in place.
+
+## Recover one uncertain creation
+
+If a creation timed out and the local ticket later changed, the timer can
+report `pending_revision_changed`. Keep the original journal and the local
+status. The operator can inspect just that ticket under the workspace lock.
+
+```sh
+python -m planfile.sync.workspace "$ROOT" --reconcile-create "$TICKET"
+```
+
+Set `TICKET` to the exact Planfile ID. Check the returned ticket, repository,
+numeric repository ID, action and issue number. The preview checks the
+enrolled account and repository, scans open and closed issues, and verifies
+any matching issue against the original metadata. It neither dispatches a
+creation nor changes the journal. Save the returned `revision` as `REVISION`.
+A changed ticket, pending job, repository identity or match requires a fresh
+preview. Never edit SQLite to force another attempt.
+
+For `bind` or `restore_baseline`, authorize the verified match with
+
+```sh
+python -m planfile.sync.workspace "$ROOT" --reconcile-create "$TICKET" \
+  --apply --expect-revision "$REVISION"
+```
+
+For `replace_missing`, first establish that the earlier request has settled
+and that no issue was transferred, deleted or edited beyond recognition.
+A search can only see issues still visible to this account. If the evidence
+is uncertain, keep the job pending. Only the operator may authorize one
+replacement using the original tracking metadata.
+
+```sh
+python -m planfile.sync.workspace "$ROOT" --reconcile-create "$TICKET" \
+  --apply --expect-revision "$REVISION" --replace-missing
+```
+
+The journal records the previous job in `create_recovery` before dispatch
+and at binding and resolution. A lost replacement response permits readback
+only. On `readback_only`, investigate the previous dispatch and repeat the
+preview when evidence changes. Ambiguous markers, unexpected edits, busy
+tickets and shared bindings also require investigation.
+
+Check the returned `applied` flag and issue number. Recovery preserves the
+current local ticket and the original issue projection. The next normal sync
+can then close the issue for a completed ticket or propagate a priority change.
+Verify that run's heartbeat and issue state. Single-ticket recovery does not
+replace the scheduled worker's status file or process other jobs.
