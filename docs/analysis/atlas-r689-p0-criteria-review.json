@@ -1,0 +1,205 @@
+{
+  "schema": "scope.criteria-evidence-review/v1",
+  "atlas_revision": "r6.89-20261231-102144Z",
+  "reviewed_at": "2026-12-31",
+  "acceptance_granted": false,
+  "production_gate": "HOLD",
+  "sources": {
+    "semcod/planfile": "6a754d30a8e93274caba3921cc1b198f6b082f66",
+    "uritime/uribus": "9dbb44c0cf601b2e4f2ebad1d5adf921aabcd7a0",
+    "taskinity/api": "37d43ac",
+    "uritime/urtlog": "20da9a3"
+  },
+  "tests": {
+    "planfile": {
+      "passed": 458,
+      "failed": 0
+    },
+    "uribus": {
+      "passed": 270,
+      "skipped": 8,
+      "failed": 0
+    },
+    "urtlog_selected": {
+      "passed": 113,
+      "failed": 0
+    },
+    "taskinity_php": "tests/tickets.php passed"
+  },
+  "counts": {
+    "POTWIERDZONE_LOKALNIE": 5,
+    "CZESCIOWE": 10,
+    "BRAK_DOWODU": 3,
+    "SPRZECZNE": 3
+  },
+  "criteria": [
+    {
+      "id": "semcod/planfile/tc-03#history-0:5fa92d8b165a3841",
+      "topic": "Brak dowodu blokuje zamknięcie",
+      "finding": "SPRZECZNE",
+      "evidence": "`/done` i `/complete` odmawiają bez potwierdzenia (409).",
+      "missing": "`PATCH` ze `status=done` zamyka ten sam ticket bez dowodu. `/complete` przyjmuje też potwierdzenie wpisane przez samego wykonawcę.",
+      "formal_state": "UNQUALIFIED"
+    },
+    {
+      "id": "semcod/planfile/tc-03#history-2:edebd5f39ef803ed",
+      "topic": "Podgląd importu i brak duplikatów",
+      "finding": "CZESCIOWE",
+      "evidence": "Testy cykli, zależności między magazynami i nieaktualnej rewizji. Jest osobne porównanie trójstronne tylko do odczytu.",
+      "missing": "Import dodaje drugi ticket obok starszego bez klucza oraz po zamknięciu pierwszego. Podgląd `admit` podaje tylko identyfikatory propozycji.",
+      "formal_state": "UNQUALIFIED"
+    },
+    {
+      "id": "semcod/planfile/tc-03#primary:87d73329096a8d84",
+      "topic": "Zachowany status, zakres i wykonawca",
+      "finding": "POTWIERDZONE_LOKALNIE",
+      "evidence": "Testy potwierdzeń zmiany priorytetu, deduplikacji i kontroli wersji. Nie powstała nowa kolejka.",
+      "missing": "Odczyt na docelowej usłudze.",
+      "formal_state": "UNQUALIFIED"
+    },
+    {
+      "id": "semcod/planfile/tc-03#r61-owner-qualified-intake:6ab4a0fc165ed58a",
+      "topic": "Właściciel i jedno przypisanie przed importem",
+      "finding": "CZESCIOWE",
+      "evidence": "Błędny wpis odrzuca cały zestaw. Grafy z cyklem są odrzucane.",
+      "missing": "`TicketProposalV1` nie ma pola właściciela ani repozytorium, a niejednoznaczne dopasowanie nie jest wstrzymywane.",
+      "formal_state": "UNQUALIFIED"
+    },
+    {
+      "id": "semcod/planfile/tc-03#r61-planfile-identity:61ee8108a7cb82dc",
+      "topic": "Konflikt zamiast automatycznego wyboru",
+      "finding": "SPRZECZNE",
+      "evidence": "Ten sam numer w dwóch magazynach jest rozróżniany.",
+      "missing": "Przy dwóch otwartych ticketach z tym samym kluczem import bez ostrzeżenia wybiera starszy.",
+      "formal_state": "UNQUALIFIED"
+    },
+    {
+      "id": "semcod/planfile/tc-03#r610-guidance:b00e979e5fca0b40",
+      "topic": "Świeża instalacja i zgodność z PHP",
+      "finding": "CZESCIOWE",
+      "evidence": "Paczka 0.1.136 jest identyczna z tagiem (231 plików).",
+      "missing": "PHP liczy rewizje liczbą, Python czasem. Usługa centralna ma wersję 0.1.132 i nie podaje źródła.",
+      "formal_state": "UNQUALIFIED"
+    },
+    {
+      "id": "semcod/planfile/tc-03#r611-residual:aeb7310e3f2de539",
+      "topic": "Zgodność dzienników PHP i Pythona",
+      "finding": "BRAK_DOWODU",
+      "evidence": "Każda strona ma własne testy.",
+      "missing": "Nie ma wspólnego testu obu magazynów.",
+      "formal_state": "UNQUALIFIED"
+    },
+    {
+      "id": "semcod/planfile/tc-03#r612-residual:34dfb6b391e38a5e",
+      "topic": "Zapis z PHP do obu formatów",
+      "finding": "SPRZECZNE",
+      "evidence": "Własne tickety PHP przyjmują zapis raz, a nieaktualny odrzucają z `revision_conflict`.",
+      "missing": "Ticket z pliku sprintu zwraca w PHP `ticket_read_only`, czyli wynik wykluczony przez kryterium. Potwierdza to test bramki.",
+      "formal_state": "UNQUALIFIED"
+    },
+    {
+      "id": "semcod/planfile/tc-03#r613-residual:a0ae6a22661b43d7",
+      "topic": "Rewizja a strefy czasowe",
+      "finding": "CZESCIOWE",
+      "evidence": "Testy stref, dokładności i cofniętego zegara w obu układach YAML.",
+      "missing": "Odbiór bramki PHP i pakietu na docelowej usłudze.",
+      "formal_state": "UNQUALIFIED"
+    },
+    {
+      "id": "semcod/planfile/tc-03#r64-contract-receipt:d45818edb7e53822",
+      "topic": "Odczyt na prawdziwym magazynie",
+      "finding": "CZESCIOWE",
+      "evidence": "Testy odrzucenia starej rewizji i bezpiecznego powtórzenia.",
+      "missing": "Odczyt po operacji na prawdziwym magazynie. Duplikaty jak w kryterium o podglądzie importu.",
+      "formal_state": "UNQUALIFIED"
+    },
+    {
+      "id": "semcod/planfile/tc-03#r65-1-persistent-admin:59834960c0a07e7b",
+      "topic": "Jeden dowód po powtórzeniu i restarcie",
+      "finding": "POTWIERDZONE_LOKALNIE",
+      "evidence": "Testy ponownego otwarcia magazynu i równoległych powtórzeń dają jeden wpis.",
+      "missing": "Zakaz edycji cudzego worktree to zasada pracy, nie test pakietu.",
+      "formal_state": "UNQUALIFIED"
+    },
+    {
+      "id": "semcod/planfile/tc-03#r66-planfile-degraded-read-1226:e526a86e10e0d299",
+      "topic": "Dwóch odbiorców przy awarii odczytu",
+      "finding": "CZESCIOWE",
+      "evidence": "Coding Agent ponawia odczyt z ograniczonym losowym opóźnieniem.",
+      "missing": "Nie wskazano drugiego odbiorcy ani wspólnej próby powrotu po awarii.",
+      "formal_state": "UNQUALIFIED"
+    },
+    {
+      "id": "semcod/planfile/tc-03#r68-residual:4d9cabfaf0b59e66",
+      "topic": "Unikalny pakiet z dokładnego źródła",
+      "finding": "CZESCIOWE",
+      "evidence": "Suma i zawartość paczki 0.1.136 sprawdzone. Powtórzenie klucza daje ten sam skutek.",
+      "missing": "Test, że po odpowiedzi 503 zachowany jest i kursor, i zakres.",
+      "formal_state": "UNQUALIFIED"
+    },
+    {
+      "id": "semcod/planfile/tc-03#r69-reconcile:62ba1dc4167e77c8",
+      "topic": "Chroniony odczyt właściciela",
+      "finding": "BRAK_DOWODU",
+      "evidence": "",
+      "missing": "Niezależne potwierdzenie z docelowej usługi.",
+      "formal_state": "UNQUALIFIED"
+    },
+    {
+      "id": "uritime/uribus/tc-06#history-1:e28eff4d977cfedd",
+      "topic": "Dokładny zakres i źródło",
+      "finding": "POTWIERDZONE_LOKALNIE",
+      "evidence": "Obce zakresy są pomijane, rekordy zmienione odrzucane, a widok dowodów nie nadaje uprawnień.",
+      "missing": "Tożsamość nadawcy nie jest uwierzytelniana. Dokumentacja mówi o tym wprost.",
+      "formal_state": "UNQUALIFIED"
+    },
+    {
+      "id": "uritime/uribus/tc-06#primary:913ea23204378fb9",
+      "topic": "Powtórzenia i stronicowanie ponad 1000 zdarzeń",
+      "finding": "POTWIERDZONE_LOKALNIE",
+      "evidence": "Test 1500 zdarzeń w stronach z przerwaniem pracy. Błędna rewizja nie zamyka luki, a sekrety są odrzucane.",
+      "missing": "Odczyt na prawdziwym strumieniu planu.",
+      "formal_state": "UNQUALIFIED"
+    },
+    {
+      "id": "uritime/uribus/tc-06#r611-residual:0d9664f134d832b8",
+      "topic": "Wymiana procesu z sumą instalacji",
+      "finding": "BRAK_DOWODU",
+      "evidence": "",
+      "missing": "Potwierdzenie wymiany i jedno pełne zdarzenie od nadawcy do skutku.",
+      "formal_state": "UNQUALIFIED"
+    },
+    {
+      "id": "uritime/uribus/tc-06#r64-contract-receipt:4f3f477462a271b4",
+      "topic": "Stare zdarzenie nie podnosi dowodu",
+      "finding": "POTWIERDZONE_LOKALNIE",
+      "evidence": "Dowód sprzed ostatniej zmiany się nie liczy. Testy trwałego dziennika URTLog też przechodzą.",
+      "missing": "Próba na działającym dzienniku.",
+      "formal_state": "UNQUALIFIED"
+    },
+    {
+      "id": "uritime/uribus/tc-06#r64-next-gaps-heyasa2:44b3d17f9dfa90b8",
+      "topic": "Trwała kolejność i brak sygnału życia",
+      "finding": "CZESCIOWE",
+      "evidence": "Testy trwałej kolejności i ochrony przed duplikatami.",
+      "missing": "W kodzie UriBus i URTLog nie znaleziono reguły: brak sygnału życia oznacza stan nieznany.",
+      "formal_state": "UNQUALIFIED"
+    },
+    {
+      "id": "uritime/uribus/tc-06#r66-uri-bus-growth-1226:9ee0ca878c66dbb4",
+      "topic": "Pomiar ruchu przez 24 godziny",
+      "finding": "CZESCIOWE",
+      "evidence": "80 068 zdarzeń w 16,7 godziny, bez powtórzonych identyfikatorów. Rozmiar p50 2,3 KB, p95 2,9 KB.",
+      "missing": "Dziennik obejmuje mniej niż 24 godziny. Opóźnienie p95 zmierzono tylko w teście syntetycznym.",
+      "formal_state": "UNQUALIFIED"
+    },
+    {
+      "id": "uritime/uribus/tc-06#r68-residual:d24be79705bf5a95",
+      "topic": "Pakiet UriBus z dokładnego źródła",
+      "finding": "CZESCIOWE",
+      "evidence": "Paczki 0.2.0 i 0.3.0 mają zgodne sumy i są identyczne z tagami.",
+      "missing": "Wersja 0.3.1 z `main` nie jest opublikowana. Nie sprawdzono instalacji od zera, uwierzytelnienia transportu ani restartu.",
+      "formal_state": "UNQUALIFIED"
+    }
+  ]
+}
