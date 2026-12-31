@@ -11,6 +11,8 @@ from typing import Any
 import typer
 import yaml
 
+from planfile.project_paths import OPERATIONAL_RECEIPT_FILENAME
+
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 TICKET_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 NUMERIC_ID = re.compile(r"[1-9][0-9]*")
@@ -54,7 +56,7 @@ def _numeric_id(value: Any) -> str | None:
 
 def _canonical_store_identity(store: Path) -> str:
     """Derive non-secret 16-char store identity matching SyncState.store_identity."""
-    receipt_path = store / "operational-receipt.json"
+    receipt_path = store / OPERATIONAL_RECEIPT_FILENAME
     canonical = store.resolve()
     try:
         if not receipt_path.is_symlink() and receipt_path.is_file() and receipt_path.stat().st_size <= MAX_FILE_BYTES:
