@@ -26,7 +26,7 @@
   "conflictsWith": [],
   "integrationTicket": null,
   "delivery": {
-    "acceptedBaseSha": "dedcd70b08918bd6179bdcffde2f874ca1795f69",
+    "acceptedBaseSha": "a577fac52bc9ecf41315c4e308a5424dac1b5687",
     "targetBranch": "main",
     "outcome": "planfile 0.1.137 is proposed with one version in every source.",
     "nonGoals": [
