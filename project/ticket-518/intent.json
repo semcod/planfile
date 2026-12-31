@@ -1,0 +1,91 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-518",
+  "summary": "Warn when Wellman does not list the prepared Planfile version",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-518/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/ci_readiness.py",
+    "tests/test_ci_readiness.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "7dafe40854cb9bff9b17ce2769f43d9a822ea05d",
+    "targetBranch": "main",
+    "outcome": "The release preparation check warns when the current Wellman does not list the prepared Planfile version.",
+    "nonGoals": [
+      "Change or loosen the list in Wellman",
+      "Make the warning block a pull request",
+      "Publish a Planfile release"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Extend planfile.ci_readiness, which already predicts release failures. Read the list from Wellman main through gh, or from a local file. An unread list is reported as unavailable, never as supported.",
+      "components": [
+        {
+          "name": "ci-readiness",
+          "paths": [
+            "planfile/ci_readiness.py",
+            "tests/test_ci_readiness.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "New check wellman-support, status warn and option --wellman-adapter in planfile.ci_readiness"
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_ci_readiness.py"
+        ],
+        "evidence": "A version missing in the list gives a warning; a listed version passes."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_ci_readiness.py"
+        ],
+        "evidence": "The warning names the version and src/wellman/planfile_adapter.py."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python -m pytest -q tests/test_ci_readiness.py"
+        ],
+        "evidence": "The verdict is unchanged by the warning, and an unread list is never reported as support."
+      }
+    ]
+  }
+}
