@@ -1,0 +1,76 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-502",
+  "summary": "Refresh the locked goal version for Planfile workspace recovery CI",
+  "workstream": "integration",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-502/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "uv.lock"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "bc2fb098024872524be83e625bf0d021562408a5",
+    "targetBranch": "main",
+    "outcome": "Restore freshness for PLF-44456 by locking the published goal 2.2.16 without changing constraints or other packages.",
+    "nonGoals": [
+      "Changing pyproject.toml constraints or runtime source code.",
+      "Upgrading unrelated packages in uv.lock.",
+      "Upgrading the host Planfile CLI or primary checkout."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Refresh only the goal version, source archive and wheel references in the resolved lock.",
+      "components": [
+        {
+          "name": "dependency-lock",
+          "paths": [
+            "uv.lock"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this lock update through review to restore goal 2.2.15."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "uv lock --check",
+          "goal dependencies --catalog .github/internal-dependencies.json --check",
+          "./project/governance-check.sh",
+          "pytest tests/test_release_availability.py tests/test_release_capabilities.py tests/test_fleet_scope_continuity.py -q"
+        ],
+        "evidence": "project/ticket-502/README.md"
+      }
+    ]
+  }
+}
