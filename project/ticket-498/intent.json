@@ -1,0 +1,76 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-498",
+  "summary": "Lock goal 2.2.15 to restore internal dependency freshness",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-498/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "uv.lock"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "e8815138c5b30c482353f792277f9556a3cf1d89",
+    "targetBranch": "main",
+    "outcome": "uv.lock locks goal 2.2.15 so internal dependency freshness passes.",
+    "nonGoals": [
+      "Changing pyproject.toml constraints or runtime source code.",
+      "Upgrading unrelated packages in uv.lock.",
+      "Upgrading the host Planfile CLI or primary checkout."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Upgrade only the goal package entry in uv.lock to published stable 2.2.15.",
+      "components": [
+        {
+          "name": "dependency-lock",
+          "paths": [
+            "uv.lock"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit to restore goal 2.2.14 in uv.lock."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "uv lock --check",
+          "goal dependencies --catalog .github/internal-dependencies.json --check",
+          "./project/governance-check.sh",
+          "pytest tests/test_release_availability.py tests/test_release_capabilities.py tests/test_fleet_scope_continuity.py -q"
+        ],
+        "evidence": "project/ticket-498/README.md"
+      }
+    ]
+  }
+}
