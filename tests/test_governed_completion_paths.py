@@ -1,4 +1,7 @@
-"""ticket-504: every HTTP path that closes a governed ticket needs its receipt."""
+"""ticket-504: every HTTP path that closes a governed ticket needs its receipt.
+
+ticket-505: no generic update releases a ticket from its process envelope.
+"""
 
 from __future__ import annotations
 
@@ -143,3 +146,68 @@ def test_other_updates_and_plain_tickets_keep_working(env, valid_uris):
     for change in ({"priority": "high"}, {"status": "in_progress"}, {"status": "canceled"}):
         assert client.patch(f"/tickets/{ticket.id}", json={**change, **WHO}).status_code == 200
     assert client.patch(f"/tickets/{plain.id}", json={"status": "done"}).status_code == 200
+
+
+DROP = {"labels": [], "inputs": {"process_manifest": None}}
+
+
+def is_governed(pf, ticket_id):
+    return server._requires_completion_receipt(pf.get_ticket(ticket_id))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        DROP,
+        {**DROP, "status": "canceled"},
+        {"labels": ["other"], "inputs": {"process_manifest": {"schema": "other/v1"}}},
+    ],
+)
+@pytest.mark.parametrize("path", ["locked", "fallback", "if-current"])
+def test_generic_update_cannot_remove_the_envelope(env, monkeypatch, change, path):
+    pf, client, _ = env
+    ticket = governed(pf)
+    if path == "fallback":
+        monkeypatch.setattr(pf, "update_ticket", pf.update_ticket)
+    if path == "if-current":
+        revision = client.get(f"/tickets/{ticket.id}").json()["updated_at"]
+        response = client.post(
+            f"/tickets/{ticket.id}/update-if-current",
+            json={**change, "expected_updated_at": revision, **WHO},
+        )
+    else:
+        response = client.patch(f"/tickets/{ticket.id}", json={**change, **WHO})
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == "process_envelope_removal_refused"
+    assert is_governed(pf, ticket.id) and pf.get_ticket(ticket.id).status == "open"
+
+
+def test_dsl_cannot_remove_the_envelope_label(env):
+    pf, client, root = env
+    ticket = pf.create_ticket(name="Label only", labels=["process-envelope:v2"])
+    command = f"update ticket {ticket.id} labels=other"
+    response = client.post("/dsl", json={"command": command, "project_path": root}).json()
+    assert response["ok"] is False and "process_envelope_removal_refused" in response["error"]
+    assert is_governed(pf, ticket.id)
+
+
+def test_labels_and_manifest_of_a_governed_ticket_stay_editable(env, valid_uris):
+    pf, client, _ = env
+    ticket = governed(pf)
+    manifest = {**ticket.inputs.process_manifest, "reason": "Corrected."}
+    for change in (
+        {"labels": ["process-envelope:v2", "extra"]},
+        {"inputs": {"process_manifest": manifest}},
+        {"inputs": {"uri_processes": []}},  # a partial section keeps the stored manifest
+        {"status": "canceled"},
+    ):
+        response = client.patch(f"/tickets/{ticket.id}", json={**change, **WHO})
+        assert response.status_code == 200, response.text
+    stored = pf.get_ticket(ticket.id)
+    assert stored.inputs.process_manifest["reason"] == "Corrected." and "extra" in stored.labels
+
+
+def test_a_plain_ticket_may_change_labels_and_inputs(env):
+    pf, client, _ = env
+    plain = pf.create_ticket(name="Plain", labels=["a"])
+    assert client.patch(f"/tickets/{plain.id}", json=DROP).status_code == 200
