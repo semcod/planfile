@@ -231,46 +231,60 @@ def audit_fleet_stores(root: Path, max_depth: int = 5, extra_stores: list[Path] 
     while queue and visited < max_directories:
         current, depth = queue.popleft()
         visited += 1
-        if current.is_symlink():
-            pruned["symlink_directory"] += 1
+        try:
+            if current.is_symlink():
+                pruned["symlink_directory"] += 1
+                continue
+            store = current / ".planfile"
+            if store.is_symlink():
+                pruned["symlink_store"] += 1
+            elif store.is_dir():
+                seen.add(store)
+                try:
+                    stores.append(_store_observation(root, current, store))
+                except OSError:
+                    pruned["unreadable_store"] += 1
+        except OSError:
+            # Permission errors are a coverage gap, not an empty store or fatal global scan.
+            pruned["unreadable_directory"] += 1
             continue
-        store = current / ".planfile"
-        if store.is_symlink():
-            pruned["symlink_store"] += 1
-        elif store.is_dir():
-            seen.add(store)
-            stores.append(_store_observation(root, current, store))
         if depth >= max_depth:
             pruned["depth_boundary_directories"] += 1
             continue
         try:
             for child in sorted(current.iterdir()):
-                if child.is_symlink():
-                    pruned["symlink_directory"] += 1
-                elif child.is_dir():
-                    if child.name.startswith(".") or child.name.lower() in PRUNE:
-                        pruned["named_directory_excluded"] += 1
-                    else:
-                        queue.append((child, depth + 1))
+                try:
+                    if child.is_symlink():
+                        pruned["symlink_directory"] += 1
+                    elif child.is_dir():
+                        if child.name.startswith(".") or child.name.lower() in PRUNE:
+                            pruned["named_directory_excluded"] += 1
+                        else:
+                            queue.append((child, depth + 1))
+                except OSError:
+                    pruned["unreadable_directory"] += 1
         except OSError:
             pruned["unreadable_directory"] += 1
     for requested in extra_stores or []:
         candidate = Path(requested).expanduser()
-        if candidate.name != ".planfile":
-            candidate = candidate / ".planfile"
-        if candidate.is_symlink() or not candidate.is_dir():
+        try:
+            if candidate.name != ".planfile":
+                candidate = candidate / ".planfile"
+            if candidate.is_symlink() or not candidate.is_dir():
+                pruned["explicit_store_unreadable"] += 1
+                continue
+            candidate = candidate.resolve()
+            if candidate not in seen:
+                seen.add(candidate)
+                stores.append(_store_observation(root, candidate.parent, candidate, explicit=True))
+        except OSError:
             pruned["explicit_store_unreadable"] += 1
-            continue
-        candidate = candidate.resolve()
-        if candidate not in seen:
-            seen.add(candidate)
-            stores.append(_store_observation(root,candidate.parent,candidate,explicit=True))
     aggregate = Counter()
     for item in stores:
         aggregate.update(item["counts"])
     return {"schema":"planfile.fleet-audit/v1-proposal","status":"OBSERVATION_ONLY",
             "production_gate":"HOLD","execution_allowed":False,"remote_reads":0,"remote_writes":0,
-            "stores":len(stores),"visited_directories":visited,"scan_complete_within_declared_bounds":not queue and not pruned["unreadable_directory"] and not aggregate["unreadable_sources"],
+            "stores":len(stores),"visited_directories":visited,"scan_complete_within_declared_bounds":not queue and not pruned["unreadable_directory"] and not pruned["unreadable_store"] and not pruned["explicit_store_unreadable"] and not aggregate["unreadable_sources"],
             "scope_limitations":dict(pruned),"counts":dict(sorted(aggregate.items())),"store_observations":stores}
 
 

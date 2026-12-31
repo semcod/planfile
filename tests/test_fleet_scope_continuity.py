@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 import typer
 import yaml
 from typer.testing import CliRunner
@@ -138,3 +140,52 @@ def test_explicit_operational_store_is_read_without_bootstrap(tmp_path):
     r=audit_fleet_stores(root,extra_stores=[ext])
     after={p.relative_to(tmp_path):p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
     assert before==after and r["stores"]==1 and r["store_observations"][0]["scope"]=="explicit_operational"
+
+
+@pytest.fixture
+def lock_directory():
+    """Take every permission from a directory for one test; root would still read it."""
+    if os.geteuid() == 0:
+        pytest.skip("root reads every directory")
+    locked: list[Path] = []
+
+    def lock(path: Path) -> None:
+        path.chmod(0)
+        locked.append(path)
+
+    yield lock
+    for path in locked:
+        path.chmod(0o700)
+
+
+def test_unreadable_directory_is_a_gap_and_not_a_failed_audit(tmp_path, lock_directory):
+    store(tmp_path/"a-locked",{"PLF-001":ticket()})
+    store(tmp_path/"readable",{"PLF-001":ticket()})
+    lock_directory(tmp_path/"a-locked")
+    app=typer.Typer()
+    register_sync_commands(app)
+    result=CliRunner().invoke(app,["sync","fleet-audit",str(tmp_path)])
+    assert result.exit_code==0
+    r=json.loads(result.output)
+    assert r["status"]=="OBSERVATION_ONLY" and r["stores"]==1
+    assert r["scope_limitations"]["unreadable_directory"]==1
+    assert r["scan_complete_within_declared_bounds"] is False
+
+
+def test_unreadable_store_does_not_hide_the_directories_below_it(tmp_path, lock_directory):
+    locked=store(tmp_path/"org",{"PLF-001":ticket()})
+    store(tmp_path/"org"/"nested",{"PLF-001":ticket()})
+    lock_directory(locked)
+    r=audit_fleet_stores(tmp_path)
+    assert any(x["counts"].get("active_records")==1 for x in r["store_observations"])
+    assert r["scan_complete_within_declared_bounds"] is False
+
+
+def test_missing_explicit_store_makes_the_audit_incomplete(tmp_path, lock_directory):
+    ext=store(tmp_path/"operational",{"PLF-001":ticket()})
+    root=tmp_path/"workspace"
+    root.mkdir()
+    lock_directory(tmp_path/"operational")
+    r=audit_fleet_stores(root,extra_stores=[ext])
+    assert r["scope_limitations"]["explicit_store_unreadable"]==1
+    assert r["scan_complete_within_declared_bounds"] is False
