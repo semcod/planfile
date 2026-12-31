@@ -1,0 +1,73 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-516",
+  "summary": "Make the slow provider deadline test independent of host load",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-516/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "tests/test_sync_inbound_deadlines.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "a577fac52bc9ecf41315c4e308a5424dac1b5687",
+    "targetBranch": "main",
+    "outcome": "The slow provider deadline test gives the same result under any host load.",
+    "nonGoals": [
+      "Changing deadline behavior or its limits.",
+      "Retrying or skipping tests."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Drive the deadline clock from the test, as the other tests in this file do.",
+      "components": [
+        {
+          "name": "sync-deadline-tests",
+          "paths": [
+            "tests/test_sync_inbound_deadlines.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "./project/governance-check.sh",
+          "pytest tests/test_sync_inbound_deadlines.py"
+        ],
+        "evidence": "project/ticket-516/README.md"
+      }
+    ]
+  }
+}

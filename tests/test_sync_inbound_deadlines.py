@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -127,12 +126,15 @@ def test_cli_slow_provider_exits_nonzero_with_json_and_preserves_cas_and_lease(
         },
     )
     before = PlanfileStore(ticket_store.project_dir).get_ticket("PLF-001", repair_index=False)
+    # Only the provider uses up time, so host load cannot expire an earlier stage.
+    now = {"value": 10.0}
+    monkeypatch.setattr("planfile.sync.deadline.time.monotonic", lambda: now["value"])
 
     class HangingBackend:
         config = {"repo": "fixture/repo"}
 
         def list_selected_tickets(self, selected_remote_ids, **kwargs):
-            time.sleep(0.35)
+            now["value"] += 0.35
             return [_remote_ticket("101", "Scoped issue one", "remote overwrite attempt")]
 
         def list_tickets(self, **kwargs):  # pragma: no cover
