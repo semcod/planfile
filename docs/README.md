@@ -23,6 +23,8 @@ Atlas r6.69 joint trial: [qualification of the three proposed releases](analysis
 
 Atlas r6.78: [joint qualification and merge blockers](analysis/atlas-r678-joint-qualification-readback.md) ([JSON](analysis/atlas-r678-joint-qualification-readback.json)).
 
+Atlas r6.87 G29: [native fleet-audit readback on Planfile 0.1.136](analysis/atlas-r687-g29-fleet-audit-readback.md) ([JSON](analysis/atlas-r687-g29-fleet-audit-readback.json)).
+
 For maintained documentation navigation, start with
 [`NAVIGATION.md`](information/navigation.md). The content below is a generated
 source-analysis snapshot and may be refreshed by code2docs.
