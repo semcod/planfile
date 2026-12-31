@@ -25,6 +25,8 @@ Atlas r6.78: [joint qualification and merge blockers](analysis/atlas-r678-joint-
 
 Atlas r6.87 G29: [native fleet-audit readback on Planfile 0.1.136](analysis/atlas-r687-g29-fleet-audit-readback.md) ([JSON](analysis/atlas-r687-g29-fleet-audit-readback.json)).
 
+Atlas r6.85–r6.87 session: [local readbacks and delivery closeout](analysis/atlas-r687-session-readback.md) ([JSON](analysis/atlas-r687-session-readback.json)).
+
 For maintained documentation navigation, start with
 [`NAVIGATION.md`](information/navigation.md). The content below is a generated
 source-analysis snapshot and may be refreshed by code2docs.
