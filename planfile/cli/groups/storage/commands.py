@@ -3,10 +3,25 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
 
 import typer
 
 from planfile.cli.core import console
+
+
+def _prepared(project_path: str, action: Callable[[Any], dict[str, Any]]) -> dict[str, Any]:
+    from planfile import Planfile
+    from planfile.core.prepared_index import PreparedIndexError
+    from planfile.core.store import StoreLockTimeoutError, TicketIndexContentionError
+
+    try:
+        return action(Planfile.auto_discover(project_path).store)
+    except (OSError, PreparedIndexError, StoreLockTimeoutError, TicketIndexContentionError) as error:
+        typer.echo(f"The active index was not changed: {error}", err=True)
+        raise typer.Exit(1) from error
 
 
 def create_storage_app() -> typer.Typer:
@@ -153,6 +168,43 @@ def create_storage_app() -> typer.Typer:
             f"[green]✓ SQLite index rebuilt:[/green] {status['tickets']} ticket(s), "
             f"{status['bytes']} bytes"
         )
+
+    @app.command("index-prepare")
+    def index_prepare(
+        output: Path = typer.Option(..., "--output", "-o", help="New file outside the .planfile store"),
+        project_path: str = typer.Option(".", "--project", "-p"),
+        as_json: bool = typer.Option(False, "--json"),
+    ) -> None:
+        """Build a ticket index in a separate file; the active index stays as it is."""
+        from planfile.core.prepared_index import prepare_index
+
+        report = _prepared(project_path, lambda store: prepare_index(store, output))
+        if as_json:
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            return
+        typer.echo(f"Index prepared: {report['tickets']} ticket(s), {report['bytes']} bytes, {report['path']}")
+        if report["changed_during_build"]:
+            typer.echo("Tickets changed during the build. The installation reads these changes again.")
+
+    @app.command("index-install")
+    def index_install(
+        prepared: Path = typer.Argument(..., help="File from index-prepare"),
+        project_path: str = typer.Option(".", "--project", "-p"),
+        as_json: bool = typer.Option(False, "--json"),
+    ) -> None:
+        """Replace the active index with a prepared one. Stop the services that use the store first."""
+        from planfile.core.prepared_index import install_index
+
+        report = _prepared(project_path, lambda store: install_index(store, prepared))
+        if as_json:
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            return
+        typer.echo(f"Index installed: {report['tickets']} ticket(s), {report['path']}")
+        typer.echo(f"Previous index: {report['previous'] or 'none'}")
+        if report["full_rebuild_expected"]:
+            typer.echo("The store differs too much from the prepared index. A full rebuild will follow.")
+        else:
+            typer.echo(f"Caught up: {report['reconciled']} ticket(s)")
 
     @app.command("index-disable")
     def index_disable(

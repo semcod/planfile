@@ -1,0 +1,109 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-565",
+  "summary": "Prepare a ticket index beside the store and install it",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-565/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/groups/storage/commands.py",
+    "planfile/core/prepared_index.py",
+    "tests/test_prepared_index.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "e168295d76625130fcf149748a48bc39216d4cfa",
+    "targetBranch": "main",
+    "outcome": "An upgrade of the central API waits for a short catch-up instead of a full rebuild.",
+    "nonGoals": [
+      "Installing an index on the live service",
+      "Changing how the index is rebuilt or repaired"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Reuse the normal rebuild and the normal catch-up. The catch-up runs on a copy before the replacement, so the same code that the service uses decides whether a full rebuild is needed.",
+      "components": [
+        {
+          "name": "prepared-index",
+          "paths": [
+            "planfile/core/prepared_index.py",
+            "tests/test_prepared_index.py"
+          ]
+        },
+        {
+          "name": "storage-cli",
+          "paths": [
+            "planfile/cli/groups/storage/commands.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest tests/test_prepared_index.py"
+        ],
+        "evidence": "planfile storage index-prepare --output FILE builds the index in a separate file and changes neither the tickets nor the active index."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest tests/test_prepared_index.py"
+        ],
+        "evidence": "index-install FILE refuses a file with another schema version or projection revision, a damaged file, and an active index that another process has open."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python -m pytest tests/test_prepared_index.py"
+        ],
+        "evidence": "The previous index stays under a path that the command prints, and the replacement is atomic."
+      },
+      {
+        "criterion": "AC-04",
+        "commands": [
+          "python -m pytest tests/test_prepared_index.py"
+        ],
+        "evidence": "After the installation the normal catch-up needs no full rebuild, and the content equals that of a full rebuild except for the row order."
+      },
+      {
+        "criterion": "AC-05",
+        "commands": [
+          "python -m pytest tests/test_prepared_index.py"
+        ],
+        "evidence": "When the difference is too large, the command says that a full rebuild will follow."
+      }
+    ]
+  }
+}
