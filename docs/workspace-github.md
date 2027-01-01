@@ -80,16 +80,9 @@ not authorize execution. Shared bindings and conflicting changes can require
 manual review.
 
 Inspect `.planfile/sync/workspace-status.json` after applying. Monitor the
-`heartbeat` Unix timestamp as well as `alerts`. `alert_classes` groups them:
-
-- `transient` waits for the next run, for example while another writer is busy.
-- `held` needs a decision about the named ticket. The other tickets continue.
-- `hard` is a synchronization error.
-
-A scheduled run ends with exit code 2 only for `hard` alerts or a command-line
-error. Read `held` from the status file, because it does not fail the run. With
-`--reconcile-create` every alert gives exit code 2. If startup fails, the
-previous status file can remain in place.
+`heartbeat` Unix timestamp as well as `alerts`. Exit code 2 can indicate a
+reconciliation alert or a command-line error. If startup fails, the previous
+status file can remain in place.
 
 ## Recover one uncertain creation
 

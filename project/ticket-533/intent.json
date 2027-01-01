@@ -12,7 +12,6 @@
     "project/ticket-533/**",
     "TODO.md",
     "project/TICKETS.md",
-    "docs/workspace-github.md",
     "planfile/sync/workspace.py",
     "tests/test_workspace_github.py"
   ],
@@ -31,10 +30,10 @@
       "No change of alerts, classes or hold decisions.",
       "No deployment of the running package."
     ],
-    "complexity": "S",
-    "estimatedMinutes": 20,
+    "complexity": "XS",
+    "estimatedMinutes": 10,
     "budgets": {
-      "maxImplementationFiles": 3,
+      "maxImplementationFiles": 2,
       "maxAffectedComponents": 1,
       "maxPublicInterfaceChanges": 0,
       "maxRuntimeDependencies": 0
@@ -47,8 +46,7 @@
           "name": "workspace-sync",
           "paths": [
             "planfile/sync/workspace.py",
-            "tests/test_workspace_github.py",
-            "docs/workspace-github.md"
+            "tests/test_workspace_github.py"
           ]
         }
       ],
