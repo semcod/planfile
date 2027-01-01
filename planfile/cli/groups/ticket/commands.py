@@ -734,7 +734,7 @@ def ticket_create(
     inbound_sync: bool | None = typer.Option(
         None,
         "--inbound-sync/--no-inbound-sync",
-        help="Inspect and sync remote issues from configured integrations before creating the ticket (defaults to true when remote integrations are configured)",
+        help="Inspect and sync remote issues from configured integrations before creating the ticket (defaults to true when remote integrations are configured, unless --no-sync is given)",
     ),
     force: bool = typer.Option(
         False,
@@ -839,7 +839,8 @@ def ticket_create(
     ]
 
     # Reconcile inbound tickets from remote integrations before creating the new ticket
-    should_inbound_sync = inbound_sync if inbound_sync is not None else bool(valid_remote_integrations)
+    # ``--no-sync`` asks for no remote access; only an explicit ``--inbound-sync`` overrides it.
+    should_inbound_sync = inbound_sync if inbound_sync is not None else sync is not False
     if should_inbound_sync and valid_remote_integrations:
         _inbound_sync_before_create(
             str(pf.store.project_dir),
