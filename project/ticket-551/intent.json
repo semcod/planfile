@@ -1,0 +1,81 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-551",
+  "summary": "Repair index projections after an older writer",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-551/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/core/sqlite_index.py",
+    "tests/test_index_mixed_versions.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "c3626a8c7ad5347bdbcf47ddace0af426bfafbee",
+    "outcome": "Planfile versions of different age can share one ticket index without hiding tickets from the operational list.",
+    "nonGoals": [
+      "Change the durable ticket files",
+      "Change older versions"
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 60,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Triggers in the index database record changed rows for every writer version; current versions refresh only those rows. They use one new table, projection_pending, in the disposable index; the durable ticket files do not change.",
+      "components": [
+        {
+          "name": "sqlite-index",
+          "paths": [
+            "planfile/core/sqlite_index.py",
+            "tests/test_index_mixed_versions.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit. Older versions ignore the table; the index can be rebuilt from the ticket files."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_index_mixed_versions.py tests/test_sqlite_ticket_index.py tests/test_ticket_discovery.py"
+        ],
+        "evidence": "After a write or a rebuild by an older version, the operational list, the labels and the routes match the tickets."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_index_mixed_versions.py tests/test_sqlite_ticket_index.py tests/test_ticket_discovery.py"
+        ],
+        "evidence": "A current index is still read without a writable connection."
+      }
+    ]
+  }
+}
