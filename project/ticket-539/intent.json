@@ -1,0 +1,86 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-539",
+  "summary": "Prepare Planfile release 0.1.139",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-539/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "VERSION",
+    "planfile/release-metadata.json",
+    "planfile/version_identity.py",
+    "pyproject.toml",
+    "uv.lock"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "265ea5f18112aeefdd55cf7b368f5d4480ad4e96",
+    "targetBranch": "main",
+    "outcome": "Version 0.1.139 is ready to publish with the changes of ticket-529, 531, 532, 533, 534, 535 and 536.",
+    "nonGoals": [
+      "No publication and no host installation in this ticket."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 5,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Change the version sources only, as in ticket-530.",
+      "components": [
+        {
+          "name": "release-metadata",
+          "paths": [
+            "VERSION",
+            "pyproject.toml",
+            "uv.lock",
+            "planfile/release-metadata.json",
+            "planfile/version_identity.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q -o addopts= tests/test_autonomy_version_and_payloads.py tests/test_ci_readiness.py tests/test_release_availability.py tests/test_release_capabilities.py"
+        ],
+        "evidence": "Every version source says 0.1.139; the published version on record is 0.1.138."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q -o addopts= tests/test_autonomy_version_and_payloads.py tests/test_ci_readiness.py tests/test_release_availability.py tests/test_release_capabilities.py"
+        ],
+        "evidence": "The release metadata checks pass."
+      }
+    ]
+  }
+}
