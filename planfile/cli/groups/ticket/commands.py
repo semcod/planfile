@@ -1160,7 +1160,7 @@ def _emit_transition(pf, action, ticket, **details):
         pass
 
 
-def ticket_update(ticket_id: str=typer.Argument(..., help='Ticket ID'), status: str | None=typer.Option(None, help='New status'), priority: str | None=typer.Option(None, '-p', '--priority'), name: str | None=typer.Option(None, help='New name'), description: str | None=typer.Option(None, '-d', '--description', help='New description (replaces existing)'), note: str | None=typer.Option(None, '-n', '--note', help='Append a note to outputs.notes (additive, does NOT replace description)'), files: list[str] | None=typer.Option(None, '--files', help='File(s) associated with this ticket'), criteria: list[str] | None=typer.Option(None, '-c', '--criteria', help='Success/acceptance criteria (repeatable)'), autonomous_intake: str | None=typer.Option(None, '--autonomous-intake', help='Autonomous coding intake JSON string or @file.json'), repository: str | None=typer.Option(None, '--repository', help='Target repository owner/name for autonomous intake'), executor: str | None=typer.Option(None, '--executor', help='Target autonomous executor handler'), operation: str | None=typer.Option(None, '--operation', help='Target autonomous operation name'), sync: bool | None=typer.Option(None, '--sync/--no-sync', help='Auto-sync to configured integrations after update (defaults to local-only; prints a notice for synced tickets unless --no-sync is set)'), sync_dry_run: bool=typer.Option(False, '--sync-dry-run', help='Preview sync without making changes'), harness: str | None=typer.Option(None, '--harness', help='Planned execution harness identifier')) -> None:
+def ticket_update(ticket_id: str=typer.Argument(..., help='Ticket ID'), status: str | None=typer.Option(None, help='New status'), priority: str | None=typer.Option(None, '-p', '--priority'), name: str | None=typer.Option(None, help='New name'), description: str | None=typer.Option(None, '-d', '--description', help='New description (replaces existing)'), note: str | None=typer.Option(None, '-n', '--note', help='Append a note to outputs.notes (additive, does NOT replace description)'), files: list[str] | None=typer.Option(None, '--files', help='File(s) associated with this ticket'), criteria: list[str] | None=typer.Option(None, '-c', '--criteria', help='Success/acceptance criteria (repeatable)'), autonomous_intake: str | None=typer.Option(None, '--autonomous-intake', help='Autonomous coding intake JSON string or @file.json'), replace_autonomous_intake: bool=typer.Option(False, '--replace-autonomous-intake', help='Replace inputs.autonomous_intake instead of merging into the existing object (clears stale unknown keys)'), repository: str | None=typer.Option(None, '--repository', help='Target repository owner/name for autonomous intake'), executor: str | None=typer.Option(None, '--executor', help='Target autonomous executor handler'), operation: str | None=typer.Option(None, '--operation', help='Target autonomous operation name'), sync: bool | None=typer.Option(None, '--sync/--no-sync', help='Auto-sync to configured integrations after update (defaults to local-only; prints a notice for synced tickets unless --no-sync is set)'), sync_dry_run: bool=typer.Option(False, '--sync-dry-run', help='Preview sync without making changes'), harness: str | None=typer.Option(None, '--harness', help='Planned execution harness identifier')) -> None:
     """Update ticket fields. `--note` appends without replacing other fields.
 
     Explicit --no-sync on a completed ticket records local-only intent and
@@ -1169,6 +1169,12 @@ def ticket_update(ticket_id: str=typer.Argument(..., help='Ticket ID'), status: 
     """
     from planfile import Planfile
     sync = sync.default if hasattr(sync, 'default') else sync
+    replace_intake = bool(_unwrap_opt(replace_autonomous_intake))
+    if replace_intake and _unwrap_opt(autonomous_intake) is None:
+        raise typer.BadParameter(
+            '--replace-autonomous-intake requires --autonomous-intake',
+            param_hint='--replace-autonomous-intake',
+        )
     files_list = list(_unwrap_opt(files) or [])
     criteria_list = list(_unwrap_opt(criteria) or [])
     pf = Planfile.auto_discover()
@@ -1205,10 +1211,13 @@ def ticket_update(ticket_id: str=typer.Argument(..., help='Ticket ID'), status: 
             raise typer.Exit(1)
         if intake_patch is not None:
             base_inputs = current.inputs.model_dump(mode='json', exclude_none=True) if current.inputs else {}
-            existing_intake = dict(base_inputs.get('autonomous_intake') or {}) if isinstance(base_inputs.get('autonomous_intake'), dict) else {}
-            if isinstance(intake_patch.get('route'), dict) and isinstance(existing_intake.get('route'), dict):
-                intake_patch['route'] = {**existing_intake['route'], **intake_patch['route']}
-            base_inputs['autonomous_intake'] = {**existing_intake, **intake_patch}
+            if replace_intake:
+                base_inputs['autonomous_intake'] = dict(intake_patch)
+            else:
+                existing_intake = dict(base_inputs.get('autonomous_intake') or {}) if isinstance(base_inputs.get('autonomous_intake'), dict) else {}
+                if isinstance(intake_patch.get('route'), dict) and isinstance(existing_intake.get('route'), dict):
+                    intake_patch['route'] = {**existing_intake['route'], **intake_patch['route']}
+                base_inputs['autonomous_intake'] = {**existing_intake, **intake_patch}
             updates['inputs'] = base_inputs
         if executor_payload is not None:
             updates['executor'] = executor_payload

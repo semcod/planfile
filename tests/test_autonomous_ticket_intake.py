@@ -547,3 +547,58 @@ def test_build_intake_document_never_synthesizes_an_operation() -> None:
         "executor": {"kind": "autonomous_coding", "mode": "automatic", "handler": "subactor-coding-agent"},
     })
     assert "operation" not in built["route"]
+
+
+def test_cli_update_replace_autonomous_intake_clears_stale_unknown_fields(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("CURRENT_GOAL", raising=False)
+    monkeypatch.delenv("PLANFILE_NO_AUTONOMY_FILTER", raising=False)
+    monkeypatch.setattr(
+        radar, "_bundle", Mock(side_effect=FileNotFoundError("optional producer absent"))
+    )
+    _init_repo(tmp_path)
+    pf = Planfile(str(tmp_path))
+    pf.store.init()
+    root = typer.Typer()
+    register_ticket_commands(root)
+    runner = CliRunner()
+
+    stale_doc = _valid_intake(executor="subactor-coding-agent", operation="code_implementation", legacy_typo=True)
+    created = runner.invoke(
+        root,
+        ["ticket", "create", "Stale intake", "--autonomous-intake", json.dumps(stale_doc), "--no-sync"],
+    )
+    assert created.exit_code == 0, created.output
+    ticket = pf.get_ticket("PLF-001")
+    assert ticket.outputs.autonomous_admission["admitted"] is False
+    assert "UNKNOWN_FIELD" in ticket.outputs.autonomous_admission["reasons"]
+
+    clean_doc = _valid_intake()
+    missing_flag = runner.invoke(
+        root, ["ticket", "update", "PLF-001", "--replace-autonomous-intake", "--no-sync"]
+    )
+    assert missing_flag.exit_code == 2
+
+    merged = runner.invoke(
+        root,
+        ["ticket", "update", "PLF-001", "--autonomous-intake", json.dumps(clean_doc), "--no-sync"],
+    )
+    assert merged.exit_code == 0, merged.output
+    assert "UNKNOWN_FIELD" in pf.get_ticket("PLF-001").outputs.autonomous_admission["reasons"]
+
+    replaced = runner.invoke(
+        root,
+        [
+            "ticket", "update", "PLF-001",
+            "--autonomous-intake", json.dumps(clean_doc),
+            "--replace-autonomous-intake",
+            "--no-sync",
+        ],
+    )
+    assert replaced.exit_code == 0, replaced.output
+    final = pf.get_ticket("PLF-001")
+    assert final.outputs.autonomous_admission["admitted"] is True
+    assert final.outputs.autonomous_admission["admission_count"] == 1
+    assert "executor" not in final.inputs.autonomous_intake
+    assert "operation" not in final.inputs.autonomous_intake
+    assert "legacy_typo" not in final.inputs.autonomous_intake
