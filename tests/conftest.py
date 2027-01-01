@@ -15,7 +15,7 @@ import pytest
 # are set here, before any test module.
 for _name in ("FORCE_COLOR", "PY_COLORS"):
     os.environ.pop(_name, None)
-os.environ.update(_TYPER_FORCE_DISABLE_TERMINAL="1", NO_COLOR="1", COLUMNS="200", TERMINAL_WIDTH="200")
+os.environ.update(_TYPER_FORCE_DISABLE_TERMINAL="1", NO_COLOR="1", COLUMNS="1000", TERMINAL_WIDTH="1000")
 
 
 @pytest.fixture(scope="session", autouse=True)
