@@ -14,6 +14,7 @@ from unittest.mock import Mock
 import pytest
 import typer
 from fastapi.testclient import TestClient
+from rich.text import Text
 from typer.testing import CliRunner
 
 from planfile import (
@@ -393,7 +394,10 @@ def test_intake_invalid_paths_stop_before_discovery_or_sync(
     discover.assert_not_called()
     sync.assert_not_called()
     assert result.exit_code == 2, result.output
-    assert "one --files" in result.output
+    # Rich can color the option and wrap the message at the terminal border.
+    message = " ".join(Text.from_ansi(result.output).plain.replace("│", " ").split())
+    assert "one --files argument per path" in message
+    assert "scope.allowedPaths" in message
 
 
 def test_intake_rejects_mismatch_without_mutating_existing_ticket(intake_cli):
