@@ -1,0 +1,88 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-542",
+  "summary": "Record installed versions and sync alert classes",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P3",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-542/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "docs/analysis/planfile-installed-versions-20270101.md",
+    "docs/workspace-github.md"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "9992c924e56f96eeb1b826fbbdf61ddcb5ecd13c",
+    "targetBranch": "main",
+    "outcome": "Operators know which installation a service uses and how to read sync alerts.",
+    "nonGoals": [
+      "No installation, service or timer is changed.",
+      "docs/README.md is not changed, because ticket-512 holds it."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Link the report from the sync guide, because the docs index is reserved by another ticket.",
+      "components": [
+        {
+          "name": "documentation",
+          "paths": [
+            "docs/workspace-github.md",
+            "docs/analysis/planfile-installed-versions-20270101.md"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 .governance/governance_check.py --root . --actor agent"
+        ],
+        "evidence": "The report names package metadata, running code, source revision and consumers for each installation."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python3 .governance/governance_check.py --root . --actor agent"
+        ],
+        "evidence": "The guide describes transient, held and hard alerts and the exit code of scheduled and single recovery runs."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python3 .governance/governance_check.py --root . --actor agent"
+        ],
+        "evidence": "The documentation check of wellmanifest/docs passes for the report."
+      }
+    ]
+  }
+}
