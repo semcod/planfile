@@ -1,0 +1,93 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-537",
+  "summary": "Protect autonomous intake corrections against concurrent changes",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-537/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/groups/ticket/commands.py",
+    "tests/test_autonomous_admission_gate.py",
+    "tests/test_autonomous_ticket_intake.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "265ea5f18112aeefdd55cf7b368f5d4480ad4e96",
+    "targetBranch": "main",
+    "outcome": "A caller can correct an invalid intake on its original ticket without losing concurrent edits.",
+    "nonGoals": [
+      "Change the admission rules or dispatch work.",
+      "Change synchronization defaults or publish a package."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Use the ticket revision already read by the CLI as the store write precondition. Report a stale write and leave the newer ticket untouched.",
+      "components": [
+        {
+          "name": "ticket-cli",
+          "paths": [
+            "planfile/cli/groups/ticket/commands.py",
+            "tests/test_autonomous_admission_gate.py",
+            "tests/test_autonomous_ticket_intake.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the CLI and test change together. No stored data migration is needed."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_autonomous_ticket_intake.py tests/test_autonomous_admission_gate.py",
+          "./project/governance-check.sh"
+        ],
+        "evidence": "project/ticket-537/README.md"
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_autonomous_ticket_intake.py tests/test_autonomous_admission_gate.py",
+          "./project/governance-check.sh"
+        ],
+        "evidence": "project/ticket-537/README.md"
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python -m pytest -q tests/test_autonomous_ticket_intake.py tests/test_autonomous_admission_gate.py",
+          "./project/governance-check.sh"
+        ],
+        "evidence": "project/ticket-537/README.md"
+      }
+    ]
+  }
+}
