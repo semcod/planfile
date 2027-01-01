@@ -1,0 +1,80 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-525",
+  "summary": "Document safe recovery of workspace tracking echoes (PLF-44537)",
+  "workstream": "integration",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-525/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "docs/workspace-tracking.md"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "712fa158b111b58353b2d5c5b0c75142c08ea085",
+    "targetBranch": "main",
+    "outcome": "Provide a recovery procedure for a GitHub tracking issue copied into a repository store and written back to the same issue.",
+    "nonGoals": [
+      "Keep application changes in the separate implementation scope.",
+      "Do not change services, fleet settings, issues, journal entries or project data in this change."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Use a synthetic example and a read-only check. Require an original projection, matching edit history and a single verified binding before any repair.",
+      "components": [
+        {
+          "name": "workspace-sync-guide",
+          "paths": [
+            "docs/workspace-tracking.md"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this change through a separately reviewed pull request."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_workspace_observation.py"
+        ],
+        "evidence": "Show how to distinguish a generated duplicate from unrelated markers, user changes and mismatched identities."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_workspace_github.py",
+          "git diff --cached --check"
+        ],
+        "evidence": "Specify recovery without deleting mirrors, replacing issues, modifying SQLite directly or changing other projects. Require a second read after synchronization."
+      }
+    ]
+  }
+}
