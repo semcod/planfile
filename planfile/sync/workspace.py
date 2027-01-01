@@ -26,7 +26,14 @@ from planfile.core.store import Store, Ticket
 from planfile.sync.completion import LOCAL_COMPLETION_KEY
 from planfile.sync.publication_status import extract_github_issue_binding as binding
 from planfile.sync.state import SyncState
-from planfile.sync.workspace_github import GitHub, Mismatch, RateLimited, checked, observation_headers, view
+from planfile.sync.workspace_github import (
+    GitHub,
+    Mismatch,
+    RateLimited,
+    checked,
+    observation_headers,
+    view,
+)
 
 TERMINAL = {"done", "canceled"}
 ACTIVE = {"open", "in_progress", "blocked", "review"}
