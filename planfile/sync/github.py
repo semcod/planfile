@@ -18,6 +18,7 @@ from rich.console import Console
 from planfile.sync.base import BasePMBackend, TicketRef, TicketState
 from planfile.sync.github_token import resolve_github_token
 from planfile.sync.state import normalize_repository
+from planfile.sync.workspace_tracking import protected_ticket, tracking_kind
 
 try:
     from github import Github
@@ -972,8 +973,15 @@ class GitHubBackend(BasePMBackend):
         self._description_bounds(rendered_body)
         return rendered_body, merged_labels, resolved_name, resolved_assignee
 
+    def _require_repository_issue(self, issue: Issue) -> None:
+        repository = getattr(getattr(self, "repo", None), "full_name", None)
+        if tracking_kind(repository, getattr(issue, "title", None), getattr(issue, "body", None)):
+            raise ValueError("sync_github_workspace_tracking_protected")
+
     def create_ticket(self, ticket: dict[str, Any], **kwargs) -> TicketRef:
         """Apply lifecycle to both a new issue and a durable-marker match."""
+        if protected_ticket(self.repo.full_name, ticket):
+            raise ValueError("sync_github_workspace_tracking_protected")
         status = ticket.get("status")
         # Reject unsupported states before a non-idempotent provider create.
         expected = self.project_remote_status(status) if status else None
@@ -1036,6 +1044,7 @@ class GitHubBackend(BasePMBackend):
                     raise ValueError(
                         f"{self.repo.full_name}#{existing.number} is a pull request, not an issue"
                     )
+                self._require_repository_issue(existing)
                 self._description_bounds(getattr(existing, "body", "") or "")
                 return self.build_ticket_ref(
                     id=str(existing.number),
@@ -1084,6 +1093,7 @@ class GitHubBackend(BasePMBackend):
         priority: str | None,
     ) -> None:
         """Replace labels with the canonical, de-duplicated Planfile projection."""
+        self._require_repository_issue(issue)
         # ``_prepare_labels`` removes legacy ``priority: high`` values, emits
         # the canonical ``priority-high`` label and never mutates ``labels``.
         # The old code appended to the caller's list, so every sync rewrote the
@@ -1097,6 +1107,7 @@ class GitHubBackend(BasePMBackend):
         Planfile has richer execution statuses, so all terminal values must
         be projected explicitly before an outbound update is sent.
         """
+        self._require_repository_issue(issue)
         expected = self.project_remote_status(status)
         if expected is not None and getattr(issue, "state", None) != expected:
             self._throttle_mutation()
@@ -1128,6 +1139,7 @@ class GitHubBackend(BasePMBackend):
                 f"{self.repo.full_name}#{ticket_id} is a pull request, not an issue"
             )
 
+        self._require_repository_issue(issue)
         edit_fields: dict[str, Any] = {}
         mutated = False
 
@@ -1248,6 +1260,8 @@ class GitHubBackend(BasePMBackend):
         )
         repo_name = getattr(self.repo, "full_name", None) or (getattr(self, "config", {}) or {}).get("repo", "")
         number = getattr(issue, "number", "")
+        if kind := tracking_kind(repo_name, getattr(issue, "title", None), body):
+            metadata["workspace_tracking"] = kind
         return self.build_ticket_state(
             id=str(number),
             key=f"{repo_name}#{number}",

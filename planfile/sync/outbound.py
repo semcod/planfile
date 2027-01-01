@@ -30,9 +30,9 @@ from planfile.sync.receipts import (
     latest_ticket_receipts,
     publish_intent,
     record_receipt,
-    successful_receipt,
     successful_receipts_index,
 )
+from planfile.sync.workspace_tracking import protected_ticket
 
 logger = logging.getLogger(__name__)
 
@@ -280,7 +280,7 @@ class OutboundSyncResult:
 
     @property
     def skipped(self) -> tuple[str, ...]:
-        """Tickets deliberately not created because they are archived history."""
+        """Tickets intentionally excluded from repository publication."""
         return getattr(self, "_skipped", ())
 
     def to_dict(self) -> dict[str, object]:
@@ -449,7 +449,17 @@ def sync_to_external(
                         return False
                 return True
 
-            if not dry_run:
+            if integration_name == "github":
+                publishable = []
+                for tid, ticket in tickets:
+                    if protected_ticket(sync_state.repository, ticket):
+                        skipped.append(tid)
+                    else:
+                        publishable.append((tid, ticket))
+                tickets = publishable
+                all_ids = [tid for tid, _ in tickets]
+
+            if not dry_run and tickets:
                 preflight = getattr(backend, "preflight", None)
                 if callable(preflight):
                     if active_deadline is not None:
@@ -733,7 +743,7 @@ def sync_to_external(
                 if "403" not in str(error) and "Forbidden" not in str(error):
                     console.print(f"    [dim]Error details: {traceback.format_exc()}[/dim]")
 
-        if not dry_run and (dirty_tickets or v1_source_file is not None or created or updated):
+        if not dry_run and tickets and (dirty_tickets or v1_source_file is not None or created or updated):
             _save_sync_results(
                 store,
                 v1_source_file,
