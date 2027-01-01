@@ -277,13 +277,15 @@ def drain_retries(pf, *, max_tickets: int = 2, dry_run: bool = False,
             ticket = pf.get_ticket(ident)
             if ticket is None:
                 raise ValueError('sync_retry_ticket_route_missing')
-            if local_only_completion(ticket):
+            routed = 'github' in (ticket.integration or [])
+            # A finished ticket without a route can never be published; retrying it only repeats the error.
+            if local_only_completion(ticket) or (not routed and ticket.status in {'done', 'canceled'}):
                 if queue.cancel_claimed(job, now=now):
                     result.setdefault('cancelled', []).append(ident)
                 else:
                     result['refreshed'].append(ident)
                 continue
-            if 'github' not in (ticket.integration or []):
+            if not routed:
                 raise ValueError('sync_retry_ticket_route_missing')
             payload = ticket.model_dump(mode='json')
             digest = publish_intent(ident, payload, 'github', repository)['payload_digest']
