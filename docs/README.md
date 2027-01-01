@@ -44,7 +44,7 @@ source-analysis snapshot and may be refreshed by code2docs.
 > Auto-generated project documentation from source code analysis.
 
 **Author:** Tom Sapletta  
-**License:** Apache-2.0[(LICENSE)](LICENSE)
+**License:** [Apache-2.0](../LICENSE)
 **Repository:** [https://github.com/semcod/planfile](https://github.com/semcod/planfile)
 
 ## Installation
@@ -699,7 +699,7 @@ planfile/
 - Tom Softreck <tom@sapletta.com>
 - Tom Sapletta <tom-sapletta-com@users.noreply.github.com>
 
-We welcome contributions! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+See [Development Setup](#development-setup) to install the project and run its tests.
 
 ### Development Setup
 
@@ -717,28 +717,12 @@ pytest
 
 ## Documentation
 
-- 📖 [Full Documentation](https://github.com/semcod/planfile/tree/main/docs) — API reference, module docs, architecture
-- 🚀 [Getting Started](https://github.com/semcod/planfile/blob/main/docs/getting-started.md) — Quick start guide
-- 📚 [API Reference](https://github.com/semcod/planfile/blob/main/docs/api.md) — Complete API documentation
-- 🔧 [Configuration](https://github.com/semcod/planfile/blob/main/docs/configuration.md) — Configuration options
-- 💡 [Examples](examples) — Usage examples and code samples
-
-### Generated Files
-
-| Output | Description | Link |
-|--------|-------------|------|
-| `README.md` | Project overview (this file) | — |
-| `docs/api.md` | Consolidated API reference | [View](docs/api.md) |
-| `docs/modules.md` | Module reference with metrics | [View](docs/modules.md) |
-| `docs/architecture.md` | Architecture with diagrams | [View](docs/architecture.md) |
-| `docs/dependency-graph.md` | Dependency graphs | [View](docs/dependency-graph.md) |
-| `docs/coverage.md` | Docstring coverage report | [View](docs/coverage.md) |
-| `docs/getting-started.md` | Getting started guide | [View](docs/getting-started.md) |
-| `docs/configuration.md` | Configuration reference | [View](docs/configuration.md) |
-| `docs/api-changelog.md` | API change tracking | [View](docs/api-changelog.md) |
-| `CONTRIBUTING.md` | Contribution guidelines | [View](CONTRIBUTING.md) |
-| `examples/` | Usage examples | [Browse](examples) |
-| `mkdocs.yml` | MkDocs configuration | — |
+- [Documentation guide](information/navigation.md)
+- [Command line reference](CLI.md)
+- [Python API](information/python-api.md)
+- [Public contracts](PUBLIC_CONTRACTS.md)
+- [OQL configuration](guides/OQL_CONFIGURATION.md)
+- [Usage examples](../examples/README.md)
 
 <!-- code2docs:end -->
 
