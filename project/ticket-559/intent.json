@@ -1,0 +1,89 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-559",
+  "summary": "Preview GitHub closes for archived Planfile tickets (PLF-44586)",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-559/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/sync/outbound.py",
+    "tests/test_sync_archived_done.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "e168295d76625130fcf149748a48bc39216d4cfa",
+    "targetBranch": "main",
+    "outcome": "Show which GitHub issue an archived ticket would close during an outbound dry run. This completes the preview criterion of PLF-44586 in #817 after #857.",
+    "nonGoals": [
+      "Change GitHub writes, service configuration or published issue metadata.",
+      "Infer a live issue state or contact GitHub for a close preview.",
+      "Change other providers or create a separate ticket for #817."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 40,
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 2,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Reuse outbound ID resolution and GitHub status projection with the local repository binding and a snapshot of the ticket map. Keep the existing write path and sync result format.",
+      "components": [
+        {
+          "name": "github-sync",
+          "paths": [
+            "tests/test_sync_archived_done.py",
+            "planfile/sync/outbound.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this preview change through independent review. The previous regression tests continue to exercise the write path."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_sync_archived_done.py"
+        ],
+        "evidence": "project/ticket-559/README.md"
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_sync_archived_done.py"
+        ],
+        "evidence": "project/ticket-559/README.md"
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python -m pytest -q tests/test_sync_archived_done.py"
+        ],
+        "evidence": "project/ticket-559/README.md"
+      }
+    ]
+  }
+}

@@ -289,12 +289,51 @@ def _is_supported_publication(ticket: dict) -> bool:
     return False
 
 
-def _skip_unmapped_inactive(ticket: dict, sprint: str | None = None) -> bool:
-    """Do not create a tracker issue for an archived/history local-only ticket."""
+def _in_history(ticket: dict, sprint: str | None = None) -> bool:
     sprint = str(
         sprint or ticket.get("sprint") or ticket.get("_planfile_sprint") or ""
     ).strip().lower()
-    return sprint.startswith(_HISTORICAL_SPRINT_PREFIXES) and not _is_supported_publication(ticket)
+    return sprint.startswith(_HISTORICAL_SPRINT_PREFIXES)
+
+
+def _skip_unmapped_inactive(ticket: dict, sprint: str | None = None) -> bool:
+    """Do not create a tracker issue for an archived/history local-only ticket."""
+    return _in_history(ticket, sprint) and not _is_supported_publication(ticket)
+
+
+@dataclass(frozen=True)
+class _PreviewMappings:
+    """Supply the outbound resolver with one local snapshot for the whole preview."""
+
+    ticket_map: dict
+    repository: str | None
+
+    def get_remote_id(self, ticket_id: str) -> str | None:
+        value = self.ticket_map.get(ticket_id)
+        return str(value) if value is not None else None
+
+    def github_issue(self, ticket_id: str, ticket: dict) -> str | None:
+        from planfile.sync.publication_status import extract_github_issue_binding
+
+        issue = _ticket_external_id(ticket, ticket_id, "github", self)
+        if issue is None:
+            return None
+
+        # Validate all explicit references against the number the write path would use.
+        link = (ticket.get("sync") or {}).get("github") or {}
+        if not isinstance(link, dict) or not self.repository:
+            raise ValueError("Missing GitHub binding")
+        legacy = ticket.get("external_id") if ticket.get("backend") == "github" else None
+        for claim in (link.get("id"), legacy):
+            if claim not in (None, "") and str(claim) != issue:
+                raise ValueError("Conflicting GitHub issue numbers")
+        reference = {"repository": self.repository, **link, "id": issue}
+        _, number = extract_github_issue_binding(
+            {"sync": {"github": reference}}, expected_repository=self.repository
+        )
+        if number is None or str(number) != issue:
+            raise ValueError("Invalid GitHub reference")
+        return issue
 
 
 @dataclass(frozen=True)
@@ -421,10 +460,15 @@ def sync_to_external(
                 else {}
             )
             known_remote_ids: dict[str, str] | None = None
+            preview_mappings = None
             get_last_sync = getattr(sync_state, "get_last_sync", None)
             if callable(get_last_sync):
                 try:
                     raw_state = get_last_sync()
+                    if dry_run and integration_name == "github" and isinstance(raw_state, dict):
+                        mappings = raw_state.get("ticket_map", {})
+                        if isinstance(mappings, dict):
+                            preview_mappings = _PreviewMappings(mappings, sync_state.repository)
                     if isinstance(raw_state, dict) and isinstance(raw_state.get("ticket_map"), dict):
                         known_remote_ids = {
                             str(k): str(v) for k, v in raw_state["ticket_map"].items()
@@ -502,8 +546,28 @@ def sync_to_external(
         for idx, (ticket_id, ticket) in enumerate(tickets):
             sprint = (ticket_sprints or {}).get(ticket_id)
             if dry_run:
+                issue = None
+                if integration_name == "github" and _in_history(ticket, sprint):
+                    from planfile.sync.github import GitHubBackend
+
+                    try:
+                        if preview_mappings is None:
+                            raise ValueError("Missing mapping snapshot")
+                        issue = preview_mappings.github_issue(ticket_id, ticket)
+                    except ValueError:
+                        skipped.append(ticket_id)
+                        console.print(f"  ↷ Skipped invalid GitHub mapping: {ticket_id}")
+                        continue
+                    if (
+                        issue
+                        and GitHubBackend.project_remote_status(ticket.get("status")) == "closed"
+                    ):
+                        planned.append(ticket_id)
+                        console.print(f"  Would close GitHub issue #{issue} for {ticket_id}")
+                        continue
                 if (
                     skip_inactive_unmapped
+                    and issue is None
                     and _skip_unmapped_inactive(ticket, sprint)
                 ):
                     skipped.append(ticket_id)
