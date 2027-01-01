@@ -1,0 +1,87 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-538",
+  "summary": "Give due workspace sync actions a fair turn",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-538/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/sync/workspace.py",
+    "tests/test_workspace_fairness.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "265ea5f18112aeefdd55cf7b368f5d4480ad4e96",
+    "targetBranch": "main",
+    "outcome": "Sync actions that waited for a free write get their turn while new tickets keep arriving.",
+    "nonGoals": [
+      "Change the write limit, due times, holds, the policy package, the live service or its journal."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Order due deferred tickets by their first deferral and give them up to half of the writes before other work.",
+      "components": [
+        {
+          "name": "workspace-sync",
+          "paths": [
+            "planfile/sync/workspace.py",
+            "tests/test_workspace_fairness.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q -o addopts= tests/test_workspace_fairness.py"
+        ],
+        "evidence": "Eight of the fourteen tests fail on the former code."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q -o addopts= tests/test_workspace_fairness.py"
+        ],
+        "evidence": "Each run asserts the limit; order, half share and progress of new work have own tests."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python -m pytest -q -o addopts= tests/test_workspace_fairness.py"
+        ],
+        "evidence": "One test for each case, on the real Workspace, Store and journal."
+      }
+    ]
+  }
+}
