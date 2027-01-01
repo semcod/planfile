@@ -880,3 +880,129 @@ def test_read_only_journal_refuses_active_or_incomplete_storage(tmp_path):
     with pytest.raises(Mismatch, match="journal_busy"):
         Journal.observe(path)
     assert sorted(tmp_path.iterdir()) == [path, sidecar]
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected_after", "expected_reset"),
+    [
+        ("HTTP/2 403 Forbidden\nX-RateLimit-Remaining: 0\nX-RateLimit-Reset: 2000000060\n", None, 2000000060),
+        ("HTTP/2 429 Too Many Requests\nRetry-After: 65\nX-RateLimit-Reset: 2000000060\n", 65, 2000000060),
+    ],
+)
+def test_worker_main_classifies_rate_limits_as_transient(
+    tmp_path, monkeypatch, capsys, headers, expected_after, expected_reset
+):
+    import json
+    import subprocess
+    import sys
+    import types
+
+    from planfile.sync import workspace as ws_mod
+    from planfile.sync import workspace_github as transport
+
+    folder = tmp_path / ".planfile" / "sync"
+    folder.mkdir(parents=True)
+    cfg = folder / "workspace.json"
+    cfg.write_text(json.dumps({"account": 1, "repositories": {REPO: {"id": 10, "private": True}}}))
+    cfg.chmod(0o600)
+    monkeypatch.setitem(sys.modules, "urireactor", types.SimpleNamespace(planfile_sync=object()))
+    monkeypatch.setattr(sys, "argv", ["workspace", str(tmp_path), "--apply"])
+
+    def limited(cmd, **kwargs):
+        assert "--include" in cmd
+        raise subprocess.CalledProcessError(1, cmd, output=headers + "\nPRIVATE", stderr="PRIVATE")
+
+    monkeypatch.setattr(transport.subprocess, "run", limited)
+    rc = ws_mod.main()
+    out = capsys.readouterr().out
+    report = json.loads(out)
+    status_text = (folder / "workspace-status.json").read_text()
+    assert rc == 0
+    assert report["alert_classes"]["transient"] == {"workspace": "rate_limited"}
+    assert report["alert_classes"]["hard"] == {}
+    assert report.get("retry_after_seconds") == expected_after
+    assert report.get("retry_at_unix") == expected_reset
+    assert "PRIVATE" not in out and "PRIVATE" not in status_text
+
+
+def test_worker_main_preserves_hard_failure_for_non_rate_limit_403(
+    tmp_path, monkeypatch, capsys
+):
+    import json
+    import subprocess
+    import sys
+    import types
+
+    from planfile.sync import workspace as ws_mod
+    from planfile.sync import workspace_github as transport
+
+    folder = tmp_path / ".planfile" / "sync"
+    folder.mkdir(parents=True)
+    cfg = folder / "workspace.json"
+    cfg.write_text(json.dumps({"account": 1, "repositories": {REPO: {"id": 10, "private": True}}}))
+    cfg.chmod(0o600)
+    monkeypatch.setitem(sys.modules, "urireactor", types.SimpleNamespace(planfile_sync=object()))
+    monkeypatch.setattr(sys, "argv", ["workspace", str(tmp_path), "--apply"])
+
+    def forbidden(cmd, **kwargs):
+        assert "--include" in cmd
+        raise subprocess.CalledProcessError(
+            1, cmd, output="HTTP/2 403 Forbidden\nX-RateLimit-Remaining: 93\n\n{}"
+        )
+
+    monkeypatch.setattr(transport.subprocess, "run", forbidden)
+    rc = ws_mod.main()
+    report = json.loads(capsys.readouterr().out)
+    assert rc == 2
+    assert report["alert_classes"]["hard"] == {"workspace": "CalledProcessError"}
+    assert report["alert_classes"]["transient"] == {}
+
+
+def test_snapshot_reraises_rate_limited_without_calling_next_batch(monkeypatch):
+    from planfile.sync import workspace_github as transport
+
+    calls = []
+    monkeypatch.setattr(transport, "api", lambda path, payload=None: {"id": 1})
+
+    def limited_graphql(query, **variables):
+        calls.append(query)
+        raise transport.RateLimited(retry_after_seconds=30, retry_at_unix=2000000030)
+
+    monkeypatch.setattr(transport, "graphql", limited_graphql)
+    repos = {f"example/r{i}": {"id": i + 1, "private": False} for i in range(13)}
+    gh = transport.GitHub({"account": 1, "repositories": repos})
+    with pytest.raises(transport.RateLimited):
+        gh.snapshot({repo: set() for repo in repos})
+    assert len(calls) == 1
+
+
+def test_workspace_run_propagates_rate_limited_from_attempt_and_intake(env):
+    from planfile.sync.workspace_github import RateLimited
+
+    store, config, provider, journal = env
+    create(store, labels=[f"repo:{REPO}"], integration=["github"])
+    provider.create = Mock(side_effect=RateLimited(retry_after_seconds=12))
+    with pytest.raises(RateLimited):
+        run(env, ["create"])
+
+    provider2 = Transport()
+    provider2.incoming = [
+        (
+            REPO,
+            view(
+                {
+                    "id": "9",
+                    "number": 9,
+                    "state": "open",
+                    "title": "In",
+                    "body": "",
+                    "url": link(REPO, 9)["url"],
+                }
+            ),
+        )
+    ]
+    policy = SimpleNamespace(Observation=SimpleNamespace, decide=Mock(return_value="skip"))
+    worker2 = Workspace(store, config, provider2, journal, policy, apply=True)
+    worker2.intake = Mock(side_effect=RateLimited(retry_after_seconds=15))
+    with pytest.raises(RateLimited):
+        worker2.run()
