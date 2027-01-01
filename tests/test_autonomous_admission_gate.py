@@ -245,6 +245,88 @@ def test_api_and_client_report_the_refusal(pf) -> None:
     assert _snapshot(pf, ticket.id) == before
 
 
+def _rejected_intake(pf):
+    ticket = pf.create_ticket(
+        "Correct the intake",
+        executor={"kind": "autonomous_coding", "mode": "automatic", "handler": "subactor-coding-agent"},
+        inputs={"prompt": "keep this", "autonomous_intake": {**VALID, **VALID["route"]}},
+        sync={"github": {"repository": "semcod/planfile", "id": "42"}},
+        labels=["triaged"],
+    )
+    assert "UNKNOWN_FIELD" in ticket.outputs.autonomous_admission["reasons"]
+    return ticket
+
+
+def _replace(cli, ticket_id, document):
+    return cli(
+        "update", ticket_id, "--autonomous-intake", json.dumps(document),
+        "--replace-autonomous-intake",
+    )
+
+
+def test_cli_intake_correction_preserves_the_ticket_on_replay(pf, cli) -> None:
+    ticket = _rejected_intake(pf)
+    for _ in range(2):
+        result = _replace(cli, ticket.id, VALID)
+        assert result.exit_code == 0, result.output
+        saved = pf.get_ticket(ticket.id)
+        assert saved.inputs.autonomous_intake == VALID
+        assert saved.inputs.prompt == ticket.inputs.prompt
+        assert saved.outputs.notes == ticket.outputs.notes
+        assert saved.sync == ticket.sync
+        assert saved.executor == ticket.executor
+        assert saved.labels == ticket.labels
+        admission = saved.outputs.autonomous_admission
+        assert admission["admitted"] is True
+        assert admission["admission_count"] == 1
+        assert admission["revision"] == 2
+        assert saved.execution.state == "pending"
+
+
+@pytest.mark.parametrize("replace", [True, False], ids=["replace", "patch"])
+def test_cli_intake_update_rejects_a_concurrent_edit(pf, cli, monkeypatch, replace) -> None:
+    ticket = _rejected_intake(pf)
+    update = pf.update_ticket
+    concurrent = {}
+
+    def race(ticket_id, **kwargs):
+        # Commit a second writer's edit between the CLI read and the store lock.
+        inputs = ticket.inputs.model_dump(mode="json")
+        update(ticket_id, inputs={**inputs, "prompt": "newer instructions"})
+        concurrent.update(_snapshot(pf, ticket_id))
+        return update(ticket_id, **kwargs)
+
+    monkeypatch.setattr(pf, "update_ticket", race)
+    if replace:
+        result = _replace(cli, ticket.id, VALID)
+    else:
+        result = cli("update", ticket.id, "--autonomous-intake", json.dumps({"goal": "new goal"}))
+    assert result.exit_code == 1, result.output
+    assert "changed" in result.output
+    assert _snapshot(pf, ticket.id) == concurrent
+
+
+@pytest.mark.parametrize(
+    ("document", "reason"),
+    [
+        ({k: v for k, v in VALID.items() if k != "consent"}, "MISSING_CONSENT"),
+        ({**VALID, "consent": {"status": "revoked", "grantId": "grant-1"}}, "REVOKED_CONSENT"),
+        ({**VALID, "unexpected": True}, "UNKNOWN_FIELD"),
+        ({**VALID, "route": {**VALID["route"], "operation": "other"}}, "UNSUPPORTED_OPERATION"),
+    ],
+)
+def test_cli_intake_replacement_still_requires_admission(pf, cli, document, reason) -> None:
+    ticket = _rejected_intake(pf)
+    result = _replace(cli, ticket.id, document)
+    assert result.exit_code == 0, result.output
+    saved = pf.get_ticket(ticket.id)
+    admission = saved.outputs.autonomous_admission
+    assert admission["admitted"] is False
+    assert reason in admission["reasons"]
+    assert admission["admission_count"] == 0
+    assert saved.execution.assigned_to is None
+
+
 def test_cli_reports_the_refusal(pf, cli) -> None:
     ticket = _create(pf, HELD)
     before = _snapshot(pf, ticket.id)

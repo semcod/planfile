@@ -1234,7 +1234,6 @@ def ticket_update(ticket_id: str=typer.Argument(..., help='Ticket ID'), status: 
         raise typer.Exit(1)
     # Keep an explicit local-only decision in the same committed ticket payload,
     # so a later recovery scan cannot resurrect the completion.
-    expected_updated_at = None
     if sync is False or (sync is True and not sync_dry_run):
         from planfile.sync.completion import LOCAL_COMPLETION_KEY
 
@@ -1252,17 +1251,22 @@ def ticket_update(ticket_id: str=typer.Argument(..., help='Ticket ID'), status: 
             sync_state.pop(LOCAL_COMPLETION_KEY, None)
         if local_only != prior and (local_only or sync is True):
             updates['sync'] = sync_state
-            expected_updated_at = current.updated_at
     if _workspace_enrolled(pf) and (sync is not None or sync_dry_run):
         current = current or pf.get_ticket(ticket_id)
         if current:
             updates["sync"] = _workspace_choice(
                 updates.get("sync", current.sync), sync is True and not sync_dry_run
             )
-            expected_updated_at = current.updated_at
     from planfile.autonomous_intake import AutonomousAdmissionError
+    from planfile.core.store import TicketUpdatedAtConflictError
+
+    # Inputs, notes and sync choices all depend on the revision read above.
+    expected_updated_at = current.updated_at if current is not None else None
     try:
         ticket = pf.update_ticket(ticket_id, expected_updated_at=expected_updated_at, **updates)
+    except TicketUpdatedAtConflictError as exc:
+        console.print(f'[red]✗[/red] {ticket_id} changed during the update. Reload it and retry.')
+        raise typer.Exit(1) from exc
     except AutonomousAdmissionError as exc:
         console.print(f'[red]✗[/red] Cannot update {ticket_id}: {exc}')
         raise typer.Exit(1) from exc
