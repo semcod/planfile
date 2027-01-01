@@ -13,7 +13,7 @@ import sqlite3
 import stat
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
@@ -62,6 +62,10 @@ class ImmutableTerminalReopenError(RuntimeError):
 
 class TicketIndexContentionError(RuntimeError):
     """Raised when the disposable index cannot capture a stable snapshot."""
+
+
+class EvidenceTargetMismatchError(ValueError):
+    """The ticket is not the one that the evidence writer observed."""
 
 
 class TicketUpdatedAtConflictError(RuntimeError):
@@ -3400,6 +3404,28 @@ class Store(StoreFileMixin, TicketStoreMixin):
         if requested_state != requested_status:
             raise ImmutableTerminalReopenError("immutable_terminal_reopen")
 
+    def _require_evidence_target(self, ticket: Ticket, expected: Mapping[str, str]) -> None:
+        from planfile.core.claim_receipts import (
+            authoritative_repository,
+            authoritative_store_identity,
+        )
+
+        allowed = {"store_identity", "name", "repository"}
+        if (
+            not {"store_identity", "name"} <= set(expected) <= allowed
+            or not all(isinstance(value, str) and value.strip() for value in expected.values())
+        ):
+            raise ValueError("evidence_expected_target_invalid")
+        if expected["store_identity"] != authoritative_store_identity(self):
+            raise EvidenceTargetMismatchError("evidence_target_store_mismatch")
+        if expected["name"] != ticket.name:
+            raise EvidenceTargetMismatchError("evidence_target_name_mismatch")
+        if "repository" in expected:
+            from planfile.utils.repository import normalize_repository
+
+            if normalize_repository(expected["repository"]) != authoritative_repository(self, ticket):
+                raise EvidenceTargetMismatchError("evidence_target_repository_mismatch")
+
     def append_ticket_evidence(
         self,
         ticket_id: str,
@@ -3412,6 +3438,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
         reason: str,
         actor: str,
         expected_updated_at: str | None = None,
+        expected_target: Mapping[str, str] | None = None,
     ) -> tuple[Ticket | None, bool]:
         """Append evidence without a client-side read/modify/write race.
 
@@ -3419,6 +3446,11 @@ class Store(StoreFileMixin, TicketStoreMixin):
         returns the current ticket with ``recorded=False``, a conflicting key or
         payload raises ValueError, and only a new receipt checks ``expected_updated_at``.
         A stale revision raises TicketUpdatedAtConflictError before any append.
+
+        Two stores can use the same ticket ID. A writer that learned the ID elsewhere
+        passes ``expected_target`` with the observed ``store_identity`` and ticket
+        ``name``, and optionally the ``repository``. Another target raises
+        EvidenceTargetMismatchError, also for a replay, before anything is written.
         """
 
         key = str(idempotency_key or "").strip()
@@ -3455,6 +3487,8 @@ class Store(StoreFileMixin, TicketStoreMixin):
             current = self.get_ticket(ticket_id, repair_index=False)
             if current is None:
                 return None, False
+            if expected_target is not None:
+                self._require_evidence_target(current, expected_target)
 
             run_event = collection == RUN_EVENT_COLLECTION
             if run_event:
