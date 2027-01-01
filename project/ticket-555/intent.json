@@ -1,0 +1,76 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-555",
+  "summary": "Keep the ticket index current when a finished ticket is archived",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-555/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/core/store.py",
+    "tests/test_index_after_archive.py",
+    "tests/test_index_repair.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "65ab4bf44702e6c8bb37fb12ad86dc770e6805f4",
+    "outcome": "Finishing a ticket no longer makes the queue answer 503 until the next background repair.",
+    "nonGoals": [
+      "Remove the short time between the file write and the index write",
+      "Changes of the ticket files outside the API"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 40,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "The archive step returns the moved tickets, and the same mutation writes them to the index.",
+      "components": [
+        {
+          "name": "ticket-store",
+          "paths": [
+            "planfile/core/store.py",
+            "tests/test_index_after_archive.py",
+            "tests/test_index_repair.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit. The background repair refreshes the index as before."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_index_after_archive.py tests/test_ticket_archive_force.py tests/test_index_repair.py"
+        ],
+        "evidence": "After a ticket is completed, failed or canceled, or tickets are archived, the index is current and equal to a full rebuild, for both storage formats."
+      }
+    ]
+  }
+}
