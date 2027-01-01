@@ -1,0 +1,86 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-546",
+  "summary": "Confirm a relative due event from a merged GitHub pull request",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-546/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/groups/ticket/relative_due.py",
+    "planfile/relative_due_github.py",
+    "tests/test_relative_due_github.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "51809b7d0d3fd1695d91aa4d9e87df4c3917de1a",
+    "outcome": "The time of a pull request merge no longer has to be typed by hand.",
+    "nonGoals": [
+      "Poll GitHub in the background",
+      "Change scheduling, status, priority or dispatch of tickets",
+      "Release Planfile"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Read one pull request on an explicit command and hand its merge time to the existing confirmation.",
+      "components": [
+        {
+          "name": "relative-due-github",
+          "paths": [
+            "planfile/cli/groups/ticket/relative_due.py",
+            "planfile/relative_due_github.py",
+            "tests/test_relative_due_github.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "planfile ticket due confirm --from-github"
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit; confirmed events stay valid."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_relative_due_github.py"
+        ],
+        "evidence": "planfile ticket due confirm --from-github records the merge time that GitHub reports for the awaited pull request."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_relative_due_github.py"
+        ],
+        "evidence": "An open, unmerged or unreadable pull request records nothing, and the ticket keeps waiting."
+      }
+    ]
+  }
+}
