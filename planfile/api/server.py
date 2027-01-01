@@ -98,6 +98,7 @@ from planfile.core.models.ticket import (
     TicketRunEvent,
 )
 from planfile.core.store import (
+    EvidenceTargetMismatchError,
     ImmutableTerminalReopenError,
     PriorityWriteRequestConflictError,
     StoreLockTimeoutError,
@@ -146,6 +147,7 @@ API_CAPABILITIES = [
     "ticket.update.dag_relationships",
     "ticket.execution_events.append.v1",
     "ticket.evidence.metadata_cursor.v1",
+    "ticket.evidence.expected_target.v1",
     "findings.comparative.admit",
     "ticket.store_lock_timeout.retryable_503",
     "ticket.discovery.current_scoped_pages",
@@ -604,6 +606,16 @@ class ComparativeFindingsAdmitRequest(BaseModel):
         return value
 
 
+class EvidenceTarget(BaseModel):
+    """The ticket that the writer observed; the same ID can exist in another store."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    store_identity: StrictStr = Field(..., pattern=r"^[0-9a-f]{16}$")
+    name: StrictStr = Field(..., min_length=1)
+    repository: StrictStr | None = Field(None, min_length=3, max_length=256)
+
+
 class TicketEvidenceAppendRequest(BaseModel):
     """Atomic, retry-safe evidence append.
 
@@ -622,6 +634,7 @@ class TicketEvidenceAppendRequest(BaseModel):
     actor: StrictStr = Field(..., min_length=1, max_length=240)
     reason: StrictStr = Field(..., min_length=1, max_length=2000)
     expected_updated_at: StrictStr | None = None
+    expected_target: EvidenceTarget | None = None
 
 
 class SprintCreate(BaseModel):
@@ -2567,8 +2580,9 @@ def append_ticket_evidence(
             actor=body.actor,
             reason=body.reason,
             expected_updated_at=body.expected_updated_at,
+            expected_target=body.expected_target.model_dump(exclude_none=True) if body.expected_target else None,
         )
-    except TicketUpdatedAtConflictError as exc:
+    except (EvidenceTargetMismatchError, TicketUpdatedAtConflictError) as exc:
         raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:
         status_code = 409 if str(exc) == "evidence_idempotency_conflict" else 422
