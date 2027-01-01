@@ -1,0 +1,85 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-553",
+  "summary": "Give CLI tests the same terminal on GitHub and in OneDev",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-553/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "tests/conftest.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "19f12886b2b40d40a4fd77e21cde6e4835453ab2",
+    "targetBranch": "main",
+    "outcome": "OneDev and GitHub give the same result for CLI tests.",
+    "nonGoals": [
+      "No change of the program or its output for users."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Set the variables in the shared test setup, because Typer reads them on import.",
+      "components": [
+        {
+          "name": "tests",
+          "paths": [
+            "tests/conftest.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "GITHUB_ACTIONS=true python -m pytest -q tests/test_autonomous_ticket_intake.py"
+        ],
+        "evidence": "Typer uses the same plain terminal when GITHUB_ACTIONS, FORCE_COLOR or PY_COLORS is set."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "GITHUB_ACTIONS=true python -m pytest -q tests/test_autonomous_ticket_intake.py"
+        ],
+        "evidence": "The first version of the test from #837 passes with GITHUB_ACTIONS set."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "GITHUB_ACTIONS=true python -m pytest -q tests/test_autonomous_ticket_intake.py"
+        ],
+        "evidence": "The existing protection of the real Planfile store is unchanged."
+      }
+    ]
+  }
+}

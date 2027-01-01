@@ -1,4 +1,4 @@
-"""Keep tickets that tests create out of the real Planfile store."""
+"""Keep test tickets out of the real Planfile store and give the CLI tests one terminal."""
 
 from __future__ import annotations
 
@@ -8,6 +8,14 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+
+# Typer colors and wraps its output when GITHUB_ACTIONS, FORCE_COLOR or PY_COLORS is set. A test
+# that looked for plain text passed in OneDev and failed on GitHub, so semcod/planfile#837 needed
+# one more commit and one more round of all checks. Typer reads the variables on import, so they
+# are set here, before any test module.
+for _name in ("FORCE_COLOR", "PY_COLORS"):
+    os.environ.pop(_name, None)
+os.environ.update(_TYPER_FORCE_DISABLE_TERMINAL="1", NO_COLOR="1", COLUMNS="1000", TERMINAL_WIDTH="1000")
 
 
 @pytest.fixture(scope="session", autouse=True)
