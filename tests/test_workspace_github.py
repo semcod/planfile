@@ -268,6 +268,82 @@ def test_terminal_agreement_requires_the_original_open_projection(env, drift):
     assert provider.calls == ["create"]
 
 
+def test_terminal_agreement_accepts_trailing_managed_description_section(env):
+    store, _, provider, journal = env
+    t = create(store)
+    assert not run(env, ["create"])["alerts"]
+    store.update_ticket(t.id, status="done")
+    item = provider.items[REPO, 1]
+    base_body = item["body"]
+    item["body"] = (
+        f"{base_body}\n\n"
+        "<!-- planfile:description:start -->\n"
+        f"{base_body}\n\n**Ticket impact radar (advisory)**\n"
+        "<!-- planfile:description:end -->"
+    )
+    item.update(state="closed", stateReason="completed")
+    baseline = journal.read()[t.id]
+    journal.save(t.id, {**baseline, "error": "hold_conflict", "due": 1})
+    policy = SimpleNamespace(Observation=ProjectionObservation, decide=Mock(return_value="observe"))
+    assert Workspace(*env, policy, apply=False).run()["counts"] == {"observe": 1, "remote_edit": 1}
+    assert policy.decide.call_args.args[0].terminal_projection_matches is True
+    assert not Workspace(*env, policy, apply=True).run()["alerts"]
+    saved = journal.read()[t.id]
+    assert "error" not in saved
+    assert saved["managed"] is False
+    assert saved["local"] == ["done", "normal"]
+    assert saved["remote"] == view(item)
+    assert provider.calls == ["create"]
+
+
+@pytest.mark.parametrize(
+    "drift",
+    ["prefix_edit", "suffix_edit", "duplicate_markers", "inverted_markers", "title_edit"],
+)
+def test_terminal_agreement_rejects_untrusted_description_edits(env, drift):
+    store, _, provider, journal = env
+    t = create(store)
+    assert not run(env, ["create"])["alerts"]
+    store.update_ticket(t.id, status="done")
+    item = provider.items[REPO, 1]
+    base_body = item["body"]
+    if drift == "prefix_edit":
+        item["body"] = (
+            f"{base_body}\nhuman note\n\n"
+            "<!-- planfile:description:start -->\nadvisory\n<!-- planfile:description:end -->"
+        )
+    elif drift == "suffix_edit":
+        item["body"] = (
+            f"{base_body}\n\n"
+            "<!-- planfile:description:start -->\nadvisory\n<!-- planfile:description:end -->\nhuman"
+        )
+    elif drift == "duplicate_markers":
+        item["body"] = (
+            f"{base_body}\n\n"
+            "<!-- planfile:description:start -->\na\n<!-- planfile:description:end -->\n"
+            "<!-- planfile:description:start -->\nb\n<!-- planfile:description:end -->"
+        )
+    elif drift == "inverted_markers":
+        item["body"] = (
+            f"{base_body}\n\n"
+            "<!-- planfile:description:end -->\na\n<!-- planfile:description:start -->"
+        )
+    elif drift == "title_edit":
+        item["body"] = (
+            f"{base_body}\n\n"
+            "<!-- planfile:description:start -->\nadvisory\n<!-- planfile:description:end -->"
+        )
+        item["title"] += " edited"
+    item.update(state="closed", stateReason="completed")
+    policy = SimpleNamespace(
+        Observation=ProjectionObservation, decide=Mock(return_value="hold_conflict")
+    )
+    result = Workspace(*env, policy, apply=True).run()
+    assert result["alerts"] == {t.id: "hold_conflict"}
+    assert policy.decide.call_args.args[0].terminal_projection_matches is False
+    assert provider.calls == ["create"]
+
+
 def test_old_policy_receives_the_original_conflict_inputs(env):
     store, _, provider, _ = env
     t = create(store)
