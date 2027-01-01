@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 import traceback
 from contextlib import nullcontext
@@ -169,7 +170,11 @@ def _verify_remote_readback(
         desired = ticket.get("description") if "description" in ticket else ticket.get("body")
         if desired is not None:
             actual = remote.get("description") if isinstance(remote, dict) else getattr(remote, "description", None)
-            if str(actual or "").strip() != str(desired).strip():
+            actual, desired = str(actual or "").strip(), str(desired).strip()
+            # The provider keeps the identity of this ticket outside the managed
+            # text, so a copy inside an imported description is not a difference.
+            own = rf"<!--\s*planfile:deduplication-key=[^>]*:{re.escape(ticket_id)}\s*-->"
+            if actual != desired and actual != re.sub(own, "", desired).strip():
                 raise RuntimeError("sync_readback_description_mismatch")
     # Only backends declaring a lifecycle projection opt into this contract.
     # Looking it up on the class avoids fabricating a capability on mocks.

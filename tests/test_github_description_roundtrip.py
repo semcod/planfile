@@ -7,7 +7,7 @@ import pytest
 from planfile.core.store import Store
 from planfile.sync.github import GitHubBackend
 from planfile.sync.operations import sync_from_external
-from planfile.sync.outbound import OutboundSyncError, sync_to_external
+from planfile.sync.outbound import OutboundSyncError, _verify_remote_readback, sync_to_external
 
 START = GitHubBackend.DESCRIPTION_START
 END = GitHubBackend.DESCRIPTION_END
@@ -190,6 +190,32 @@ def test_echo_does_not_prevent_later_owned_text_or_human_edits(tmp_path):
     assert issue.body == f"{original}\n\n{START}\nnext plan\n{END}\nexternal evidence"
     assert provider.get_ticket("42").description == "next plan"
     assert len(issue.edits) == 2
+
+
+@pytest.mark.parametrize("sections", [1, 2])
+def test_outbound_accepts_the_readback_without_the_repeated_own_identity(tmp_path, sections):
+    provider, issue, store, ticket = publication(tmp_path)
+    described, body = repeated_identity()
+    marker = described.splitlines()[0]
+    ticket["description"] = "\n".join([described] * sections)
+    issue.body = body.replace(described, ticket["description"])
+    first = sync_to_external(provider, [("PLF-1", ticket)], False, store, "github")
+    repeat = sync_to_external(provider, [("PLF-1", ticket)], False, store, "github")
+
+    assert first.succeeded == ("PLF-1",)
+    assert repeat.failed == ()
+    assert issue.body.count(marker) == 1
+    assert issue.body.endswith("human decision  \n")
+    assert len([edit for edit in issue.edits if "body" in edit]) == 1
+
+
+@pytest.mark.parametrize("key, plan", [("PLF-2", "accepted plan"), ("PLF-11", "accepted plan"), ("PLF-1", "another plan")])
+def test_readback_refuses_another_identity_or_text(tmp_path, key, plan):
+    provider, issue, _, ticket = publication(tmp_path)
+    issue.body = repeated_identity()[1]
+    ticket["description"] = repeated_identity(key=key, plan=plan)[0]
+    with pytest.raises(RuntimeError, match="sync_readback_description_mismatch"):
+        _verify_remote_readback(provider, ticket, "PLF-1", "github", "42", check_title=False)
 
 
 def test_outbound_receipt_reuses_the_unmodified_legacy_identity(tmp_path):
