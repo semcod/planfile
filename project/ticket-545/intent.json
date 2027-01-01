@@ -1,0 +1,88 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-545",
+  "summary": "Keep a stable creation time for tickets without created_at",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-545/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/core/store_tickets.py",
+    "tests/test_missing_created_at.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "6976e265f98e30542376c3372cbfea53981163d5",
+    "targetBranch": "main",
+    "outcome": "Repeated reads return the same creation time when the record contains a time.",
+    "nonGoals": [
+      "No stored ticket is rewritten.",
+      "A record without any time still uses the time of reading."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Project the value at read time and bump the projection revision, as for the other historical records.",
+      "components": [
+        {
+          "name": "ticket-store",
+          "paths": [
+            "planfile/core/store_tickets.py",
+            "tests/test_missing_created_at.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_missing_created_at.py"
+        ],
+        "evidence": "A ticket without created_at reports the oldest time in its record: updated_at, source or history."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_missing_created_at.py"
+        ],
+        "evidence": "A stored created_at is never replaced, and a new ticket without any time uses the current time."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python -m pytest -q tests/test_missing_created_at.py"
+        ],
+        "evidence": "Reading does not change the store."
+      }
+    ]
+  }
+}

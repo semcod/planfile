@@ -30,6 +30,21 @@ from planfile.sync.workspace_github import GitHub, Mismatch, checked, view
 
 TERMINAL = {"done", "canceled"}
 ACTIVE = {"open", "in_progress", "blocked", "review"}
+TRANSIENT_ALERTS = frozenset({"retry_busy", "deferred_budget", "local_changed"})
+HELD_ALERTS = frozenset({"hold_transition", "hold_conflict"})
+
+
+def classify_alerts(alerts: dict[str, str]) -> dict[str, dict[str, str]]:
+    """Group alerts into transient, held, and hard buckets without dropping any key."""
+    grouped: dict[str, dict[str, str]] = {"transient": {}, "held": {}, "hard": {}}
+    for key, code in alerts.items():
+        if code in TRANSIENT_ALERTS:
+            grouped["transient"][key] = code
+        elif code in HELD_ALERTS:
+            grouped["held"][key] = code
+        else:
+            grouped["hard"][key] = code
+    return grouped
 
 
 def excluded(row):
@@ -83,9 +98,35 @@ def projection(ticket, row, marker):
     }
 
 
-def _terminal_projection_matches(ticket, row, marker, repo, n, job, remote):
-    """Prove that only the state of this generated open issue has changed."""
+def _matches_with_managed_description(payload, repo, n, remote, reader):
+    """Accept only an exact trailing managed description block on a terminal issue."""
+    from planfile.sync.github import GitHubBackend
+
+    raw = reader()
+    if view(raw) != remote or raw.get("title") != payload["title"]:
+        return False
+    body = raw.get("body") or ""
+    try:
+        bounds = GitHubBackend._description_bounds(body)
+    except ValueError:
+        return False
+    if bounds is None:
+        return False
+    start, end = bounds
+    return end == len(body) and body[:start] == f"{payload['body']}\n\n"
+
+
+def _terminal_projection_matches(
+    ticket, row, marker, repo, n, job, remote, reader=None, *, still_open=False
+):
+    """Prove that only the state (and optional managed description) changed.
+
+    With ``still_open`` the issue of a finished ticket must still be open, so
+    the managed description is its only permitted difference.
+    """
     reason = {"done": "completed", "canceled": "not_planned"}.get(row["status"])
+    if reason and still_open:
+        reason = "open"
     if not reason or not remote or remote["state"] != reason:
         return False
     old = job.get("local")
@@ -107,10 +148,45 @@ def _terminal_projection_matches(ticket, row, marker, repo, n, job, remote):
     original = view(
         {"id": node, "number": n, "url": link(repo, n)["url"], "state": "open", **payload}
     )
-    return job.get("remote") == original and remote == {**original, "state": reason}
+    if job.get("remote") != original:
+        return False
+    expected_remote = {**original, "state": reason}
+    if remote == expected_remote:
+        return True
+    if reader is None or {k: v for k, v in remote.items() if k != "revision"} != {
+        k: v for k, v in expected_remote.items() if k != "revision"
+    }:
+        return False
+    return _matches_with_managed_description(payload, repo, n, remote, reader)
 
 
 class Journal:
+    @staticmethod
+    def observe(path: Path) -> dict[str, dict]:
+        """Read one existing journal snapshot without schema setup, recovery or file creation."""
+        checked(path.is_file() and not path.is_symlink(), "missing_journal")
+        # A live WAL can require shared-memory writes even on a read-only connection.
+        if any(Path(f"{path}{suffix}").exists() for suffix in ("-wal", "-shm", "-journal")):
+            raise Mismatch("journal_busy")
+        try:
+            db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
+            try:
+                db.execute("PRAGMA query_only=ON")
+                jobs = {}
+                for ticket, raw in db.execute("SELECT ticket, data FROM jobs"):
+                    checked(ticket not in jobs, "duplicate_journal_ticket")
+                    try:
+                        data = json.loads(raw)
+                    except (ValueError, TypeError, RecursionError):
+                        data = None
+                    # An invalid unrelated job must not invalidate an independent check.
+                    jobs[ticket] = data if isinstance(data, dict) else {}
+                return jobs
+            finally:
+                db.close()
+        except sqlite3.Error:
+            raise Mismatch("journal_unavailable") from None
+
     def __init__(self, path):
         self.db = sqlite3.connect(path)
         self.db.execute(
@@ -473,9 +549,33 @@ class Workspace:
         if (
             not (shared or pending or busy)
             and hasattr(self.policy.Observation, "terminal_projection_matches")
-            and _terminal_projection_matches(t, row, marker, repo, n, job, remote)
+            and _terminal_projection_matches(
+                t,
+                row,
+                marker,
+                repo,
+                n,
+                job,
+                remote,
+                reader=lambda: self.provider.read(repo, n),
+            )
         ):
             evidence["terminal_projection_matches"] = True
+        remote_changed = bool(previous and previous != remote)
+        if remote_changed and not (shared or pending or busy):
+            # Another synchronization may append its managed description. That is
+            # no edit by a person, so the finished ticket can close its issue.
+            remote_changed = not _terminal_projection_matches(
+                t,
+                row,
+                marker,
+                repo,
+                n,
+                job,
+                remote,
+                reader=lambda: self.provider.read(repo, n),
+                still_open=True,
+            )
         action = self.policy.decide(
             self.policy.Observation(
                 status=row["status"],
@@ -486,7 +586,7 @@ class Workspace:
                 pending_create=pending,
                 previous=bool(previous),
                 local_changed=bool(previous and job["local"] != local),
-                remote_changed=bool(previous and previous != remote),
+                remote_changed=remote_changed,
                 managed=managed or pending,
                 busy=busy,
                 **evidence,
@@ -627,6 +727,17 @@ class Workspace:
             self.baseline(t, {"status": "open", "priority": "normal"}, repo, remote, False)
             self.store._create_ticket_unlocked(ticket)
 
+    def waiting(self, tickets):
+        """Due tickets that only lacked a write in an earlier run, longest wait first."""
+        now = time.time()
+        due = [
+            t
+            for t in tickets
+            if self.jobs.get(t, {}).get("error") == "deferred_budget"
+            and self.jobs[t].get("due", 0) <= now
+        ]
+        return sorted(due, key=lambda t: (self.jobs[t].get("since", 0), int(t[4:])))
+
     def run(self):
         rows = self.rows()
         routes = {}
@@ -649,7 +760,9 @@ class Workspace:
         remote = self.provider.snapshot(requests)
         for repo in requests.keys() - self.provider.valid:
             self.alerts[repo] = "identity_changed"
-        for t, (repo, n) in routes.items():
+
+        def attempt(t):
+            repo, n = routes[t]
             try:
                 self.step(
                     t, rows[t], repo, n, remote.get((repo, n)), bool(n and counts[repo, n] > 1)
@@ -660,15 +773,27 @@ class Workspace:
                     self.jobs.get(t, {}),
                     str(exc) if isinstance(exc, Mismatch) else type(exc).__name__,
                 )
+
+        # Waiting work goes first, but leaves half of the writes to other work.
+        waiting = self.waiting(routes)
+        others = [t for t in routes if t not in waiting]
+        reserved = self.budget // 2
+        while waiting and self.budget > reserved:
+            attempt(waiting.pop(0))
+        for t in others:
+            attempt(t)
         for repo, item in self.provider.incoming:
             if not counts[repo, item["number"]]:
                 try:
                     self.intake(repo, item)
                 except Exception as exc:
                     self.alerts[item["url"]] = type(exc).__name__
+        for t in waiting:
+            attempt(t)
         return {
             "counts": dict(self.counts),
             "alerts": self.alerts,
+            "alert_classes": classify_alerts(self.alerts),
             "tickets": len(rows),
             "issues": len(remote),
             "repositories": len(self.provider.valid),
@@ -725,11 +850,14 @@ def main():
             report = {"alerts": {args.reconcile_create or "workspace": str(exc)}}
         except Exception as exc:
             report = {"alerts": {"workspace": type(exc).__name__}}
+        report.setdefault("alert_classes", classify_alerts(report["alerts"]))
         report["heartbeat"] = int(time.time())
         if args.apply and not args.reconcile_create:
             _atomic_write_text(folder / "workspace-status.json", json.dumps(report, indent=2))
         print(json.dumps(report))
-        return 2 if report["alerts"] else 0
+        # The timer waits for a busy or held ticket; an operator's single recovery must succeed.
+        failed = report["alerts"] if args.reconcile_create else report["alert_classes"]["hard"]
+        return 2 if failed else 0
 
 
 if __name__ == "__main__":

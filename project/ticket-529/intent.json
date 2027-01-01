@@ -1,0 +1,74 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-529",
+  "summary": "Keep tickets that tests create out of the real Planfile store",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-529/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "tests/conftest.py",
+    "tests/test_store_guard.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "e46434e366553a0ee003c647952f7f633830d16b",
+    "targetBranch": "main",
+    "outcome": "Tests never write tickets to the Planfile store of the checkout that contains their temporary folder.",
+    "nonGoals": [
+      "Change how Planfile finds a store",
+      "Close the issues that earlier test runs published"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "With --basetemp or TMPDIR inside the checkout, tests found its store. A session fixture sets GIT_CEILING_DIRECTORIES to the temporary folders, as three test files already do for themselves.",
+      "components": [
+        {
+          "name": "test-suite",
+          "paths": [
+            "tests/conftest.py",
+            "tests/test_store_guard.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_store_guard.py"
+        ],
+        "evidence": "A test run with its temporary folder inside a checkout leaves the store of that checkout unchanged."
+      }
+    ]
+  }
+}

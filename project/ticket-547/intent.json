@@ -1,0 +1,80 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-547",
+  "summary": "Make two time-limited tests independent of host load",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-547/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "tests/test_health_check.py",
+    "tests/test_store_lock_timeout.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "e18a8d6b45fae59f48126ca67e9bb02ffcab199b",
+    "outcome": "A red result of these tests says something about the code, not about the load of the host.",
+    "nonGoals": [
+      "Change the production timeouts"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Use time limits only to catch a hang or a wait for the wrong timeout.",
+      "components": [
+        {
+          "name": "time-limited-tests",
+          "paths": [
+            "tests/test_health_check.py",
+            "tests/test_store_lock_timeout.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_health_check.py tests/test_store_lock_timeout.py"
+        ],
+        "evidence": "The health and store lock tests pass ten times in a row under artificial load."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_health_check.py tests/test_store_lock_timeout.py"
+        ],
+        "evidence": "The lock test still fails when a request waits for the default lock timeout."
+      }
+    ]
+  }
+}

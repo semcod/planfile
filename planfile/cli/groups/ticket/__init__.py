@@ -41,6 +41,7 @@ from planfile.cli.groups.ticket.reconcile import (
     ticket_executable_queue,
     ticket_reconcile,
 )
+from planfile.cli.groups.ticket.relative_due import due_app
 
 
 def register_ticket_commands(app: typer.Typer) -> None:
@@ -91,5 +92,6 @@ def register_ticket_commands(app: typer.Typer) -> None:
     ticket_app.command("executable-queue")(ticket_executable_queue)
     ticket_app.command("cross-store-readiness")(ticket_cross_store_readiness)
     ticket_app.command("cross-store-project")(ticket_cross_store_project)
+    ticket_app.add_typer(due_app, name="due")
 
     app.add_typer(ticket_app, name="ticket")

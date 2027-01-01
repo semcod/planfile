@@ -1,0 +1,75 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-517",
+  "summary": "Record safe auto-sync error codes instead of bare ValueError",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-517/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/sync/auto.py",
+    "tests/test_auto_sync_error_codes.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "dbaeb7da5aa247a1bcf59cb2b4aba7817a73aa05",
+    "targetBranch": "main",
+    "outcome": "API auto-sync records github_token_missing and safe internal ValueError codes instead of bare ValueError in reports, logs, and github.retry.sqlite3.",
+    "nonGoals": [
+      "Configuring or injecting GitHub credentials into running services.",
+      "Changing RetryQueue schema or retry backoff rules."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Classify safe codes inside planfile/sync/auto.py using the existing [A-Za-z0-9_]{1,80} retry-journal contract and MISSING_GITHUB_AUTH_MESSAGE constant.",
+      "components": [
+        {
+          "name": "auto-sync-diagnostics",
+          "paths": [
+            "planfile/sync/auto.py",
+            "tests/test_auto_sync_error_codes.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest tests/test_auto_sync_error_codes.py tests/test_ticket_create_auto_sync.py tests/test_sync_retry.py",
+          "./project/governance-check.sh"
+        ],
+        "evidence": "project/ticket-517/README.md"
+      }
+    ]
+  }
+}

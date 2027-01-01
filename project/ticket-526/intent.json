@@ -1,0 +1,88 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-526",
+  "summary": "Keep workspace tracking issues out of repository sync writeback (PLF-44537)",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-526/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/sync/github.py",
+    "planfile/sync/operations.py",
+    "planfile/sync/outbound.py",
+    "planfile/sync/workspace_tracking.py",
+    "tests/test_workspace_tracking.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "dd9bac4e64b56b154d50fa9b0f3bc11d9976270a",
+    "targetBranch": "main",
+    "outcome": "Keep workspace-managed GitHub tracking issues out of repository imports and prevent writes from existing mirrors.",
+    "nonGoals": [
+      "No service, fleet configuration, workspace journal or live ticket changes in this patch.",
+      "No new permissions, store cleanup, or changes to the workspace projection."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 5,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Classify the full workspace projection at the GitHub read boundary. Preserve the workspace identity when extracting a managed description. Skip repository outbound publication of recognizable copies before preflight and recheck the live issue before any remote mutation.",
+      "components": [
+        {
+          "name": "repository-sync",
+          "paths": [
+            "planfile/sync/workspace_tracking.py",
+            "planfile/sync/operations.py",
+            "planfile/sync/outbound.py",
+            "planfile/sync/github.py",
+            "tests/test_workspace_tracking.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this change through a separately reviewed pull request."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_workspace_tracking.py"
+        ],
+        "evidence": "Exercise two rounds with clean projections, the duplicated description, edited or conflicting data and pre-existing mirrors. Verify zero repository imports and zero outbound mutations for protected issues."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_github_description_roundtrip.py tests/test_github_deduplication.py tests/test_sync_legacy_operations.py",
+          "./project/governance-check.sh"
+        ],
+        "evidence": "Keep unrelated GitHub tickets, ordinary markers from a different store and non-GitHub backends working. Verify that write protection runs before label preparation, issue edits and state changes."
+      }
+    ]
+  }
+}

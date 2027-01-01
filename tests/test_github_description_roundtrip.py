@@ -7,7 +7,7 @@ import pytest
 from planfile.core.store import Store
 from planfile.sync.github import GitHubBackend
 from planfile.sync.operations import sync_from_external
-from planfile.sync.outbound import OutboundSyncError, sync_to_external
+from planfile.sync.outbound import OutboundSyncError, _verify_remote_readback, sync_to_external
 
 START = GitHubBackend.DESCRIPTION_START
 END = GitHubBackend.DESCRIPTION_END
@@ -145,6 +145,37 @@ def test_conflicting_legacy_identity_echo_is_refused_before_any_mutation(tmp_pat
     assert issue.state == "open" and issue.labels == [] and issue.edits == []
 
 
+def repeated_identity(key="PLF-1", plan="accepted plan", outside="PLF-1"):
+    marker = "<!-- planfile:deduplication-key=owner/repo:1234567890abcdef:{} -->"
+    described = f"{marker.format(key)}\n{plan}"
+    return described, f"{marker.format(outside)}\n\n{START}\n{described}\n{END}\n\nhuman decision  \n"
+
+
+def test_repeated_own_identity_is_removed_and_everything_else_is_kept(tmp_path):
+    described, body = repeated_identity()
+    issue = Issue(body)
+    provider = backend(tmp_path, issue)
+    assert provider.get_ticket("42").description == "accepted plan"
+    for _ in range(3):
+        provider.update_ticket("42", body=described, status="closed")
+
+    assert issue.body == body.replace(described, "accepted plan")
+    assert len([edit for edit in issue.edits if "body" in edit]) == 1
+    assert issue.state == "closed"
+
+
+@pytest.mark.parametrize("described, body", [
+    (repeated_identity(plan="another plan")[0], repeated_identity()[1]),
+    (repeated_identity(key="PLF-2")[0], repeated_identity()[1]),
+    (repeated_identity(key="PLF-2")[0], repeated_identity(key="PLF-2")[1]),
+], ids=["text", "ticket-identity", "section-identity"])
+def test_repeated_identity_with_any_other_difference_is_refused(tmp_path, described, body):
+    issue = Issue(body)
+    with pytest.raises(ValueError, match="description_identity_conflict"):
+        backend(tmp_path, issue).update_ticket("42", body=described, status="closed")
+    assert issue.body == body and issue.edits == []
+
+
 def test_echo_does_not_prevent_later_owned_text_or_human_edits(tmp_path):
     marker = "<!-- planfile:deduplication-key=owner/repo:1234567890abcdef:PLF-1 -->"
     original = f"{marker}\ninitial note"
@@ -159,6 +190,32 @@ def test_echo_does_not_prevent_later_owned_text_or_human_edits(tmp_path):
     assert issue.body == f"{original}\n\n{START}\nnext plan\n{END}\nexternal evidence"
     assert provider.get_ticket("42").description == "next plan"
     assert len(issue.edits) == 2
+
+
+@pytest.mark.parametrize("sections", [1, 2])
+def test_outbound_accepts_the_readback_without_the_repeated_own_identity(tmp_path, sections):
+    provider, issue, store, ticket = publication(tmp_path)
+    described, body = repeated_identity()
+    marker = described.splitlines()[0]
+    ticket["description"] = "\n".join([described] * sections)
+    issue.body = body.replace(described, ticket["description"])
+    first = sync_to_external(provider, [("PLF-1", ticket)], False, store, "github")
+    repeat = sync_to_external(provider, [("PLF-1", ticket)], False, store, "github")
+
+    assert first.succeeded == ("PLF-1",)
+    assert repeat.failed == ()
+    assert issue.body.count(marker) == 1
+    assert issue.body.endswith("human decision  \n")
+    assert len([edit for edit in issue.edits if "body" in edit]) == 1
+
+
+@pytest.mark.parametrize("key, plan", [("PLF-2", "accepted plan"), ("PLF-11", "accepted plan"), ("PLF-1", "another plan")])
+def test_readback_refuses_another_identity_or_text(tmp_path, key, plan):
+    provider, issue, _, ticket = publication(tmp_path)
+    issue.body = repeated_identity()[1]
+    ticket["description"] = repeated_identity(key=key, plan=plan)[0]
+    with pytest.raises(RuntimeError, match="sync_readback_description_mismatch"):
+        _verify_remote_readback(provider, ticket, "PLF-1", "github", "42", check_title=False)
 
 
 def test_outbound_receipt_reuses_the_unmodified_legacy_identity(tmp_path):
@@ -355,3 +412,174 @@ def test_real_sdk_roundtrip_keeps_description_and_concurrency_guards(tmp_path, s
     with pytest.raises(ValueError, match="execution_reconciliation"):
         sync_from_external(provider, store, False, "github", ticket_ids=["PLF-001"])
     assert store.get_ticket("PLF-001").model_dump(mode="json") == before
+
+
+@pytest.mark.parametrize("identity", [
+    "owner/repo:1234567890abcdef:PLF-99",
+    "external-key-42",
+    "imported/adapter/v1#previous",
+])
+def test_imported_identity_uses_provider_evidence_and_reuses_receipt(tmp_path, identity):
+    provider, issue, store, ticket = publication(tmp_path)
+    marker = f"<!-- planfile:deduplication-key={identity} -->"
+    ticket["id"] = "GITHUB-42"
+    ticket["description"] = f"{marker}\naccepted plan"
+    issue.body = f"{marker}\n\n{START}\n{ticket['description']}\n{END}\n\nhuman decision  \n"
+    original = deepcopy(ticket)
+    first = sync_to_external(provider, [(ticket["id"], ticket)], False, store, "github")
+    repeat = sync_to_external(provider, [(ticket["id"], ticket)], False, store, "github")
+
+    assert first.updated == repeat.reused == ("GITHUB-42",)
+    assert ticket["description"] == original["description"]
+    assert issue.body == f"{marker}\n\n{START}\naccepted plan\n{END}\n\nhuman decision  \n"
+    assert issue.edits == [{"body": issue.body}]
+    assert provider.repo.created == []
+
+
+@pytest.mark.parametrize("change", [
+    "absent", "another-store", "another-repo", "ambiguous", "mixed",
+    "uncorrected", "no-section", "another-text", "missing-observation",
+])
+def test_only_canonical_external_identity_proves_the_projection(tmp_path, change):
+    provider, issue, _, ticket = publication(tmp_path)
+    desired, _ = repeated_identity()
+    ticket["description"] = desired
+    marker, text = desired.splitlines()
+    outside = {
+        "absent": "",
+        "another-store": marker.replace("1234567890abcdef", "fedcba0987654321"),
+        "another-repo": marker.replace("owner/repo", "other/repo"),
+        "ambiguous": f"{marker}\n{marker}",
+        "mixed": f"{marker}\n{marker.replace('PLF-1', 'PLF-2')}",
+    }.get(change, marker)
+    owned = {"uncorrected": desired, "another-text": "other"}.get(change, text)
+    issue.body = f"{outside}\n{START}\n{owned}\n{END}"
+    if change == "no-section":
+        issue.body = text
+    if change == "missing-observation":
+        observed = provider.get_ticket("42")
+        observed.metadata.clear()
+        provider.get_ticket = lambda _: observed
+    with pytest.raises(RuntimeError, match="sync_readback_description_mismatch"):
+        _verify_remote_readback(provider, ticket, "PLF-1", "github", "42", check_title=False)
+
+
+def test_refuse_duplicate_external_identity_before_editing_any_field(tmp_path):
+    provider, issue, _, ticket = publication(tmp_path)
+    desired, body = repeated_identity()
+    issue.body = f"{desired.splitlines()[0]}\n{body}"
+    with pytest.raises(ValueError, match="description_identity_conflict"):
+        provider.update_ticket("42", body=desired, status="closed", labels=["change"])
+    assert not issue.edits and not issue.labels and issue.state == ticket["status"]
+
+
+def test_other_providers_do_not_strip_ticket_markers(tmp_path):
+    _, _, _, ticket = publication(tmp_path)
+    ticket["description"] = repeated_identity()[0]
+    other = SimpleNamespace(
+        _managed_description_projection=True,
+        config={},
+        get_ticket=lambda _: {"id": "42", "description": "accepted plan"},
+    )
+    with pytest.raises(RuntimeError, match="sync_readback_description_mismatch"):
+        _verify_remote_readback(other, ticket, "PLF-1", "custom", "42", check_title=False)
+
+
+@pytest.mark.parametrize("node", [None, "another-node"])
+def test_bound_node_matches_before_writing_and_during_readback(tmp_path, node):
+    provider, issue, store, ticket = publication(tmp_path)
+    ticket["sync"]["github"]["node_id"] = "expected-node"
+    issue.node_id = node
+    issue.body = f"{START}\naccepted plan\n{END}"
+    with pytest.raises(RuntimeError, match="node_mismatch"):
+        _verify_remote_readback(provider, ticket, "PLF-1", "github", "42", check_title=False)
+    ticket["status"] = "done"
+    with pytest.raises(OutboundSyncError):
+        sync_to_external(provider, [("PLF-1", ticket)], False, store, "github")
+    assert issue.edits == [] and issue.state == "open" and not provider.repo.created
+
+
+def test_reused_receipt_checks_the_bound_node_again(tmp_path):
+    provider, issue, store, ticket = publication(tmp_path)
+    issue.raw_data = {"node_id": "expected-node"}
+    ticket["sync"]["github"]["node"] = "expected-node"
+    pairs = [("PLF-1", ticket)]
+    first = sync_to_external(provider, pairs, False, store, "github")
+    assert first.succeeded == ("PLF-1",)
+    edits = deepcopy(issue.edits)
+    issue.raw_data["node_id"] = "another-node"
+    with pytest.raises(OutboundSyncError):
+        sync_to_external(provider, pairs, False, store, "github")
+    assert issue.edits == edits and not provider.repo.created
+
+
+@pytest.mark.parametrize("kind", ["workspace", "ambiguous", "untyped"])
+def test_tracking_or_untyped_observations_cannot_justify_an_echo(tmp_path, kind):
+    provider, issue, _, ticket = publication(tmp_path)
+    described, body = repeated_identity()
+    issue.body = body.replace(described, "accepted plan")
+    ticket["description"] = described
+    observed = provider.get_ticket("42")
+    if kind == "untyped":
+        observed = observed.model_dump()
+    else:
+        observed.metadata["workspace_tracking"] = kind
+    provider.get_ticket = lambda _: observed
+    with pytest.raises(RuntimeError, match="sync_readback_description_mismatch"):
+        _verify_remote_readback(provider, ticket, "PLF-1", "github", "42", check_title=False)
+
+
+@pytest.mark.parametrize("node", ["", " ", None, 42, "different"])
+def test_bad_node_binding_cannot_trigger_a_write(tmp_path, node):
+    provider, issue, store, ticket = publication(tmp_path)
+    issue.node_id = "expected"
+    ticket["sync"]["github"].update(node="expected", node_id=node)
+    with pytest.raises(OutboundSyncError):
+        sync_to_external(provider, [("PLF-1", ticket)], False, store, "github")
+    assert issue.edits == []
+
+
+@pytest.mark.parametrize("with_id", [False, True])
+def test_node_cannot_be_ignored_when_the_mapping_or_guard_is_missing(tmp_path, with_id):
+    provider, issue, store, ticket = publication(tmp_path)
+    if not with_id:
+        ticket["sync"]["github"].pop("id")
+    ticket["sync"]["github"]["node_id"] = "bound"
+    provider.bind_issue_node = None
+    with pytest.raises(OutboundSyncError):
+        sync_to_external(provider, [("PLF-1", ticket)], False, store, "github")
+    assert not issue.edits and not provider.repo.created
+
+
+def test_node_guard_does_not_leak_into_later_updates(tmp_path):
+    provider, issue, store, ticket = publication(tmp_path)
+    ticket["sync"]["github"]["node"] = "expected"
+    with pytest.raises(OutboundSyncError):
+        sync_to_external(provider, [("PLF-1", ticket)], False, store, "github")
+    assert not issue.edits
+    provider.update_ticket("42", body="separate unbound edit")
+    assert len(issue.edits) == 1
+
+
+@pytest.mark.parametrize("url", ["", "https://github.com/owner/repo/issues/43",
+                                  "https://github.com/other/repo/issues/42"])
+def test_echo_cannot_rely_on_a_missing_or_mismatched_issue_url(tmp_path, url):
+    provider, issue, store, ticket = publication(tmp_path)
+    desired, issue.body = repeated_identity()
+    issue.html_url = url
+    ticket["description"] = desired
+    with pytest.raises(OutboundSyncError):
+        sync_to_external(provider, [("PLF-1", ticket)], False, store, "github")
+    assert issue.edits == []
+    issue.body = issue.body.replace(desired, "accepted plan")
+    with pytest.raises((ValueError, RuntimeError)):
+        _verify_remote_readback(provider, ticket, "PLF-1", "github", "42", check_title=False)
+
+
+def test_empty_marker_is_never_an_identity(tmp_path):
+    provider, issue, _, ticket = publication(tmp_path)
+    marker = "<!-- planfile:deduplication-key=  -->"
+    issue.body = f"{marker}\n{START}\naccepted plan\n{END}"
+    ticket["description"] = f"{marker}\naccepted plan"
+    with pytest.raises(RuntimeError, match="sync_readback_description_mismatch"):
+        _verify_remote_readback(provider, ticket, "PLF-1", "github", "42", check_title=False)

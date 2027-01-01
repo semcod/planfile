@@ -1,0 +1,87 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-534",
+  "summary": "Retire the retry of a finished ticket without a GitHub route",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-534/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/sync/retry.py",
+    "tests/test_retry_finished_without_route.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "15828bab207ac38e9c260f7203ec2851e9f24142",
+    "targetBranch": "main",
+    "outcome": "Retries that can never succeed end.",
+    "nonGoals": [
+      "No change of ticket data and no change for unfinished tickets."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Use the existing cancellation of a claimed retry.",
+      "components": [
+        {
+          "name": "sync-retry",
+          "paths": [
+            "planfile/sync/retry.py",
+            "tests/test_retry_finished_without_route.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q -o addopts= tests/test_retry_finished_without_route.py tests/test_sync_retry.py"
+        ],
+        "evidence": "A done or canceled ticket without a GitHub route leaves the queue and is listed as cancelled."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q -o addopts= tests/test_retry_finished_without_route.py tests/test_sync_retry.py"
+        ],
+        "evidence": "An unfinished ticket without a route still reports the missing route."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python -m pytest -q -o addopts= tests/test_retry_finished_without_route.py tests/test_sync_retry.py"
+        ],
+        "evidence": "A route added later can queue the ticket again."
+      }
+    ]
+  }
+}

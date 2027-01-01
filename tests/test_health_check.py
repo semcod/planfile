@@ -149,8 +149,11 @@ def test_file_analyzer_skips_large_file_with_diagnostic(tmp_path):
     assert "oversized" in diagnostic_issues[0].tags
 
 
-def test_health_check_local_project_runs_promptly():
-    result = CliRunner().invoke(app, ["health", "check", ".", "--format", "json"])
+def test_health_check_local_project_stays_within_its_budget():
+    # The file and byte budget shows whether generated data is read. The time limit
+    # only stops a hang; a busy host needs longer than the default eight seconds.
+    command = ["health", "check", ".", "--format", "json", "--timeout", "120"]
+    result = CliRunner().invoke(app, command)
     assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)
     assert payload["status"] == "ok"

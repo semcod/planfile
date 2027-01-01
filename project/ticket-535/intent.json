@@ -1,0 +1,78 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-535",
+  "summary": "Add replace flag for ticket update autonomous intake",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-535/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/groups/ticket/commands.py",
+    "tests/test_autonomous_ticket_intake.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "77c37c81c0ac03a09faa941e254c0361753ae103",
+    "targetBranch": "main",
+    "outcome": "planfile ticket update supports --replace-autonomous-intake to replace stale unknown keys while keeping default merge compatibility.",
+    "nonGoals": [
+      "Changing default partial-merge behavior when --replace-autonomous-intake is omitted.",
+      "Modifying autonomous intake schema rules or admission authority.",
+      "Upgrading deployed host Planfile environments."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 15,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add an explicit opt-in --replace-autonomous-intake CLI option on ticket update that replaces inputs.autonomous_intake instead of merging stale top-level keys; require --autonomous-intake when set.",
+      "components": [
+        {
+          "name": "ticket-cli",
+          "paths": [
+            "planfile/cli/groups/ticket/commands.py",
+            "tests/test_autonomous_ticket_intake.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Optional CLI flag --replace-autonomous-intake on planfile ticket update."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit. Existing invocations without the new flag are unchanged."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "./project/governance-check.sh",
+          "pytest -q tests/test_autonomous_ticket_intake.py tests/test_autonomous_admission_gate.py"
+        ],
+        "evidence": "project/ticket-535/README.md"
+      }
+    ]
+  }
+}

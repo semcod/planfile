@@ -268,6 +268,129 @@ def test_terminal_agreement_requires_the_original_open_projection(env, drift):
     assert provider.calls == ["create"]
 
 
+def test_terminal_agreement_accepts_trailing_managed_description_section(env):
+    store, _, provider, journal = env
+    t = create(store)
+    assert not run(env, ["create"])["alerts"]
+    store.update_ticket(t.id, status="done")
+    item = provider.items[REPO, 1]
+    base_body = item["body"]
+    item["body"] = (
+        f"{base_body}\n\n"
+        "<!-- planfile:description:start -->\n"
+        f"{base_body}\n\n**Ticket impact radar (advisory)**\n"
+        "<!-- planfile:description:end -->"
+    )
+    item.update(state="closed", stateReason="completed")
+    baseline = journal.read()[t.id]
+    journal.save(t.id, {**baseline, "error": "hold_conflict", "due": 1})
+    policy = SimpleNamespace(Observation=ProjectionObservation, decide=Mock(return_value="observe"))
+    assert Workspace(*env, policy, apply=False).run()["counts"] == {"observe": 1, "remote_edit": 1}
+    assert policy.decide.call_args.args[0].terminal_projection_matches is True
+    assert not Workspace(*env, policy, apply=True).run()["alerts"]
+    saved = journal.read()[t.id]
+    assert "error" not in saved
+    assert saved["managed"] is False
+    assert saved["local"] == ["done", "normal"]
+    assert saved["remote"] == view(item)
+    assert provider.calls == ["create"]
+
+
+def _with_managed_description(body, suffix=""):
+    return (
+        f"{body}\n\n<!-- planfile:description:start -->\n{body}\n"
+        f"<!-- planfile:description:end -->{suffix}"
+    )
+
+
+@pytest.mark.parametrize("status, reason", [("done", "COMPLETED"), ("canceled", "NOT_PLANNED")])
+def test_finished_ticket_closes_issue_with_appended_managed_description(env, status, reason):
+    store, _, provider, journal = env
+    t = create(store)
+    assert not run(env, ["create"])["alerts"]
+    store.update_ticket(t.id, status=status)
+    item = provider.items[REPO, 1]
+    item["body"] = _with_managed_description(item["body"])
+    body = item["body"]
+    policy = SimpleNamespace(
+        Observation=ProjectionObservation, decide=Mock(return_value="close_remote")
+    )
+    assert not Workspace(*env, policy, apply=True).run()["alerts"]
+    seen = policy.decide.call_args.args[0]
+    assert (seen.local_changed, seen.remote_changed) == (True, False)
+    assert seen.terminal_projection_matches is False
+    assert (item["state"], item["stateReason"], item["body"]) == ("closed", reason, body)
+    assert journal.read()[t.id]["remote"] == view(item)
+
+
+@pytest.mark.parametrize("drift", ["suffix", "title", "unfinished"])
+def test_open_issue_with_another_difference_still_counts_as_changed(env, drift):
+    store, _, provider, _ = env
+    t = create(store)
+    assert not run(env, ["create"])["alerts"]
+    store.update_ticket(t.id, status="review" if drift == "unfinished" else "done")
+    item = provider.items[REPO, 1]
+    item["body"] = _with_managed_description(
+        item["body"], "\nhuman note" if drift == "suffix" else ""
+    )
+    if drift == "title":
+        item["title"] += " edited"
+    policy = SimpleNamespace(
+        Observation=ProjectionObservation, decide=Mock(return_value="hold_conflict")
+    )
+    assert Workspace(*env, policy, apply=True).run()["alerts"] == {t.id: "hold_conflict"}
+    assert policy.decide.call_args.args[0].remote_changed is True
+    assert provider.calls == ["create"]
+
+
+@pytest.mark.parametrize(
+    "drift",
+    ["prefix_edit", "suffix_edit", "duplicate_markers", "inverted_markers", "title_edit"],
+)
+def test_terminal_agreement_rejects_untrusted_description_edits(env, drift):
+    store, _, provider, journal = env
+    t = create(store)
+    assert not run(env, ["create"])["alerts"]
+    store.update_ticket(t.id, status="done")
+    item = provider.items[REPO, 1]
+    base_body = item["body"]
+    if drift == "prefix_edit":
+        item["body"] = (
+            f"{base_body}\nhuman note\n\n"
+            "<!-- planfile:description:start -->\nadvisory\n<!-- planfile:description:end -->"
+        )
+    elif drift == "suffix_edit":
+        item["body"] = (
+            f"{base_body}\n\n"
+            "<!-- planfile:description:start -->\nadvisory\n<!-- planfile:description:end -->\nhuman"
+        )
+    elif drift == "duplicate_markers":
+        item["body"] = (
+            f"{base_body}\n\n"
+            "<!-- planfile:description:start -->\na\n<!-- planfile:description:end -->\n"
+            "<!-- planfile:description:start -->\nb\n<!-- planfile:description:end -->"
+        )
+    elif drift == "inverted_markers":
+        item["body"] = (
+            f"{base_body}\n\n"
+            "<!-- planfile:description:end -->\na\n<!-- planfile:description:start -->"
+        )
+    elif drift == "title_edit":
+        item["body"] = (
+            f"{base_body}\n\n"
+            "<!-- planfile:description:start -->\nadvisory\n<!-- planfile:description:end -->"
+        )
+        item["title"] += " edited"
+    item.update(state="closed", stateReason="completed")
+    policy = SimpleNamespace(
+        Observation=ProjectionObservation, decide=Mock(return_value="hold_conflict")
+    )
+    result = Workspace(*env, policy, apply=True).run()
+    assert result["alerts"] == {t.id: "hold_conflict"}
+    assert policy.decide.call_args.args[0].terminal_projection_matches is False
+    assert provider.calls == ["create"]
+
+
 def test_old_policy_receives_the_original_conflict_inputs(env):
     store, _, provider, _ = env
     t = create(store)
@@ -621,3 +744,139 @@ def test_recovery_cli_isolated_from_scheduled_work(env, monkeypatch, capsys):
     assert heartbeat.read_text() == "unchanged"
     assert not binding(store.get_ticket(other.id))[1]
     assert workspace.main() == 2
+
+
+@pytest.mark.parametrize(
+    "alerts, code",
+    [
+        ({}, 0),
+        ({"PLF-1": "retry_busy", "PLF-2": "deferred_budget"}, 0),
+        ({"PLF-6": "local_changed"}, 0),
+        ({"PLF-3": "hold_transition", "PLF-4": "hold_conflict"}, 0),
+        ({"PLF-3": "hold_conflict", "PLF-5": "StoreLockTimeoutError"}, 2),
+        ({"org/repo": "identity_changed"}, 2),
+    ],
+)
+def test_scheduled_sync_fails_only_for_hard_alerts(tmp_path, monkeypatch, capsys, alerts, code):
+    import json
+    import sys
+
+    from planfile.sync import workspace
+
+    monkeypatch.setitem(sys.modules, "urireactor", Mock())
+    folder = tmp_path / ".planfile" / "sync"
+    folder.mkdir(parents=True)
+    (folder / "workspace.json").write_text("{}")
+    (folder / "workspace.json").chmod(0o600)
+    monkeypatch.setattr(workspace, "GitHub", Mock())
+    monkeypatch.setattr(workspace, "Workspace", Mock())
+    workspace.Workspace.return_value.run.return_value = {"alerts": alerts}
+    monkeypatch.setattr(sys, "argv", ["workspace", str(tmp_path), "--apply"])
+    assert workspace.main() == code
+    shown = json.loads(capsys.readouterr().out)
+    assert shown["alerts"] == alerts
+    assert json.loads((folder / "workspace-status.json").read_text())["alerts"] == alerts
+
+
+def test_classify_alerts_partitions_transient_held_and_hard():
+    from planfile.sync.workspace import classify_alerts
+
+    alerts = {
+        "PLF-1": "retry_busy",
+        "PLF-2": "deferred_budget",
+        "PLF-3": "hold_transition",
+        "PLF-4": "hold_conflict",
+        "PLF-5": "StoreLockTimeoutError",
+        "org/repo": "identity_changed",
+    }
+    classes = classify_alerts(alerts)
+    assert classes == {
+        "transient": {"PLF-1": "retry_busy", "PLF-2": "deferred_budget"},
+        "held": {"PLF-3": "hold_transition", "PLF-4": "hold_conflict"},
+        "hard": {"PLF-5": "StoreLockTimeoutError", "org/repo": "identity_changed"},
+    }
+    merged = {k: v for bucket in classes.values() for k, v in bucket.items()}
+    assert merged == alerts
+
+
+def test_workspace_run_emits_alert_classes_for_hold_conflict(env):
+    store, _, _, _ = env
+    t = create(store)
+    assert not run(env, ["create"])["alerts"]
+    store.update_ticket(t.id, status="done")
+    policy = SimpleNamespace(
+        Observation=ProjectionObservation, decide=Mock(return_value="hold_conflict")
+    )
+    result = Workspace(*env, policy, apply=True).run()
+    assert result["alerts"] == {t.id: "hold_conflict"}
+    assert result["alert_classes"] == {
+        "transient": {},
+        "held": {t.id: "hold_conflict"},
+        "hard": {},
+    }
+
+
+def test_read_only_journal_does_not_initialize_or_modify_files(tmp_path):
+    path = tmp_path / "workspace.sqlite3"
+    with pytest.raises(Mismatch, match="missing_journal"):
+        Journal.observe(path)
+    assert not list(tmp_path.iterdir())
+    journal = Journal(path)
+    journal.save("PLF-7", {"n": 7, "node": "NODE_7"})
+    journal.db.close()
+    before = path.read_bytes(), path.stat().st_mtime_ns
+    assert Journal.observe(path) == {"PLF-7": {"n": 7, "node": "NODE_7"}}
+    assert (path.read_bytes(), path.stat().st_mtime_ns) == before
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_transport_preserves_rate_limit_headers_without_disclosing_response(monkeypatch):
+    import subprocess
+
+    from planfile.sync import workspace_github as transport
+
+    def exhausted(cmd, **kwargs):
+        assert "--include" in cmd
+        headers = "HTTP/2.0 429 Too Many Requests\nRetry-After: 65\nX-RateLimit-Reset: 2000000060\n"
+        raise subprocess.CalledProcessError(1, cmd, output=headers + "\nPRIVATE", stderr="PRIVATE")
+
+    monkeypatch.setattr(transport.subprocess, "run", exhausted)
+    with transport.observation_headers(), pytest.raises(transport.RateLimited) as caught:
+        transport.api("user")
+    assert caught.value.retry_after_seconds == 65
+    assert caught.value.retry_at_unix == 2000000060
+    assert "PRIVATE" not in str(caught.value)
+
+
+def test_observation_headers_are_scoped_and_ignore_unrelated_transport_errors(monkeypatch):
+    import subprocess
+
+    from planfile.sync import workspace_github as transport
+
+    def fake(cmd, **kwargs):
+        if "--include" in cmd:
+            if "forbidden" in cmd:
+                raise subprocess.CalledProcessError(
+                    1, cmd, output="HTTP/2 403 Forbidden\nX-RateLimit-Remaining: 93\n\n{}"
+                )
+            return SimpleNamespace(stdout="HTTP/2 200 OK\r\nX-Example: 1\r\n\r\n{\"id\": 4}")
+        return SimpleNamespace(stdout='{"id": 5}')
+
+    monkeypatch.setattr(transport.subprocess, "run", fake)
+    with transport.observation_headers():
+        assert transport.api("user") == {"id": 4}
+        with pytest.raises(subprocess.CalledProcessError):
+            transport.api("forbidden")
+    assert transport.api("user") == {"id": 5}
+
+
+def test_read_only_journal_refuses_active_or_incomplete_storage(tmp_path):
+    path = tmp_path / "workspace.sqlite3"
+    path.write_bytes(b"synthetic malformed database")
+    with pytest.raises(Mismatch, match="journal_unavailable"):
+        Journal.observe(path)
+    sidecar = tmp_path / "workspace.sqlite3-wal"
+    sidecar.touch()
+    with pytest.raises(Mismatch, match="journal_busy"):
+        Journal.observe(path)
+    assert sorted(tmp_path.iterdir()) == [path, sidecar]

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import fnmatch
 import logging
+from datetime import datetime, timezone
 from typing import Any
 
 from .models import Ticket
@@ -9,10 +10,31 @@ from .models import Ticket
 logger = logging.getLogger("planfile.store")
 
 
+def _earliest_recorded_time(t_data: dict[str, Any]) -> datetime | None:
+    """Return the oldest time in the record, or None when it names no time."""
+    source = t_data.get('source')
+    history = t_data.get('history')
+    values = [t_data.get('updated_at')]
+    if isinstance(source, dict):
+        values.append(source.get('timestamp'))
+    if isinstance(history, list):
+        values.extend(entry.get('timestamp') for entry in history if isinstance(entry, dict))
+    times = []
+    for value in values:
+        if isinstance(value, str):
+            try:
+                value = datetime.fromisoformat(value.replace('Z', '+00:00'))
+            except ValueError:
+                continue
+        if isinstance(value, datetime):
+            times.append(value if value.tzinfo else value.replace(tzinfo=timezone.utc))
+    return min(times, default=None)
+
+
 class TicketStoreMixin:
     # Parsing changes also change derived payloads when source bytes do not.
     # Bump this private revision when an old current index needs regeneration.
-    _TICKET_READ_PROJECTION_REVISION = 'planfile.ticket-read/dependency-wait-v1'
+    _TICKET_READ_PROJECTION_REVISION = 'planfile.ticket-read/stable-created-at-v2'
 
     def _normalize_ticket_data(self, t_data: dict[str, Any]) -> dict[str, Any]:
         t_data = dict(t_data)
@@ -41,6 +63,12 @@ class TicketStoreMixin:
         execution = t_data.get('execution')
         if isinstance(execution, dict) and execution.get('state') == 'completed':
             t_data['execution'] = {**execution, 'state': 'done'}
+        # Some imported records have no creation time. The model default would
+        # then report the time of each read, so project the oldest known time.
+        if not t_data.get('created_at'):
+            t_data.pop('created_at', None)
+            if (earliest := _earliest_recorded_time(t_data)) is not None:
+                t_data['created_at'] = earliest
         if 'integration' in t_data and isinstance(t_data['integration'], str):
             t_data['labels'] = [t_data.pop('integration')]
         if hasattr(self, '_project_ticket_evidence'):
@@ -168,6 +196,9 @@ class TicketStoreMixin:
                 result = self._filter_by_files(result, value)
             elif key == 'labels':
                 result = self._filter_by_labels(result, value)
+            elif key == 'source' and isinstance(value, str):
+                # A ticket stores a whole source record; callers name its tool.
+                result = [t for t in result if t.source is not None and t.source.tool == value]
             else:
                 result = self._filter_by_attribute(result, key, value)
         return result

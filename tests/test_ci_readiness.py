@@ -38,8 +38,10 @@ def repo(tmp_path):
     return tmp_path
 
 
-def runner(fresh=True, governance=0, goal_missing=False):
+def runner(fresh=True, governance=0, goal_missing=False, wellman=(0, 'SUPPORTED_PLANFILE_VERSIONS = ("1.2.2", "1.2.3")\n')):
     def run(argv, timeout):
+        if argv[0] == "gh":
+            return wellman
         if argv[0] == "goal":
             if goal_missing:
                 return 127, "FileNotFoundError: goal"
@@ -60,7 +62,7 @@ def test_all_green(repo):
     pins = verifier(repo, sha((repo / "pyproject.toml").read_text()), sha("lock-v1\n"))
     report = cr.evaluate(repo, pins, runner())
     assert report.ok and not report.deadlock
-    assert [r.status for r in report.results] == [cr.PASS] * 4
+    assert [r.status for r in report.results] == [cr.PASS] * 5
     assert cr.render_text(report).endswith("CI-READY")
 
 
@@ -140,6 +142,39 @@ def test_two_failures_with_the_same_owner_are_not_a_deadlock(repo):
     assert not report.deadlock
 
 
+def test_version_missing_in_wellman_is_a_warning_with_the_file_to_change(repo, capsys):
+    """Planfile 0.1.133 and 0.1.134 were merged before anyone saw that Wellman refuses them."""
+    old = runner(wellman=(0, 'SUPPORTED_PLANFILE_VERSIONS = ("1.2.2",)\n'))
+    report = cr.evaluate(repo, None, old, skip=["verifier-pins"])
+    (warning,) = [r for r in report.results if r.status == cr.WARN]
+    assert warning.id == "wellman-support" and "1.2.3" in warning.detail
+    assert "1.2.3" in warning.hint and "src/wellman/planfile_adapter.py" in warning.hint
+    assert report.owners["wellman-support"] == ["external"]
+    assert report.ok and not report.deadlock
+    assert cr.main(["--root", str(repo), "--skip", "verifier-pins"], old) == 0
+    shown = capsys.readouterr().out
+    assert "WARN" in shown and warning.hint in shown
+
+
+def test_a_local_wellman_copy_is_read_without_github(repo):
+    adapter = repo / "adapter.py"
+    adapter.write_text('import planfile\nSUPPORTED_PLANFILE_VERSIONS = ("1.2.3",)\n')
+
+    def no_network(argv, timeout):
+        pytest.fail(f"unexpected command {argv}")
+
+    assert cr.check_wellman_support(repo, adapter, no_network).status == cr.PASS
+
+
+@pytest.mark.parametrize("answer", [
+    (1, "HTTP 404"), (127, "FileNotFoundError: gh"), (0, "broken("), (0, "OTHER = 1\n"),
+    (0, "SUPPORTED_PLANFILE_VERSIONS = load()\n"), (0, 'SUPPORTED_PLANFILE_VERSIONS = "1.2.3"\n'),
+])
+def test_an_unread_wellman_list_is_never_reported_as_support(repo, answer):
+    result = cr.check_wellman_support(repo, None, runner(wellman=answer))
+    assert result.status == cr.UNAVAILABLE and "1.2.3 not compared" in result.detail
+
+
 def test_governance_failure_uses_last_output_line(repo):
     result = cr.check_governance(repo, runner(governance=1))
     assert result.status == cr.FAIL and result.detail == "GOV-FAIL: failed"
@@ -165,4 +200,4 @@ def test_cli_reports_json(repo, capsys):
     assert cr.main(["--root", str(repo), "--format", "json", "--skip", "verifier-pins"], runner()) == 0
     data = json.loads(capsys.readouterr().out)
     assert data["schema"] == "planfile.ci-readiness/v1" and data["ok"] is True and data["deadlock"] is False
-    assert {c["id"] for c in data["checks"]} == {"release-metadata", "dependency-freshness", "governance"}
+    assert {c["id"] for c in data["checks"]} == {"release-metadata", "dependency-freshness", "wellman-support", "governance"}

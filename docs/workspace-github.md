@@ -17,6 +17,9 @@ The last command reads GitHub and previews actions without changing tickets
 or issues. Check the counts and resolve alerts before applying changes.
 Installation alone does not enroll a workspace or start a timer.
 
+See [installed versions and their consumers](analysis/planfile-installed-versions-20270101.md)
+for an example of a host with several installations.
+
 ## Enrollment
 
 Use a previously verified `.planfile/sync/workspace.json` owned by the operator
@@ -32,6 +35,40 @@ with mode 0600. Keep it outside version control. The worker expects these fields
 | `bindings` | Map from ticket IDs to independently verified `owner/name#number` links, empty for a new store |
 | `limit` | Optional per-run change budget, default 8 |
 
+## Verify individual tickets
+
+To check a specific issue before changing anything, use the same enrolled
+account and workspace root. Replace the sample IDs with 1 to 64 real ticket IDs.
+
+```sh
+python -m planfile.sync.workspace_observation --require-journal "$ROOT" PLF-123 PLF-124
+```
+
+The command reads the selected issues and prints JSON. It checks the account,
+repository, issue number and URL, tracking marker, generated text, priority
+and closure reason. A completed issue may retain its original active status
+in the description. The journal must still match its exact revision.
+
+With `--require-journal`, each successful observation must have
+`journal_verified` set to `true`. The command reads the existing
+`.planfile/sync/workspace.sqlite3` and checks the stored issue node and both
+sides of the last synchronization. It checks again for changes during the
+request. Without the flag it still verifies an existing journal. If the file
+is absent, it can compare the ticket and issue alone and reports
+`journal_verified` as `false`. It never initializes the database.
+
+| Exit code | Meaning | Next step |
+| --- | --- | --- |
+| 0 | All requested tickets returned `parity_confirmed`. | Check the journal flag if you need evidence of synchronization. |
+| 1 | At least one ticket has a mismatch or invalid binding. | Inspect each entry in `observations`. For `duplicate_marker`, follow the [tracking recovery guide](workspace-tracking.md). |
+| 2 | Evidence is unavailable or the command arguments are invalid. | Check the arguments and any `error_code`. For `retry_busy`, allow the current writer to finish. For `rate_limited`, wait for the provider deadline before another read. |
+
+In a mixed batch, code 2 takes precedence over code 1. Check every observation
+even when one request is delayed. When supplied, `retry_after_seconds` is a
+relative delay and `retry_at_unix` is an absolute Unix time in seconds.
+Honor both deadlines. A provider rate limit stops further provider requests for this
+batch. The command performs no synchronization, repairs or approvals.
+
 ## Operation
 
 Run `python -m planfile.sync.workspace "$ROOT" --apply` for one reconciliation. For periodic
@@ -46,9 +83,16 @@ not authorize execution. Shared bindings and conflicting changes can require
 manual review.
 
 Inspect `.planfile/sync/workspace-status.json` after applying. Monitor the
-`heartbeat` Unix timestamp as well as `alerts`. Exit code 2 can indicate a
-reconciliation alert or a command-line error. If startup fails, the previous
-status file can remain in place.
+`heartbeat` Unix timestamp as well as `alerts`. `alert_classes` groups them:
+
+- `transient` waits for the next run, for example while another writer is busy.
+- `held` needs a decision about the named ticket. The other tickets continue.
+- `hard` is a synchronization error.
+
+A scheduled run ends with exit code 2 only for `hard` alerts or a command-line
+error. Read `held` from the status file, because it does not fail the run. With
+`--reconcile-create` every alert gives exit code 2. If startup fails, the
+previous status file can remain in place.
 
 ## Recover one uncertain creation
 
