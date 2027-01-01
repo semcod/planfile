@@ -1,5 +1,6 @@
 """Offline workspace tests. The optional sibling policy is exercised when installed."""
 
+import os
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -711,6 +712,36 @@ def test_recovery_search_rejects_ambiguous_or_incomplete_pages(monkeypatch):
             transport.find(REPO, "marker", ticket="PLF-42")
 
 
+@pytest.fixture()
+def restore_umask(request):
+    # workspace.main() sets a process-wide mask, even on a rejected enrollment.
+    previous = os.umask(0o077)
+    os.umask(previous)
+    request.addfinalizer(lambda: os.umask(previous))
+
+
+@pytest.mark.usefixtures("restore_umask")
+def test_recovery_cli_rejects_group_writable_enrollment(env, monkeypatch):
+    import json
+    import sys
+
+    from planfile.sync import workspace
+
+    store, cfg, _, _ = env
+    config = store.base_dir / "sync/workspace.json"
+    config.write_text(json.dumps(cfg))
+    config.chmod(0o660)
+    github = Mock(side_effect=AssertionError("unexpected GitHub access"))
+    monkeypatch.setattr(workspace, "GitHub", github)
+    cmd = ["workspace", str(store.project_dir), "--reconcile-create", "PLF-42"]
+    monkeypatch.setattr(sys, "argv", cmd)
+    with pytest.raises(Mismatch, match="^enrollment$"):
+        workspace.main()
+    github.assert_not_called()
+    assert not (config.parent / "workspace.lock").exists()
+
+
+@pytest.mark.usefixtures("restore_umask")
 def test_recovery_cli_isolated_from_scheduled_work(env, monkeypatch, capsys):
     import json
     import sys
@@ -722,7 +753,9 @@ def test_recovery_cli_isolated_from_scheduled_work(env, monkeypatch, capsys):
     t = interrupted(env, absent=True)
     other = create(store)
     folder = store.base_dir / "sync"
-    (folder / "workspace.json").write_text(json.dumps(cfg))
+    config = folder / "workspace.json"
+    config.write_text(json.dumps(cfg))
+    config.chmod(0o600)
     heartbeat = folder / "workspace-status.json"
     heartbeat.write_text("unchanged")
     Journal(folder / "workspace.sqlite3").save(t, journal.read()[t])
