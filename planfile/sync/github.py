@@ -5,6 +5,8 @@ import os
 import re
 import sqlite3
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -127,6 +129,9 @@ class GitHubReadCache:
                 connection.commit()
             finally:
                 connection.close()
+
+
+_EXPECTED_NODE: ContextVar[tuple[str, str] | None] = ContextVar("github_expected_node", default=None)
 
 
 class GitHubBackend(BasePMBackend):
@@ -489,6 +494,41 @@ class GitHubBackend(BasePMBackend):
         return f"{current}\n\n{section}"
 
     @classmethod
+    def _outside_identity(cls, body: str, *, allow_echo: bool = False) -> str | None:
+        """Only one marker outside a unique section can justify removing an echo."""
+        bounds = cls._description_bounds(body)
+        if bounds is None:
+            return None
+        start, end = bounds
+        outside = cls._PLANFILE_IDENTITY.findall(body[:start]) + cls._PLANFILE_IDENTITY.findall(body[end:])
+        if len(outside) != 1 or not outside[0].split("=", 1)[1][:-3].strip():
+            return None
+        inside = cls._PLANFILE_IDENTITY.findall(body[start:end])
+        if inside and (not allow_echo or any(marker != outside[0] for marker in inside)):
+            return None
+        return outside[0]
+
+    def _matches_issue_url(self, url: str | None, number: str) -> bool:
+        repository = getattr(self, "_verified_repository", None) or self.repo.full_name
+        return bool(url and url.casefold() == f"https://github.com/{repository}/issues/{number}".casefold())
+
+    def matches_description_echo(self, remote: TicketState, desired: str) -> bool:
+        """Match a provider-confirmed projection, including imported and opaque keys."""
+        if not isinstance(remote, TicketState) or remote.metadata.get("workspace_tracking"):
+            return False
+        if not self._matches_issue_url(remote.url, remote.id):
+            return False
+        digest = remote.metadata.get("github_description_identity")
+        markers = self._PLANFILE_IDENTITY.findall(desired)
+        if not digest or len(set(markers)) != 1:
+            return False
+        marker = markers[0]
+        return (
+            hashlib.sha256(marker.encode()).hexdigest() == digest
+            and desired.replace(marker, "").strip() == remote.description.strip()
+        )
+
+    @classmethod
     def _description_update(cls, existing: str | None, description: str) -> str:
         """A provider identity may be echoed, but never copied into another region."""
         current = existing or ""
@@ -504,12 +544,11 @@ class GitHubBackend(BasePMBackend):
             # Older imports copied the identity into the ticket, and an export
             # then wrote it into the managed section. When nothing else differs,
             # keep the identity outside and drop the copy.
-            bounds = cls._description_bounds(current)
+            marker = cls._outside_identity(current, allow_echo=True)
             plain = cls._PLANFILE_IDENTITY.sub("", description).strip()
             if (
-                bounds is not None
-                and len(set(cls._PLANFILE_IDENTITY.findall(current + description))) == 1
-                and cls._PLANFILE_IDENTITY.search(current[:bounds[0]] + current[bounds[1]:])
+                marker is not None
+                and set(cls._PLANFILE_IDENTITY.findall(description)) == {marker}
                 and cls._description_text(current) == plain
             ):
                 return cls._merge_description(current, plain)
@@ -1119,6 +1158,22 @@ class GitHubBackend(BasePMBackend):
         status = getattr(error, "status", None)
         return status in {502, 503, 504}
 
+    @classmethod
+    def _issue_node(cls, issue: Issue) -> str | None:
+        """Use the payload already fetched, without a lazy API request."""
+        raw = cls._issue_raw_data(issue)
+        node = (raw if raw is not None else getattr(issue, "__dict__", {})).get("node_id")
+        return node if isinstance(node, str) and node.strip() else None
+
+    @contextmanager
+    def bind_issue_node(self, remote_id: str, node: str):
+        """Guard the very issue used for editing, including through a CLI proxy."""
+        token = _EXPECTED_NODE.set((str(remote_id), node))
+        try:
+            yield
+        finally:
+            _EXPECTED_NODE.reset(token)
+
     def _update_ticket(
         self,
         ticket_id: str,
@@ -1140,6 +1195,12 @@ class GitHubBackend(BasePMBackend):
             )
 
         self._require_repository_issue(issue)
+        expected = _EXPECTED_NODE.get()
+        if expected is not None and (str(issue.number), self._issue_node(issue)) != expected:
+            raise RuntimeError("sync_readback_node_mismatch")
+        if expected is not None or (body and self._PLANFILE_IDENTITY.search(body)):
+            if str(issue.number) != str(ticket_id) or not self._matches_issue_url(issue.html_url, ticket_id):
+                raise ValueError("sync_github_issue_binding_mismatch")
         edit_fields: dict[str, Any] = {}
         mutated = False
 
@@ -1246,6 +1307,10 @@ class GitHubBackend(BasePMBackend):
         )
         metadata = {"state_reason": state_reason}
         body = getattr(issue, "body", "") or ""
+        if node := self._issue_node(issue):
+            metadata["node_id"] = node
+        if marker := self._outside_identity(body):
+            metadata["github_description_identity"] = hashlib.sha256(marker.encode()).hexdigest()
         if markers := self._deduplication_markers(body):
             metadata["deduplication_key"] = markers[0].split("=", 1)[1].rsplit("-->", 1)[0].strip()
         assignee = getattr(issue, "assignee", None)
