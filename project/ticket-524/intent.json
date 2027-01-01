@@ -1,0 +1,25 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-524",
+  "summary": "Prime verified GitHub identity for standalone observation CLI (PLF-44550)",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-524/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/sync/workspace_observation.py",
+    "tests/test_workspace_observation_cli.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}

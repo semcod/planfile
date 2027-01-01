@@ -176,6 +176,25 @@ def _validate_remote_identity(
     return None
 
 
+class _WorkspaceReader:
+    """Verify repository pins on demand, after local routing and duplicate checks."""
+
+    def __init__(self, config: dict[str, Any]) -> None:
+        self.config = config
+        self.provider: GitHub | None = None
+
+    def read(self, repo: str, number: int) -> dict[str, Any]:
+        if self.provider is None:
+            self.provider = GitHub(self.config)
+        if repo not in self.provider.valid:
+            # The provider validates account, ID, visibility and access during
+            # snapshot. Leave the exact issue read to its guarded REST endpoint.
+            self.provider.snapshot({repo: []})
+            if repo not in self.provider.valid:
+                raise RuntimeError("repository not verified")
+        return self.provider.read(repo, number)
+
+
 def _read_remote_safe(
     provider: Any,
     repo: str,
@@ -382,7 +401,7 @@ def main(argv: list[str] | None = None) -> int:
     config_path = root / ".planfile" / "sync" / "workspace.json"
     config = json.loads(config_path.read_text(encoding="utf-8"))
     store = Store(root)
-    provider = GitHub(config)
+    provider = _WorkspaceReader(config)
     report = observe_tickets(store, config, provider, args.tickets)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     verdicts = {item["verdict"] for item in report["observations"]}
