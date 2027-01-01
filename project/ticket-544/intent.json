@@ -1,0 +1,95 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-544",
+  "summary": "Pilot a ticket due time relative to a confirmed event",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-544/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/groups/ticket/__init__.py",
+    "planfile/cli/groups/ticket/relative_due.py",
+    "planfile/relative_due.py",
+    "tests/test_relative_due.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "d668b8aa3a35441bb6aa94f22134c45d8d7e09bd",
+    "outcome": "A ticket can have a due time that depends on a confirmed event, without an estimated date.",
+    "nonGoals": [
+      "Change scheduling, status, priority or dispatch of tickets",
+      "Read events from GitHub automatically",
+      "Add uritime-urt as a dependency or release Planfile"
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 30,
+    "budgets": {
+      "maxImplementationFiles": 4,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Keep rules and confirmations in the append-only ticket evidence journal and let uritime-urt validate and compute the time.",
+      "components": [
+        {
+          "name": "relative-due",
+          "paths": [
+            "planfile/cli/groups/ticket/__init__.py",
+            "planfile/cli/groups/ticket/relative_due.py",
+            "planfile/relative_due.py",
+            "tests/test_relative_due.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "planfile ticket due set|confirm|show"
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit; recorded rules stay in the evidence journal without effect."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_relative_due.py"
+        ],
+        "evidence": "A ticket with a relative due rule has no date until its event is confirmed, and then the date comes from uritime-urt."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_relative_due.py"
+        ],
+        "evidence": "A confirmed event time cannot be changed, and an unproven or future event is refused."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python -m pytest -q tests/test_relative_due.py"
+        ],
+        "evidence": "Without uritime-urt the other commands work as before, and the due commands explain what is missing."
+      }
+    ]
+  }
+}

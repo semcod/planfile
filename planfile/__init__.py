@@ -564,11 +564,13 @@ class Planfile:
         reason: str,
         actor: str,
         expected_updated_at: str | None = None,
+        expected_target: dict[str, str] | None = None,
     ):
         """Atomically append a receipt, optionally guarding new writes by ticket revision.
 
         An identical replay returns the current ticket and False even when the
         original append advanced the revision before its response was lost.
+        ``expected_target`` refuses a ticket with the same ID in another store.
         """
 
         return self.store.append_ticket_evidence(
@@ -581,6 +583,7 @@ class Planfile:
             reason=reason,
             actor=actor,
             expected_updated_at=expected_updated_at,
+            expected_target=expected_target,
         )
 
     @staticmethod

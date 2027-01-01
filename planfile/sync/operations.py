@@ -21,6 +21,7 @@ from planfile.sync.deadline import (
 )
 from planfile.sync.priority import normalize_inbound_priority
 from planfile.sync.state import SyncState, SyncStateRepositoryMismatch, normalize_repository
+from planfile.sync.workspace_tracking import protected_ticket
 
 logger = logging.getLogger(__name__)
 console = Console()
@@ -1030,6 +1031,10 @@ def _process_external_ticket(
 ) -> tuple[int, int]:
     """Process a single external ticket. Returns updated (imported_count, updated_count)."""
     ext_data = _extract_ticket_data(ext_ticket)
+    if integration_name == "github" and protected_ticket(
+        getattr(sync_state, "repository", None), ext_data
+    ):
+        return imported_count, updated_count
     if sections is None:
         sections = {"current": sprint, "backlog": backlog}
 

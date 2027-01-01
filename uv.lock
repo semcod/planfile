@@ -2245,7 +2245,7 @@ wheels = [
 
 [[package]]
 name = "planfile"
-version = "0.1.136"
+version = "0.1.139"
 source = { editable = "." }
 dependencies = [
     { name = "filelock" },

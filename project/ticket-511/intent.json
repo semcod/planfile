@@ -1,0 +1,25 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-511",
+  "summary": "Use the native operational store receipt for read-only fleet audit identities",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-511/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/groups/sync/fleet_audit.py",
+    "tests/test_fleet_audit_state_map.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}

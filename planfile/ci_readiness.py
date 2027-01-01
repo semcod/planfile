@@ -6,6 +6,10 @@ Read-only. Each check answers one question the hosted and protected pipelines as
 ``dependency-freshness``  are the internal dependencies in ``uv.lock`` the published stable targets?
 ``verifier-pins``         do ``pyproject.toml`` and ``uv.lock`` still match the digests a protected
                           verifier pinned (``--verifier path/to/check-planfile.py``)?
+``wellman-support``       does the current Wellman list the version in ``pyproject.toml``? A missing
+                          version is a *warning*: Wellman's list stays strict, and it names the file
+                          to change there before the release is merged
+                          (``--wellman-adapter FILE`` reads a local copy instead of Wellman ``main``).
 ``governance``            does ``./project/governance-check.sh`` pass?
 
 Failing checks are then grouped by the owner of the path that fixes them. When two or more checks
@@ -34,8 +38,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-PASS, FAIL, UNAVAILABLE = "pass", "fail", "unavailable"
+PASS, FAIL, WARN, UNAVAILABLE = "pass", "fail", "warn", "unavailable"
 EXTERNAL = "external"
+WELLMAN_ADAPTER = "src/wellman/planfile_adapter.py"
 
 # (argv, timeout seconds) -> (returncode, stdout). Injected in tests; real subprocess otherwise.
 Runner = Callable[[Sequence[str], float], "tuple[int, str]"]
@@ -158,6 +163,37 @@ def check_verifier_pins(root: Path, verifier: Path | None, runner: Runner = _run
     )
 
 
+def check_wellman_support(root: Path, adapter: Path | None = None, runner: Runner = _run) -> Result:
+    """Warn when Wellman would refuse the prepared version; it accepts only the versions it lists."""
+    external = (f"{EXTERNAL}:wellmanifest/wellman/{WELLMAN_ADAPTER}",)
+    checker = _load_module(root / "planfile/release_availability.py", "_pf_release_availability")
+    version = str(checker._load_toml(root / "pyproject.toml")["project"]["version"])
+    try:
+        if adapter is not None:
+            source = adapter.read_text(encoding="utf-8")
+        else:
+            code, source = runner(
+                ["gh", "api", "-H", "Accept: application/vnd.github.raw", f"repos/wellmanifest/wellman/contents/{WELLMAN_ADAPTER}?ref=main"], 30,
+            )
+            if code != 0:
+                return Result("wellman-support", UNAVAILABLE, f"cannot read Wellman main (gh exit {code}); planfile {version} not compared", external)
+        supported = next(
+            ast.literal_eval(node.value)
+            for node in ast.parse(source).body
+            if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "SUPPORTED_PLANFILE_VERSIONS" for t in node.targets)
+        )
+        if not isinstance(supported, tuple | list | set):
+            raise ValueError("not a list of versions")
+    except (OSError, SyntaxError, StopIteration, ValueError) as exc:
+        return Result("wellman-support", UNAVAILABLE, f"cannot read SUPPORTED_PLANFILE_VERSIONS: {type(exc).__name__}; planfile {version} not compared", external)
+    if version in supported:
+        return Result("wellman-support", PASS, f"Wellman lists planfile {version}", external)
+    return Result(
+        "wellman-support", WARN, f"Wellman does not list planfile {version} and will refuse it", external,
+        f"add {version} to SUPPORTED_PLANFILE_VERSIONS in wellmanifest/wellman {WELLMAN_ADAPTER} before merging this release",
+    )
+
+
 def check_governance(root: Path, runner: Runner = _run) -> Result:
     script = root / "project/governance-check.sh"
     if not script.is_file():
@@ -185,12 +221,15 @@ def owners_of(root: Path, paths: Sequence[str]) -> list[str]:
     return sorted(found)
 
 
-def evaluate(root: Path, verifier: Path | None = None, runner: Runner = _run, skip: Sequence[str] = ()) -> Report:
+def evaluate(
+    root: Path, verifier: Path | None = None, runner: Runner = _run, skip: Sequence[str] = (), wellman_adapter: Path | None = None,
+) -> Report:
     root = root.resolve()
     checks: list[tuple[str, Callable[[], Result]]] = [
         ("release-metadata", lambda: check_release_metadata(root, runner)),
         ("dependency-freshness", lambda: check_dependency_freshness(root, runner)),
         ("verifier-pins", lambda: check_verifier_pins(root, verifier, runner)),
+        ("wellman-support", lambda: check_wellman_support(root, wellman_adapter, runner)),
         ("governance", lambda: check_governance(root, runner)),
     ]
     report = Report()
@@ -208,7 +247,7 @@ def render_text(report: Report) -> str:
     for r in report.results:
         owners = ",".join(report.owners.get(r.id, [])) or "-"
         lines.append(f"{r.status.upper():11} {r.id}: {r.detail}" + (f"  [fix owner: {owners}]" if r.status == FAIL else ""))
-        if r.status == FAIL and r.hint:
+        if r.status in (FAIL, WARN) and r.hint:
             lines.append(f"{'':11} hint: {r.hint}")
     if report.deadlock:
         who = sorted({o for r in report.failing for o in report.owners.get(r.id, [])})
@@ -224,13 +263,14 @@ def main(argv: Sequence[str] | None = None, runner: Runner = _run) -> int:
     parser = argparse.ArgumentParser(prog="planfile.ci_readiness", description=__doc__.split("\n")[0])
     parser.add_argument("--root", type=Path, default=Path("."))
     parser.add_argument("--verifier", type=Path, default=None, help="protected check-planfile.py whose INPUTS pins are compared")
+    parser.add_argument("--wellman-adapter", type=Path, default=None, help="local planfile_adapter.py of Wellman; default: Wellman main on GitHub")
     parser.add_argument("--skip", action="append", default=[], help="check id to skip (repeatable)")
     parser.add_argument("--format", choices=("text", "json"), default="text")
     args = parser.parse_args(argv)
     if not (args.root / "pyproject.toml").is_file():
         print(f"CI-READINESS-INPUT: {args.root} has no pyproject.toml", file=sys.stderr)
         return 2
-    report = evaluate(args.root, args.verifier, runner, skip=args.skip)
+    report = evaluate(args.root, args.verifier, runner, skip=args.skip, wellman_adapter=args.wellman_adapter)
     print(json.dumps(report.as_dict(), indent=2) if args.format == "json" else render_text(report))
     return 0 if report.ok and not report.deadlock else 1
 

@@ -30,9 +30,9 @@ from planfile.sync.receipts import (
     latest_ticket_receipts,
     publish_intent,
     record_receipt,
-    successful_receipt,
     successful_receipts_index,
 )
+from planfile.sync.workspace_tracking import protected_ticket
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +113,30 @@ def _recover_lost_create(
     return remote_id, reference
 
 
+def _bound_node(ticket: dict, integration_name: str) -> str | None:
+    if integration_name != "github":
+        return None
+    ref = (ticket.get("sync") or {}).get("github")
+    if not isinstance(ref, dict):
+        return None
+    nodes = [ref[key] for key in ("node", "node_id") if key in ref]
+    if not nodes:
+        return None
+    if not isinstance(nodes[0], str) or not nodes[0].strip() or nodes[0] != nodes[-1]:
+        raise RuntimeError("sync_readback_node_mismatch")
+    return nodes[0]
+
+
+def _issue_guard(backend, ticket: dict, integration_name: str, remote_id: str):
+    node = _bound_node(ticket, integration_name)
+    if node is None:
+        return nullcontext()
+    bind = getattr(backend, "bind_issue_node", None)
+    if not callable(bind):
+        raise RuntimeError("sync_readback_node_mismatch")
+    return bind(remote_id, node)
+
+
 def _verify_remote_readback(
     backend,
     ticket: dict,
@@ -157,6 +181,9 @@ def _verify_remote_readback(
         integration_name,
         backend,
     )
+    node = _bound_node(ticket, integration_name)
+    if node is not None and getattr(remote, "metadata", {}).get("node_id") != node:
+        raise RuntimeError("sync_readback_node_mismatch")
     expected_name = ticket.get("name") or ticket.get("title")
     actual_name = None
     if isinstance(remote, dict):
@@ -169,8 +196,11 @@ def _verify_remote_readback(
         desired = ticket.get("description") if "description" in ticket else ticket.get("body")
         if desired is not None:
             actual = remote.get("description") if isinstance(remote, dict) else getattr(remote, "description", None)
-            if str(actual or "").strip() != str(desired).strip():
-                raise RuntimeError("sync_readback_description_mismatch")
+            actual, desired = str(actual or "").strip(), str(desired).strip()
+            if actual != desired:
+                matches = getattr(backend, "matches_description_echo", None)
+                if integration_name != "github" or not callable(matches) or matches(remote, desired) is not True:
+                    raise RuntimeError("sync_readback_description_mismatch")
     # Only backends declaring a lifecycle projection opt into this contract.
     # Looking it up on the class avoids fabricating a capability on mocks.
     projector = getattr(type(backend), "project_remote_status", None)
@@ -280,7 +310,7 @@ class OutboundSyncResult:
 
     @property
     def skipped(self) -> tuple[str, ...]:
-        """Tickets deliberately not created because they are archived history."""
+        """Tickets intentionally excluded from repository publication."""
         return getattr(self, "_skipped", ())
 
     def to_dict(self) -> dict[str, object]:
@@ -449,7 +479,17 @@ def sync_to_external(
                         return False
                 return True
 
-            if not dry_run:
+            if integration_name == "github":
+                publishable = []
+                for tid, ticket in tickets:
+                    if protected_ticket(sync_state.repository, ticket):
+                        skipped.append(tid)
+                    else:
+                        publishable.append((tid, ticket))
+                tickets = publishable
+                all_ids = [tid for tid, _ in tickets]
+
+            if not dry_run and tickets:
                 preflight = getattr(backend, "preflight", None)
                 if callable(preflight):
                     if active_deadline is not None:
@@ -581,10 +621,14 @@ def sync_to_external(
                         reused.append(ticket_id)
                         succeeded.append(ticket_id)
                         continue
-                    update_kind = _update_existing_ticket(
-                        backend, ticket, ticket_id, external_id, integration_name, sync_state
-                    )
+                    with _issue_guard(backend, ticket, integration_name, external_id):
+                        update_kind = _update_existing_ticket(
+                            backend, ticket, ticket_id, external_id, integration_name, sync_state
+                        )
                 else:
+                    if _bound_node(ticket, integration_name) is not None:
+                        # A known issue without a usable mapping must never become a second issue.
+                        raise RuntimeError("sync_readback_node_mismatch")
                     try:
                         new_id, new_ticket = _create_new_ticket(
                             backend, ticket, ticket_id, integration_name, sync_state, ticket_map
@@ -733,7 +777,7 @@ def sync_to_external(
                 if "403" not in str(error) and "Forbidden" not in str(error):
                     console.print(f"    [dim]Error details: {traceback.format_exc()}[/dim]")
 
-        if not dry_run and (dirty_tickets or v1_source_file is not None or created or updated):
+        if not dry_run and tickets and (dirty_tickets or v1_source_file is not None or created or updated):
             _save_sync_results(
                 store,
                 v1_source_file,

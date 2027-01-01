@@ -1,0 +1,81 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-528",
+  "summary": "Document read-only verification of individual workspace issues (PLF-44523)",
+  "workstream": "integration",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-528/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "docs/workspace-github.md"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "4e773273a0457e1089a31b09b954260304fe5f62",
+    "targetBranch": "main",
+    "outcome": "Document the reviewed verification command and help operators distinguish a stale binding from a transient synchronization delay.",
+    "nonGoals": [
+      "Keep the implementation from the first approved slice unchanged.",
+      "Preserve service settings, journal contents, other stores, issues and permissions."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 18,
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Present a copyable, read-only command for exact tickets. Explain the existing and required journal modes, exit codes, identity checks and retry hints with synthetic IDs.",
+      "components": [
+        {
+          "name": "workspace-sync-guide",
+          "paths": [
+            "docs/workspace-github.md"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this change through a separately reviewed pull request."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m planfile.sync.workspace_observation --help",
+          "python -m pytest -q tests/test_workspace_observation_cli.py tests/test_workspace_observation.py"
+        ],
+        "evidence": "Verify the documented invocation against the merged command. Check exit codes, bounded input, exact identity and retry fields in an isolated read-only environment."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_workspace_github.py tests/test_workspace_tracking.py",
+          "./project/governance-check.sh"
+        ],
+        "evidence": "Check the existing operational guide and recovery link. Keep product code and unrelated paths unchanged and verify all declared controls."
+      }
+    ]
+  }
+}

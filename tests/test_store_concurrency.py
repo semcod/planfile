@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 import yaml
 
@@ -145,3 +148,52 @@ def test_sprint_path_traversal_is_rejected(tmp_path):
         pf.store.move_ticket(ticket.id, "../../outside")
 
     assert not (tmp_path / "outside.yaml").exists()
+
+
+def test_concurrent_creates_reuse_canonical_forensic_date(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+
+    from planfile.core import fastio
+    from planfile.core.forensic_log_dsl import parse as parse_log
+
+    instant = datetime(2026, 12, 31, 23, 59, tzinfo=timezone.utc)
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant.astimezone(tz)
+
+    monkeypatch.setattr("planfile.core.store.datetime", FixedClock)
+
+    writers = [Planfile(str(tmp_path)) for _ in range(12)]
+    store = writers[0].store
+    store.ensure_forensic_log_projection()
+    marker = store._forensic_log_date_path
+    assert marker.is_file() and store._forensic_log_path.is_file()
+    original = marker.read_bytes()
+    writes = []
+    atomic_write = fastio._atomic_write_text
+
+    def track_write(path, content):
+        if path == marker:
+            writes.append(content)
+        return atomic_write(path, content)
+
+    def create(index):
+        return writers[index].create_ticket(name=f"Concurrent {index}", created_at=instant).id
+
+    monkeypatch.setattr(fastio, "_atomic_write_text", track_write)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        ids = list(pool.map(create, range(12)))
+
+    assert len(set(ids)) == 12
+    assert {t.id for t in Planfile(str(tmp_path)).list_tickets()} == set(ids)
+    with store._operations_path.open(encoding="utf-8") as journal:
+        events = [json.loads(row)["event"] for row in journal]
+    public = [parse_log(line) for line in store.forensic_log_lines()]
+    assert len(events) == len(public) == 12
+    assert {e["ticket_id"] for e in events} == set(ids)
+    assert [r["ticket_id"] for r in public] == [e["ticket_id"] for e in events]
+    assert all(r["type"] == "ticket.create" for r in public)
+    assert marker.read_bytes() == original
+    assert len(writes) == 0

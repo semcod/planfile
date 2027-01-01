@@ -1,0 +1,87 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-536",
+  "summary": "Close finished workspace issues that only gained a managed description",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-536/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/sync/workspace.py",
+    "tests/test_workspace_github.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "ad99cd8f8eb0e61ec1b0373e64e4e6fc82d37747",
+    "targetBranch": "main",
+    "outcome": "Verified finished tickets close their issue and edits during a run raise no alarm.",
+    "nonGoals": [
+      "No change of issue text, of the policy package or of other hold reasons."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Reuse the exact block check from ticket-531 for an issue that is still open.",
+      "components": [
+        {
+          "name": "workspace-sync",
+          "paths": [
+            "planfile/sync/workspace.py",
+            "tests/test_workspace_github.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q -o addopts= tests/test_workspace_github.py"
+        ],
+        "evidence": "A finished ticket closes its open issue when the exact managed description block is the only difference."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q -o addopts= tests/test_workspace_github.py"
+        ],
+        "evidence": "Any other difference in title or body, and an unfinished ticket, still counts as a remote change."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python -m pytest -q -o addopts= tests/test_workspace_github.py"
+        ],
+        "evidence": "`local_changed` is a transient alert; unknown codes stay hard."
+      }
+    ]
+  }
+}
