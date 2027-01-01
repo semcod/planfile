@@ -1662,11 +1662,19 @@ class Store(StoreFileMixin, TicketStoreMixin):
         without weakening the terminal-status guard.
         """
         with self.mutation_lock():
-            return self._archive_completed_unlocked(force=force)
+            # The index check scans all sources, so it runs only when tickets will move.
+            index_was_current = []
+            report = self._archive_completed_unlocked(
+                force=force, before_move=lambda: index_was_current.append(self._begin_index_mutation())
+            )
+            moved = report.pop("_moved", None)
+            if moved:
+                self._finish_index_mutation(index_was_current[0], moved=moved)
+            return report
 
-    def _archive_completed_unlocked(self, *, force: bool = False) -> dict:
+    def _archive_completed_unlocked(self, *, force: bool = False, before_move=None) -> dict:
         if self._uses_sharded_storage():
-            return self._archive_completed_sharded_unlocked(force=force)
+            return self._archive_completed_sharded_unlocked(force=force, before_move=before_move)
 
         from planfile.core.fastio import read_yaml_fast
 
@@ -1710,10 +1718,13 @@ class Store(StoreFileMixin, TicketStoreMixin):
         )
         if not selected:
             return report
+        if before_move is not None:
+            before_move()
         report["triggered"] = True
 
         archive_data: dict[Path, dict] = {}
         moved_ids: list[str] = []
+        moved: dict[str, tuple[dict, str]] = {}
         for timestamp, ticket_id, ticket in selected:
             archive_name = f"history-{timestamp:%Y-%m-%d}"
             archive_file = self._sprint_file(archive_name)
@@ -1737,6 +1748,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
             # archive but before removing the same ticket from current.yaml.
             archive_tickets[ticket_id] = archived_ticket
             moved_ids.append(ticket_id)
+            moved[ticket_id] = (archived_ticket, archive_name)
 
         # Write destinations first: interruption can temporarily duplicate data,
         # but can never lose a ticket. A later run removes any duplicates safely.
@@ -1757,11 +1769,12 @@ class Store(StoreFileMixin, TicketStoreMixin):
             self._yaml_cache.pop(str(current_file), None)
 
         report["archived"] = len(moved_ids)
+        report["_moved"] = moved
         report["remaining"] = len(tickets)
         report["archive_files"] = [path.stem for path in sorted(archive_data)]
         return report
 
-    def _archive_completed_sharded_unlocked(self, *, force: bool = False) -> dict:
+    def _archive_completed_sharded_unlocked(self, *, force: bool = False, before_move=None) -> dict:
         storage = self._sharded_storage()
         config = self._archive_config()
         report = {
@@ -1801,10 +1814,13 @@ class Store(StoreFileMixin, TicketStoreMixin):
         )
         if not selected:
             return report
+        if before_move is not None:
+            before_move()
         report["triggered"] = True
 
         archives: dict[str, dict] = {}
         moved_ids = []
+        moved: dict[str, tuple[dict, str]] = {}
         for timestamp, ticket_id, ticket in selected:
             archive_name = f"history-{timestamp:%Y-%m-%d}"
             archive = archives.get(archive_name)
@@ -1826,6 +1842,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
             archived_ticket["sprint"] = archive_name
             archive_root.setdefault("tickets", {})[ticket_id] = archived_ticket
             moved_ids.append(ticket_id)
+            moved[ticket_id] = (archived_ticket, archive_name)
 
         for archive_name, archive in archives.items():
             storage.write_sprint(archive_name, archive)
@@ -1842,6 +1859,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
         self._invalidate_sharded_cache("current")
 
         report["archived"] = len(moved_ids)
+        report["_moved"] = moved
         report["remaining"] = len(tickets)
         report["archive_files"] = sorted(archives)
         return report
@@ -2218,17 +2236,33 @@ class Store(StoreFileMixin, TicketStoreMixin):
         *,
         upserts: list[tuple[Ticket, str]] | None = None,
         deletes: list[str] | None = None,
+        moved: dict[str, tuple[dict, str]] | None = None,
     ) -> None:
+        """Apply one committed mutation to the index.
+
+        ``moved`` holds the tickets that the same mutation archived. Without them the
+        index stayed stale after every completion, until the next background repair.
+        """
         if not was_current:
             return
+        moved = moved or {}
         records = [
             self._ticket_index_record(ticket, sprint)
             for ticket, sprint in (upserts or [])
+            if ticket.id not in moved
         ]
+        deletes = list(deletes or [])
+        for ticket_id, (payload, sprint) in moved.items():
+            # The same rule as in a rebuild: a payload that is not a valid ticket has no row.
+            archived = self._ticket_from_data({"id": str(ticket_id), **payload})
+            if archived is None:
+                deletes.append(ticket_id)
+            else:
+                records.append(self._ticket_index_record(archived, sprint))
         try:
             self._sqlite_ticket_index().apply(
                 upserts=records,
-                deletes=deletes or [],
+                deletes=deletes,
                 signature=self._ticket_index_signature(),
             )
         except sqlite3.OperationalError as exc:
@@ -2933,14 +2967,14 @@ class Store(StoreFileMixin, TicketStoreMixin):
             if "current" in grouped
             else {"archived": 0}
         )
-        if not archive_report.get("archived"):
-            self._finish_index_mutation(
-                index_was_current,
-                upserts=[
-                    (ticket, ticket.sprint or "current")
-                    for ticket in tickets
-                ],
-            )
+        self._finish_index_mutation(
+            index_was_current,
+            upserts=[
+                (ticket, ticket.sprint or "current")
+                for ticket in tickets
+            ],
+            moved=archive_report.get("_moved"),
+        )
         return tickets
 
     def list_tickets(self, sprint: str = "current", **filters) -> list[Ticket]:
@@ -3038,11 +3072,11 @@ class Store(StoreFileMixin, TicketStoreMixin):
             archive_report = {"archived": 0}
             if sprint == "current":
                 archive_report = self._archive_completed_unlocked()
-            if not archive_report.get("archived"):
-                self._finish_index_mutation(
-                    index_was_current,
-                    upserts=[(ticket, sprint)],
-                )
+            self._finish_index_mutation(
+                index_was_current,
+                upserts=[(ticket, sprint)],
+                moved=archive_report.get("_moved"),
+            )
             return ticket
 
         sprint_file = self._sprint_file(sprint)
@@ -3077,11 +3111,11 @@ class Store(StoreFileMixin, TicketStoreMixin):
             if sprint == "current"
             else {"archived": 0}
         )
-        if not archive_report.get("archived"):
-            self._finish_index_mutation(
-                index_was_current,
-                upserts=[(ticket, sprint)],
-            )
+        self._finish_index_mutation(
+            index_was_current,
+            upserts=[(ticket, sprint)],
+            moved=archive_report.get("_moved"),
+        )
 
         return ticket
 
@@ -3757,10 +3791,11 @@ class Store(StoreFileMixin, TicketStoreMixin):
                     if not _proposal_rebind and sprint_file == self._sprint_file("current")
                     else {"archived": 0}
                 )
-                if model is not None and not archive_report.get("archived"):
+                if model is not None:
                     self._finish_index_mutation(
                         index_was_current,
                         upserts=[(model, sprint_file.stem)],
+                        moved=archive_report.get("_moved"),
                     )
                 return model
         return None
@@ -3837,10 +3872,11 @@ class Store(StoreFileMixin, TicketStoreMixin):
         archive_report = (
             self._archive_completed_unlocked() if not _proposal_rebind and sprint == "current" else {"archived": 0}
         )
-        if model is not None and not archive_report.get("archived"):
+        if model is not None:
             self._finish_index_mutation(
                 _index_was_current,
                 upserts=[(model, sprint)],
+                moved=archive_report.get("_moved"),
             )
         return model
 

@@ -24,6 +24,13 @@ def setup_store(tmp_path):
     return pf
 
 
+def _complete_with_lost_index_update(pf, ticket_id):
+    """Archive a finished ticket as a writer that stopped before it updated the index."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(pf.store, "_finish_index_mutation", lambda *args, **kwargs: None)
+        pf.update_ticket(ticket_id, status="done")
+
+
 def test_maintenance_repairs_even_when_every_observation_has_a_new_signature(monkeypatch):
     observations = 0
     repairs = []
@@ -636,9 +643,9 @@ def test_background_repairs_auto_archive_move_without_full_rebuild(
     assert pf.store.require_current_ticket_index()["current"]
 
     # Completing triggers _archive_completed_unlocked(), which rotates the ticket
-    # into history-YYYY-MM-DD.yaml, updates history-locations.yaml, and leaves
-    # the SQLite index stale across two sprints.
-    pf.update_ticket(completing.id, status="done")
+    # into history-YYYY-MM-DD.yaml and updates history-locations.yaml. Without its
+    # index update, the SQLite index is stale across two sprints.
+    _complete_with_lost_index_update(pf, completing.id)
     if removed_shard is not None:
         assert not removed_shard.exists()
     with pytest.raises(TicketIndexContentionError, match="stale"):
@@ -681,7 +688,7 @@ def test_background_rejects_removed_shard_with_unaccounted_ticket(tmp_path):
     config = pf.store._read_config()
     config["archive"].update(enabled=True, max_current_tickets=1, keep_recent_terminal=0)
     pf.store._write_config(config)
-    pf.update_ticket(completing.id, status="done")
+    _complete_with_lost_index_update(pf, completing.id)
     assert shard.is_file()
     # Model a separate deletion after the archive writer moved only the completed ticket.
     with pf.store.mutation_lock():
@@ -768,7 +775,7 @@ def test_background_rebuilds_after_unrelated_locator_removal(
     config = pf.store._read_config()
     config["archive"].update(enabled=True, max_current_tickets=1, keep_recent_terminal=0)
     pf.store._write_config(config)
-    pf.update_ticket(completing.id, status="done")
+    _complete_with_lost_index_update(pf, completing.id)
     with pf.store.mutation_lock():
         pf.store._move_history_location_unlocked(first.id, "current")
     assert pf.store._history_locations()[completing.id].startswith("history-")
@@ -809,7 +816,7 @@ def test_known_prior_locator_avoids_unrelated_archive_reads(
     config = pf.store._read_config()
     config["archive"].update(enabled=True, max_current_tickets=1, keep_recent_terminal=0)
     pf.store._write_config(config)
-    pf.update_ticket(completing.id, status="done")
+    _complete_with_lost_index_update(pf, completing.id)
     if restart:
         pf = Planfile(str(tmp_path))
         index = pf.store._sqlite_ticket_index()
