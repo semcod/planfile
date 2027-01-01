@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import re
 import time
 import traceback
 from contextlib import nullcontext
@@ -114,6 +113,30 @@ def _recover_lost_create(
     return remote_id, reference
 
 
+def _bound_node(ticket: dict, integration_name: str) -> str | None:
+    if integration_name != "github":
+        return None
+    ref = (ticket.get("sync") or {}).get("github")
+    if not isinstance(ref, dict):
+        return None
+    nodes = [ref[key] for key in ("node", "node_id") if key in ref]
+    if not nodes:
+        return None
+    if not isinstance(nodes[0], str) or not nodes[0].strip() or nodes[0] != nodes[-1]:
+        raise RuntimeError("sync_readback_node_mismatch")
+    return nodes[0]
+
+
+def _issue_guard(backend, ticket: dict, integration_name: str, remote_id: str):
+    node = _bound_node(ticket, integration_name)
+    if node is None:
+        return nullcontext()
+    bind = getattr(backend, "bind_issue_node", None)
+    if not callable(bind):
+        raise RuntimeError("sync_readback_node_mismatch")
+    return bind(remote_id, node)
+
+
 def _verify_remote_readback(
     backend,
     ticket: dict,
@@ -158,6 +181,9 @@ def _verify_remote_readback(
         integration_name,
         backend,
     )
+    node = _bound_node(ticket, integration_name)
+    if node is not None and getattr(remote, "metadata", {}).get("node_id") != node:
+        raise RuntimeError("sync_readback_node_mismatch")
     expected_name = ticket.get("name") or ticket.get("title")
     actual_name = None
     if isinstance(remote, dict):
@@ -171,11 +197,10 @@ def _verify_remote_readback(
         if desired is not None:
             actual = remote.get("description") if isinstance(remote, dict) else getattr(remote, "description", None)
             actual, desired = str(actual or "").strip(), str(desired).strip()
-            # The provider keeps the identity of this ticket outside the managed
-            # text, so a copy inside an imported description is not a difference.
-            own = rf"<!--\s*planfile:deduplication-key=[^>]*:{re.escape(ticket_id)}\s*-->"
-            if actual != desired and actual != re.sub(own, "", desired).strip():
-                raise RuntimeError("sync_readback_description_mismatch")
+            if actual != desired:
+                matches = getattr(backend, "matches_description_echo", None)
+                if integration_name != "github" or not callable(matches) or matches(remote, desired) is not True:
+                    raise RuntimeError("sync_readback_description_mismatch")
     # Only backends declaring a lifecycle projection opt into this contract.
     # Looking it up on the class avoids fabricating a capability on mocks.
     projector = getattr(type(backend), "project_remote_status", None)
@@ -596,10 +621,14 @@ def sync_to_external(
                         reused.append(ticket_id)
                         succeeded.append(ticket_id)
                         continue
-                    update_kind = _update_existing_ticket(
-                        backend, ticket, ticket_id, external_id, integration_name, sync_state
-                    )
+                    with _issue_guard(backend, ticket, integration_name, external_id):
+                        update_kind = _update_existing_ticket(
+                            backend, ticket, ticket_id, external_id, integration_name, sync_state
+                        )
                 else:
+                    if _bound_node(ticket, integration_name) is not None:
+                        # A known issue without a usable mapping must never become a second issue.
+                        raise RuntimeError("sync_readback_node_mismatch")
                     try:
                         new_id, new_ticket = _create_new_ticket(
                             backend, ticket, ticket_id, integration_name, sync_state, ticket_map
