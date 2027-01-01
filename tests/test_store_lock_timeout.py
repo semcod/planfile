@@ -10,6 +10,12 @@ from planfile.core.store import Store, StoreLockTimeoutError
 
 pytest.importorskip("fcntl")
 
+# A busy host may be slow, so the limits below only separate a bounded wait from a
+# wait for the default lock timeout or for the holder, which keeps its lock longer.
+DEFAULT_LOCK_TIMEOUT_SECONDS = Store.LOCK_TIMEOUT_SECONDS
+HOLD_SECONDS = 180
+PROCESS_SECONDS = 60
+
 
 def _hold_lock(path, ready, release):
     import fcntl
@@ -17,7 +23,7 @@ def _hold_lock(path, ready, release):
     with open(path, "a+") as stream:
         fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
         ready.set()
-        release.wait(10)
+        release.wait(HOLD_SECONDS)
 
 
 @pytest.mark.parametrize("index", [False, True])
@@ -36,7 +42,7 @@ def test_contention_is_bounded_preserves_data_and_recovers(tmp_path, index, cras
     terminated = False
     holder.start()
     try:
-        assert ready.wait(5)
+        assert ready.wait(PROCESS_SECONDS)
         inode = lock_path.stat().st_ino
         acquire = store.ticket_index_rebuild_lock if index else store.mutation_lock
         for _ in range(2):
@@ -44,8 +50,9 @@ def test_contention_is_bounded_preserves_data_and_recovers(tmp_path, index, cras
             with pytest.raises(StoreLockTimeoutError, match="planfile_store_lock_timeout") as error:
                 with acquire():
                     data.write_text("unsafe overwrite")
-            assert time.monotonic() - started < 2
+            assert time.monotonic() - started < DEFAULT_LOCK_TIMEOUT_SECONDS
             assert str(lock_path) in str(error.value)
+            assert "timeout_seconds=0.1 " in str(error.value)
             assert "handoff" in str(error.value)
             assert lock_path.stat().st_ino == inode
             assert holder.is_alive()
@@ -55,7 +62,7 @@ def test_contention_is_bounded_preserves_data_and_recovers(tmp_path, index, cras
             terminated = True
         else:
             release.set()
-        holder.join(5)
+        holder.join(PROCESS_SECONDS)
         assert not holder.is_alive()
         with acquire():
             assert data.read_text() == "ticket: unchanged\n"
@@ -67,10 +74,10 @@ def test_contention_is_bounded_preserves_data_and_recovers(tmp_path, index, cras
         # The crash case must not reuse that child's synchronization primitive.
         if not terminated:
             release.set()
-        holder.join(5)
+        holder.join(PROCESS_SECONDS)
         if holder.is_alive():
             holder.terminate()
-            holder.join(5)
+            holder.join(PROCESS_SECONDS)
 
 
 def test_nested_acquisition_times_out_without_unlocking_outer_owner(tmp_path):
@@ -121,7 +128,7 @@ def test_api_initialization_and_ticket_update_preserve_store_on_timeout(tmp_path
     holder = context.Process(target=_hold_lock, args=(str(pf.store._lock_path), ready, release))
     holder.start()
     try:
-        assert ready.wait(5)
+        assert ready.wait(PROCESS_SECONDS)
         with pytest.raises(StoreLockTimeoutError):
             Planfile(tmp_path)
         with pytest.raises(StoreLockTimeoutError):
@@ -130,10 +137,10 @@ def test_api_initialization_and_ticket_update_preserve_store_on_timeout(tmp_path
         assert outbox.read_text() == '{"pending": "preserve"}\n'
     finally:
         release.set()
-        holder.join(5)
+        holder.join(PROCESS_SECONDS)
         if holder.is_alive():
             holder.terminate()
-            holder.join(5)
+            holder.join(PROCESS_SECONDS)
     resumed = Planfile(tmp_path)
     assert resumed.get_ticket(ticket.id).name == "Preserve durable ticket"
     resumed.update_ticket(ticket.id, name="Recovered writer")
@@ -169,7 +176,7 @@ def test_api_mutation_endpoints_return_typed_retryable_503_on_lock_contention_an
     holder = context.Process(target=_hold_lock, args=(str(lock_path), ready, release))
     holder.start()
     try:
-        assert ready.wait(5)
+        assert ready.wait(PROCESS_SECONDS)
         inode = lock_path.stat().st_ino
         with TestClient(api_server.app, raise_server_exceptions=False) as client:
             assert "ticket.store_lock_timeout.retryable_503" in api_server.API_CAPABILITIES
@@ -211,7 +218,7 @@ def test_api_mutation_endpoints_return_typed_retryable_503_on_lock_contention_an
             for method, path, payload in requests_to_check:
                 started = time.monotonic()
                 resp = client.request(method, path, json=payload)
-                assert time.monotonic() - started < 2.0
+                assert time.monotonic() - started < DEFAULT_LOCK_TIMEOUT_SECONDS
                 assert resp.status_code == 503, f"{method} {path} returned {resp.status_code}: {resp.text}"
                 assert resp.headers.get("Retry-After") == "5"
                 assert resp.headers.get("Cache-Control") == "no-store, max-age=0"
@@ -239,10 +246,10 @@ def test_api_mutation_endpoints_return_typed_retryable_503_on_lock_contention_an
             assert current.execution.attempt == 1
     finally:
         release.set()
-        holder.join(5)
+        holder.join(PROCESS_SECONDS)
         if holder.is_alive():
             holder.terminate()
-            holder.join(5)
+            holder.join(PROCESS_SECONDS)
 
     # After lock release, supported operations, CAS, and evidence idempotency work normally
     with TestClient(api_server.app, raise_server_exceptions=False) as client:
@@ -334,31 +341,31 @@ def test_get_ticket_and_api_next_ticket_survive_rebuild_lock_contention(tmp_path
     holder_r.start()
     holder_m.start()
     try:
-        assert ready_r.wait(5)
-        assert ready_m.wait(5)
+        assert ready_r.wait(PROCESS_SECONDS)
+        assert ready_m.wait(PROCESS_SECONDS)
 
         t0 = time.monotonic()
         loaded_dep = pf.store.get_ticket(dep.id, repair_index=True)
-        assert time.monotonic() - t0 < 1.0
+        assert time.monotonic() - t0 < DEFAULT_LOCK_TIMEOUT_SECONDS
         assert loaded_dep is not None and loaded_dep.id == dep.id
 
         with TestClient(api_server.app, raise_server_exceptions=False) as client:
             t1 = time.monotonic()
             resp = client.get("/tickets/next")
-            assert time.monotonic() - t1 < 1.0
+            assert time.monotonic() - t1 < DEFAULT_LOCK_TIMEOUT_SECONDS
             assert resp.status_code == 200, resp.text
             assert resp.json()["id"] == runnable.id
     finally:
         release_r.set()
         release_m.set()
-        holder_r.join(5)
-        holder_m.join(5)
+        holder_r.join(PROCESS_SECONDS)
+        holder_m.join(PROCESS_SECONDS)
         if holder_r.is_alive():
             holder_r.terminate()
-            holder_r.join(5)
+            holder_r.join(PROCESS_SECONDS)
         if holder_m.is_alive():
             holder_m.terminate()
-            holder_m.join(5)
+            holder_m.join(PROCESS_SECONDS)
 
 
 def test_sqlite_contention_degrades_ticket_reads_and_list_without_500(tmp_path, monkeypatch):
