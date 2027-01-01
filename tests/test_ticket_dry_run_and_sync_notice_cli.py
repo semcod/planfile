@@ -1,6 +1,7 @@
 """Regression tests for ticket create --dry-run, --sync-dry-run warnings, and unsynced notices."""
 
 import hashlib
+import json
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
@@ -176,3 +177,37 @@ def test_ticket_delete_and_bulk_update_warn_for_synced_tickets_unless_no_sync(
         assert del_quiet.exit_code == 0, del_quiet.output
         assert "not synced to remote" not in del_quiet.output
         outbound.assert_not_called()
+
+
+def test_preview_explicit_workspace_route_is_read_only(ticket_cli, tmp_path, monkeypatch):
+    from planfile.sync.state import SyncState
+
+    monkeypatch.chdir(tmp_path)
+    store = Planfile(str(tmp_path)).store
+    store.init()
+    repo = "example/library"
+    base = store.base_dir
+    path = base / "sync/workspace.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps({
+        "schema": "planfile.workspace-github/v1",
+        "account": 42,
+        "store": SyncState(base, "github", repository=repo).store_identity,
+        "fallback": "example/private",
+        "repositories": {
+            "example/private": {"id": 1, "private": True},
+            repo: {"id": 2, "private": False},
+        },
+    }))
+    path.chmod(0o600)
+    before = _tree_hash(base)
+    args = [
+        "ticket", "create", "Preview", "--dry-run", "--sync",
+        "--integration", "github", "--repository", repo, "--dedupe-key", "exact",
+    ]
+    result = CliRunner().invoke(ticket_cli, args)
+    assert result.exit_code == 0, result.output
+    assert "github (workspace)" in " ".join(result.output.split())
+    assert repo in result.output and "PLF-001" in result.output
+    assert "deferred" in result.output.lower()
+    assert _tree_hash(base) == before

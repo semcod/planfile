@@ -92,6 +92,65 @@ def _workspace_enrolled(pf: Any) -> bool:
     return isinstance(root, Path) and (root / "sync" / "workspace.json").is_file()
 
 
+def _workspace_github_target(store: Any, integrations: Any, row: dict) -> str | None:
+    """Check local enrollment only. The workspace actor verifies the live account and issue."""
+    import stat
+
+    from planfile.sync.state import SyncState
+    from planfile.sync.workspace import route
+    from planfile.sync.workspace_github import Mismatch, checked
+
+    path = store.base_dir / "sync/workspace.json"
+    try:
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return None
+        checked(stat.S_ISREG(info.st_mode) and path.resolve() == path, "enrollment_path")
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as stream:
+            current = os.fstat(stream.fileno())
+            checked(
+                os.path.samestat(info, current) and current.st_uid == os.getuid()
+                and not current.st_mode & 0o022,
+                "enrollment_permissions",
+            )
+            config = json.load(stream)
+        checked(config["schema"] == "planfile.workspace-github/v1", "schema")
+        checked(type(config["account"]) is int and config["account"] > 0, "account")
+        fallback = config["fallback"]
+        repository, _ = route(row, config)
+        for name in (fallback, repository):
+            checked(re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", name), "repository")
+            pin = config["repositories"][name]
+            checked(type(pin["id"]) is int and pin["id"] > 0 and type(pin["private"]) is bool, "pin")
+        checked(config["repositories"][fallback]["private"] is True, "fallback_visibility")
+        identity = SyncState(store.base_dir, "github", repository=fallback).store_identity
+        checked(config["store"] == identity, "store")
+
+        if "github" in integrations.config.get("integrations", {}):
+            standalone = integrations.get_integration_config("github").get("repo")
+            checked(standalone and integrations.validate_integration("github"), "standalone_config")
+            checked(normalize_repository(standalone) == repository.lower(), "repository_conflict")
+        return repository
+    except Mismatch as exc:
+        raise typer.BadParameter(f"Workspace GitHub route rejected ({exc})") from None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        raise typer.BadParameter("Invalid workspace GitHub enrollment or route") from None
+
+
+def _workspace_pending(store: Any, integrations: Any, row: dict, requested: str) -> bool:
+    """Recheck the persisted route, including the original binding on a retry."""
+    from planfile.sync.workspace import excluded
+
+    if excluded(row):
+        return False
+    actual = _workspace_github_target(store, integrations, row)
+    if actual != requested:
+        raise typer.BadParameter(f"Workspace route changed or conflicts with {row['id']}")
+    return True
+
+
 def _workspace_choice(state: dict, enabled: bool) -> dict:
     result = dict(state or {})
     if enabled:
@@ -151,7 +210,7 @@ def _local_only_notice(repository: str, subject: str) -> str:
     )
 
 
-def _find_live_dedupe_readonly(store: Any, dedupe_label: str) -> dict[str, str] | None:
+def _find_live_dedupe_readonly(store: Any, dedupe_label: str) -> dict[str, Any] | None:
     from planfile.core.allocator_sprints import records
     from planfile.core.fastio import load_yaml_text
 
@@ -167,7 +226,7 @@ def _find_live_dedupe_readonly(store: Any, dedupe_label: str) -> dict[str, str] 
         for path in store._all_sprint_files():
             sources.append((path.stem, path))
 
-    matches: list[dict[str, str]] = []
+    matches: list[dict[str, Any]] = []
     for sprint_id, path in sources:
         try:
             data = load_yaml_text(path.read_text(encoding="utf-8"))
@@ -180,6 +239,7 @@ def _find_live_dedupe_readonly(store: Any, dedupe_label: str) -> dict[str, str] 
             labels = row.get("labels") or []
             if dedupe_label in labels:
                 matches.append({
+                    **row,
                     "id": str(row.get("id") or ""),
                     "name": str(row.get("name") or ""),
                     "sprint": str(row.get("sprint") or sprint_id),
@@ -198,6 +258,8 @@ def _preview_ticket_create(
     integration: list[str] | None,
     sync: bool | None,
     dedupe_key: str | None,
+    intake: dict | None = None,
+    sync_dry_run: bool = False,
     files: list[str] | None = None,
 ) -> None:
     from planfile import Planfile
@@ -210,6 +272,7 @@ def _preview_ticket_create(
 
     configured_integrations: list[str] = []
     valid_remote_integrations: list[str] = []
+    integration_config = None
     if (project_root / ".planfile").is_dir():
         integration_config = IntegrationConfig(str(project_root))
         integration_config.load_configs()
@@ -237,7 +300,7 @@ def _preview_ticket_create(
             target_integrations.append("markdown")
 
     preview_id = "PLF-001"
-    reused: dict[str, str] | None = None
+    reused: dict[str, Any] | None = None
     dedupe_label = Planfile._ticket_dedupe_label(dedupe_key, list(labels))
     if store.is_initialized():
         config = store._read_config()
@@ -246,6 +309,22 @@ def _preview_ticket_create(
             reused = _find_live_dedupe_readonly(store, dedupe_label)
 
     route_text = ", ".join(target_integrations) if target_integrations else "local-only"
+    if integration and "github" in integration and integration_config is not None:
+        if sync is False or sync_dry_run:
+            if (store.base_dir / "sync/workspace.json").is_file():
+                route_text = "local-only"
+        else:
+            row = {"labels": labels, "inputs": {"autonomous_intake": intake}}
+            repository = _workspace_github_target(store, integration_config, row)
+            if repository:
+                deferred = f"github (workspace) {repository} deferred"
+                if reused is not None:
+                    if not _workspace_pending(store, integration_config, reused, repository):
+                        deferred = "local-only"
+                    target_integrations = reused.get("integration") or ["github"]
+                route_text = ", ".join(
+                    deferred if name == "github" else name for name in target_integrations
+                )
     if not integration and (project_root / ".planfile/sync/workspace.json").is_file():
         route_text = "local-only" if sync is False else "github (workspace)"
         if reused is not None:
@@ -784,6 +863,8 @@ def ticket_create(
             integration=list(integration) if integration else None,
             sync=sync.default if hasattr(sync, "default") else sync,
             dedupe_key=dedupe_key,
+            intake=intake_payload,
+            sync_dry_run=bool(_unwrap_opt(sync_dry_run)),
             files=files_list if intake_payload is not None else None,
         )
         return
@@ -838,6 +919,17 @@ def ticket_create(
         if k != "markdown" and integration_config.validate_integration(k)
     ]
 
+    # Resolve before any inbound call or local write. An enrolled workspace owns
+    # GitHub delivery, including when a matching standalone config also exists.
+    workspace_repo = None
+    if integration and "github" in integration and sync is not False and not sync_dry_run:
+        workspace_repo = _workspace_github_target(
+            pf.store, integration_config,
+            {"labels": ticket_data["labels"], "inputs": {"autonomous_intake": intake_payload}},
+        )
+        if workspace_repo:
+            valid_remote_integrations = [name for name in valid_remote_integrations if name != "github"]
+
     # Reconcile inbound tickets from remote integrations before creating the new ticket
     # ``--no-sync`` asks for no remote access; only an explicit ``--inbound-sync`` overrides it.
     should_inbound_sync = inbound_sync if inbound_sync is not None else sync is not False
@@ -889,7 +981,9 @@ def ticket_create(
 
     ticket, created = pf.create_ticket_deduplicated(
         **ticket_data, dedupe_key=dedupe_key,
-        dedupe_note=(description or name) if dedupe_key is not None else None,
+        # A workspace retry must leave the original record intact, including
+        # when its stored route conflicts with the requested repository.
+        dedupe_note=(description or name) if dedupe_key is not None and not workspace_repo else None,
     )
     action = "Created" if created else "Reused"
     console.print(f"[green]✓[/green] {action} {ticket.id}: {ticket.name}")
@@ -916,6 +1010,17 @@ def ticket_create(
         target_integrations = list(ticket.integration or [])
         if sync is True and not target_integrations:
             target_integrations = ["markdown"]
+
+    if workspace_repo or (workspace and integration and "github" in integration):
+        # Only the workspace actor may publish this ticket to GitHub. Keep all
+        # integration metadata and pass the other providers to the normal path.
+        if workspace_repo:
+            current = ticket.model_dump(mode="json")
+            if _workspace_pending(pf.store, integration_config, current, workspace_repo):
+                console.print(f"Workspace GitHub reconciliation pending for {ticket.id} ({workspace_repo}).")
+            else:
+                console.print(f"Ticket {ticket.id} retains its local-only policy.")
+        target_integrations = [name for name in target_integrations if name != "github"]
 
     if workspace and not integration:
         if not (ticket.sync or {}).get("workspace_local_only"):
