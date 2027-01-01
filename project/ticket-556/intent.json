@@ -1,0 +1,87 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-556",
+  "summary": "Verify GitHub close sync for archived tickets (PLF-44586)",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-556/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "tests/test_sync_archived_done.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "160a98eca3b906af92494e3df7e1eb54d214826a",
+    "targetBranch": "main",
+    "outcome": "Confirm that the GitHub outbound sync closes a mapped issue after completion and archival, skips unlinked history and keeps previews free of writes.",
+    "nonGoals": [
+      "Change production code or the existing sync workflow.",
+      "Claim that the preview already identifies the intended close.",
+      "Write to a live provider."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Use the real Planfile SDK, sprint storage, CLI dispatcher and GitHub adapter. Replace the provider calls with an in-memory issue and inspect the updates.",
+      "components": [
+        {
+          "name": "github-sync",
+          "paths": [
+            "tests/test_sync_archived_done.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the test-only pull request through independent review."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_sync_archived_done.py"
+        ],
+        "evidence": "project/ticket-556/README.md"
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_sync_archived_done.py"
+        ],
+        "evidence": "project/ticket-556/README.md"
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python -m pytest -q tests/test_sync_archived_done.py"
+        ],
+        "evidence": "project/ticket-556/README.md"
+      }
+    ]
+  }
+}
