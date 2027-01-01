@@ -1,0 +1,105 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-564",
+  "summary": "Report ready tickets that the admission gate refuses",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-564/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/groups/ticket/__init__.py",
+    "planfile/cli/groups/ticket/intake_report.py",
+    "planfile/core/intake_report.py",
+    "tests/test_intake_report.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "e168295d76625130fcf149748a48bc39216d4cfa",
+    "targetBranch": "main",
+    "outcome": "The owner gets a list and drafts instead of a queue that stops after the upgrade.",
+    "nonGoals": [
+      "Giving or suggesting a consent",
+      "Writing intake documents to tickets",
+      "Changing the admission gate"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 4,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Reuse the gate itself for the verdict, and take draft values only from explicit ticket fields, labels and marked criteria. Paths that prose mentions are shown as a hint.",
+      "components": [
+        {
+          "name": "intake-report",
+          "paths": [
+            "planfile/core/intake_report.py",
+            "tests/test_intake_report.py"
+          ]
+        },
+        {
+          "name": "ticket-cli",
+          "paths": [
+            "planfile/cli/groups/ticket/intake_report.py",
+            "planfile/cli/groups/ticket/__init__.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest tests/test_intake_report.py"
+        ],
+        "evidence": "planfile ticket intake-report lists the open ready tickets that the gate refuses, with the missing fields of each, from a store or from an exported JSON file, and changes no ticket."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest tests/test_intake_report.py"
+        ],
+        "evidence": "The report groups the tickets by whether their text contains criteria and paths."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python -m pytest tests/test_intake_report.py"
+        ],
+        "evidence": "With --drafts DIR it writes one private draft per ticket outside the store; values that are missing, contradictory or only mentioned in prose stay missing, and existing drafts are kept."
+      },
+      {
+        "criterion": "AC-04",
+        "commands": [
+          "python -m pytest tests/test_intake_report.py"
+        ],
+        "evidence": "A draft never contains a valid consent."
+      }
+    ]
+  }
+}
