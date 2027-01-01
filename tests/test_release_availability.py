@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -176,3 +177,28 @@ def test_workspace_help_without_optional_policy(monkeypatch, capsys):
         main()
     assert result.value.code == 0
     assert "--apply" in capsys.readouterr().out
+
+
+def test_version_lookup_does_not_read_other_packages(tmp_path, monkeypatch) -> None:
+    import importlib.metadata
+
+    from planfile.version_identity import _matched_distribution_version
+
+    for name, version in (("planfile", "9.9.1"), ("unrelated", "1.0")):
+        (tmp_path / name).mkdir()
+        dist_info = tmp_path / f"{name}-{version}.dist-info"
+        dist_info.mkdir()
+        (dist_info / "METADATA").write_text(
+            f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n", encoding="utf-8"
+        )
+    monkeypatch.setattr(sys, "path", [str(tmp_path)])
+    read = []
+    original = importlib.metadata.PathDistribution.read_text
+
+    def recorded(self, filename):
+        read.append(self._path.name)
+        return original(self, filename)
+
+    monkeypatch.setattr(importlib.metadata.PathDistribution, "read_text", recorded)
+    assert _matched_distribution_version(tmp_path / "planfile") == "9.9.1"
+    assert set(read) == {"planfile-9.9.1.dist-info"}
