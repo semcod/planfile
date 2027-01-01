@@ -15,7 +15,7 @@ Atlas r6.69 P0-B: [native ticket admission qualification](analysis/atlas-r669-p0
 
 Atlas r6.69 readback: [base, P0-B, P1 and UR-01](analysis/atlas-r669-readback.md) ([JSON](analysis/atlas-r669-readback.json)).
 
-Central API upgrade to 0.1.140: [rehearsal on a copy, with measurements](analysis/central-api-upgrade-rehearsal-0140.md).
+Central API upgrade to 0.1.140: [rehearsal on a copy, with measurements](analysis/central-api-upgrade-rehearsal-0140.md) and [rollout plan](refactoring/central-api-0140-rollout.md).
 
 Atlas r6.69 F1–F4: [admission gate, installed versions, rollback and disk](analysis/atlas-r669-f1-f4-readback.md) ([JSON](analysis/atlas-r669-f1-f4-readback.json)).
 
