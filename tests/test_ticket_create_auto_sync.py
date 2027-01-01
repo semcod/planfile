@@ -157,3 +157,27 @@ class TestTicketCreateAutoSync:
         with patch("planfile.cli.groups.ticket.commands._auto_sync"):
             explicit = CliRunner().invoke(ticket_cli, ["ticket", "create", "Explicit unverified", "--sync"])
         assert explicit.exit_code == 1
+
+
+@pytest.mark.parametrize(
+    ("flags", "reads_remote"),
+    [
+        ([], True),
+        (["--no-sync"], False),
+        (["--no-sync", "--inbound-sync"], True),
+        (["--no-inbound-sync"], False),
+    ],
+)
+def test_no_sync_does_not_import_issues(ticket_cli, initialized_repo, flags, reads_remote):
+    (initialized_repo / ".planfile" / "github.planfile.yaml").write_text(
+        "integrations:\n  github:\n    repo: owner/repo\n"
+    )
+    commands = "planfile.cli.groups.ticket.commands"
+    with (
+        patch(f"{commands}._auto_sync"),
+        patch(f"{commands}._inbound_sync_before_create") as inbound,
+    ):
+        result = CliRunner().invoke(ticket_cli, ["ticket", "create", "Offline", *flags])
+    assert result.exit_code == 0, result.output
+    assert "Created PLF-001: Offline" in result.output
+    assert inbound.called is reads_remote

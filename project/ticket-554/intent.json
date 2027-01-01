@@ -1,0 +1,75 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-554",
+  "summary": "Create a ticket with --no-sync without reading GitHub",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-554/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/cli/groups/ticket/commands.py",
+    "tests/test_ticket_create_auto_sync.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "509b956b8eee85a7c59dd4efb37aaec8cd8366d5",
+    "outcome": "A ticket created with --no-sync makes no request to the issue tracker.",
+    "nonGoals": [
+      "Change the default import before create"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 15,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "The default of the inbound import follows --no-sync.",
+      "components": [
+        {
+          "name": "ticket-cli",
+          "paths": [
+            "planfile/cli/groups/ticket/commands.py",
+            "tests/test_ticket_create_auto_sync.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "ticket create --no-sync no longer imports issues"
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_ticket_create_auto_sync.py"
+        ],
+        "evidence": "With --no-sync, ticket create does not import issues; an explicit --inbound-sync still does, and the default does not change."
+      }
+    ]
+  }
+}
