@@ -198,6 +198,7 @@ def _preview_ticket_create(
     integration: list[str] | None,
     sync: bool | None,
     dedupe_key: str | None,
+    files: list[str] | None = None,
 ) -> None:
     from planfile import Planfile
     from planfile.core.store import PlanfileStore
@@ -260,6 +261,8 @@ def _preview_ticket_create(
             f"[cyan]--dry-run[/cyan]: Would create {preview_id}: {name} "
             f"(sprint={sprint}, integrations={route_text}; no local or remote changes made)."
         )
+        if files:
+            console.print("Files", json.dumps(files), markup=False, highlight=False, soft_wrap=True)
     if (
         sync is not False
         and "github" not in valid_remote_integrations
@@ -636,6 +639,29 @@ def _parse_autonomous_intake_options(
     return intake, executor_payload
 
 
+def _intake_creation_files(intake: dict | None, files: list[str]) -> list[str]:
+    """Project the declared scope once, keeping the consent document intact."""
+    if intake is None or "scope" not in intake:
+        return files
+
+    from planfile.autonomous_intake_rules import classify_scope_path
+
+    scope = intake["scope"]
+    paths = scope.get("allowedPaths") if isinstance(scope, dict) else scope
+    if not isinstance(paths, list) or not paths or any(classify_scope_path(p) for p in paths):
+        raise typer.BadParameter(
+            "Declare bounded paths in scope.allowedPaths and pass one --files argument per path.",
+            param_hint="--autonomous-intake",
+        )
+    # Commas are legal filename characters. Only the exact declared names match.
+    if files and set(files) != set(paths):
+        raise typer.BadParameter(
+            "Pass one --files argument per path, matching scope.allowedPaths exactly.",
+            param_hint="--files",
+        )
+    return list(dict.fromkeys(paths))
+
+
 def _print_autonomous_admission(ticket) -> None:
     outputs = getattr(ticket, "outputs", None)
     record = getattr(outputs, "autonomous_admission", None) if outputs is not None else None
@@ -670,7 +696,7 @@ def ticket_create(
     label: list[str] | None = typer.Option(None, "-l", "--label"),
     description: str = typer.Option("", "-d", "--description"),
     files: list[str] | None = typer.Option(
-        None, "--files", help="File(s) associated with this ticket"
+        None, "--files", help="File associated with this ticket. Repeat once per path."
     ),
     criteria: list[str] | None = typer.Option(
         None, "-c", "--criteria", help="Success/acceptance criteria (repeatable)"
@@ -736,18 +762,6 @@ def ticket_create(
             "[dim]Fill in real values (finding key, failing line, command) or pass --force to override.[/dim]"
         )
         raise typer.Exit(2)
-    is_dry_run = bool(dry_run.default if hasattr(dry_run, "default") else dry_run)
-    if is_dry_run:
-        _preview_ticket_create(
-            name=name,
-            sprint=sprint,
-            labels=list(label) if label else [],
-            integration=list(integration) if integration else None,
-            sync=sync.default if hasattr(sync, "default") else sync,
-            dedupe_key=dedupe_key,
-        )
-        return
-    pf = Planfile.auto_discover()
     criteria_list = list(_unwrap_opt(criteria) or [])
     files_list = list(_unwrap_opt(files) or [])
     intake_payload, executor_payload = _parse_autonomous_intake_options(
@@ -760,6 +774,20 @@ def ticket_create(
         description=description,
         name=name,
     )
+    files_list = _intake_creation_files(intake_payload, files_list)
+    is_dry_run = bool(dry_run.default if hasattr(dry_run, "default") else dry_run)
+    if is_dry_run:
+        _preview_ticket_create(
+            name=name,
+            sprint=sprint,
+            labels=list(label) if label else [],
+            integration=list(integration) if integration else None,
+            sync=sync.default if hasattr(sync, "default") else sync,
+            dedupe_key=dedupe_key,
+            files=files_list if intake_payload is not None else None,
+        )
+        return
+    pf = Planfile.auto_discover()
     ticket_data = {
         "name": name,
         "priority": priority,
