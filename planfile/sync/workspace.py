@@ -30,6 +30,21 @@ from planfile.sync.workspace_github import GitHub, Mismatch, checked, view
 
 TERMINAL = {"done", "canceled"}
 ACTIVE = {"open", "in_progress", "blocked", "review"}
+TRANSIENT_ALERTS = frozenset({"retry_busy", "deferred_budget"})
+HELD_ALERTS = frozenset({"hold_transition", "hold_conflict"})
+
+
+def classify_alerts(alerts: dict[str, str]) -> dict[str, dict[str, str]]:
+    """Group alerts into transient, held, and hard buckets without dropping any key."""
+    grouped: dict[str, dict[str, str]] = {"transient": {}, "held": {}, "hard": {}}
+    for key, code in alerts.items():
+        if code in TRANSIENT_ALERTS:
+            grouped["transient"][key] = code
+        elif code in HELD_ALERTS:
+            grouped["held"][key] = code
+        else:
+            grouped["hard"][key] = code
+    return grouped
 
 
 def excluded(row):
@@ -669,6 +684,7 @@ class Workspace:
         return {
             "counts": dict(self.counts),
             "alerts": self.alerts,
+            "alert_classes": classify_alerts(self.alerts),
             "tickets": len(rows),
             "issues": len(remote),
             "repositories": len(self.provider.valid),
@@ -725,6 +741,7 @@ def main():
             report = {"alerts": {args.reconcile_create or "workspace": str(exc)}}
         except Exception as exc:
             report = {"alerts": {"workspace": type(exc).__name__}}
+        report.setdefault("alert_classes", classify_alerts(report["alerts"]))
         report["heartbeat"] = int(time.time())
         if args.apply and not args.reconcile_create:
             _atomic_write_text(folder / "workspace-status.json", json.dumps(report, indent=2))
