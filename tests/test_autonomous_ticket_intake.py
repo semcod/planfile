@@ -310,6 +310,122 @@ def test_concurrent_retries_remain_idempotent(store_env) -> None:
     assert final.outputs.autonomous_admission["notice_count"] == 0
 
 
+@pytest.fixture()
+def intake_cli(store_env, monkeypatch):
+    from planfile.cli.groups.ticket import commands
+
+    repo, pf = store_env
+    monkeypatch.chdir(repo)
+    app = typer.Typer()
+    register_ticket_commands(app)
+    sync = Mock()
+    monkeypatch.setattr(commands, "_auto_sync", sync)
+    monkeypatch.setattr(commands, "_inbound_sync_before_create", Mock(side_effect=AssertionError))
+
+    def create(*flags, document=None):
+        args = ["ticket", "create", "Bounded CLI work", "--integration", "github", "--sync"]
+        if document is not None:
+            args += ["--autonomous-intake", json.dumps(document)]
+        return CliRunner().invoke(app, [*args, *flags])
+
+    return pf, create, sync
+
+
+@pytest.mark.parametrize("as_list", [False, True])
+@pytest.mark.parametrize("supply_flags", [False, True])
+def test_intake_create_preserves_exact_paths_once(intake_cli, supply_flags, as_list):
+    pf, create, sync = intake_cli
+    paths = ["A.py", "a.py", "with,comma.py", "pkg/[x].py"]
+    declared = [*paths, paths[0]]
+    scope = declared if as_list else {"allowedPaths": declared, "forbiddenPaths": ["docs/**"]}
+    document = _valid_intake(scope=scope)
+    flags = [x for path in reversed(declared) for x in ("--files", path)] if supply_flags else []
+
+    preview = create(*flags, "--dry-run", document=document)
+    assert preview.exit_code == 0, preview.output
+    assert "integrations=github" in preview.output
+    sync.assert_not_called()
+    actual = create(*flags, document=document)
+    assert actual.exit_code == 0, actual.output
+    ticket = pf.get_ticket("PLF-001")
+    assert ticket.files == paths
+    assert json.dumps(ticket.files) in preview.output
+    assert ticket.inputs.autonomous_intake["scope"] == scope
+    assert ticket.outputs.autonomous_admission["admitted"] is True
+    assert ticket.outputs.autonomous_admission["grants_dispatch_authority"] is False
+    assert ticket.integration == ["github"]
+    sync.assert_called_once()
+    assert sync.call_args.args[1] == ["github"]
+
+
+@pytest.mark.parametrize("preview", [False, True])
+@pytest.mark.parametrize(
+    ("paths", "files"),
+    [
+        (["a.py", "b.py"], ["a.py,b.py"]),
+        (["a.py"], ["A.py"]),
+        (["a.py"], ["a.py", "b.py"]),
+        (["a.py", "b.py"], ["b.py"]),
+        (["a.py"], [""]),
+        (["a.py"], ["a.py", "../other"]),
+        (["a.py"], ["a.py", "a.py,b.py"]),
+        ([], []),
+        (None, ["a.py"]),
+        ("a.py", []),
+        ([" "], []),
+        ([["nested.py"]], []),
+        (["../other"], []),
+        (["**"], []),
+    ],
+)
+def test_intake_invalid_paths_stop_before_discovery_or_sync(
+    intake_cli, monkeypatch, paths, files, preview
+):
+    _, create, sync = intake_cli
+    discover = Mock(side_effect=AssertionError("store discovery must follow path checks"))
+    monkeypatch.setattr(Planfile, "auto_discover", discover)
+    flags = [x for path in files for x in ("--files", path)]
+    if preview:
+        flags.append("--dry-run")
+    result = create(
+        *flags, "--dedupe-key", "existing", document=_valid_intake(scope={"allowedPaths": paths})
+    )
+    discover.assert_not_called()
+    sync.assert_not_called()
+    assert result.exit_code == 2, result.output
+    assert "one --files" in result.output
+
+
+def test_intake_rejects_mismatch_without_mutating_existing_ticket(intake_cli):
+    pf, create, sync = intake_cli
+    document = _valid_intake(scope={"allowedPaths": ["a.py", "b.py"]})
+    key = ["--dedupe-key", "existing"]
+    initial = create(*key, "--files", "a.py", "--files", "b.py", document=document)
+    assert initial.exit_code == 0, initial.output
+    original = pf.get_ticket("PLF-001").model_dump()
+    sync.reset_mock()
+    denied = create(*key, "--files", "a.py,b.py", document=document)
+    assert denied.exit_code == 2
+    assert pf.get_ticket("PLF-001").model_dump() == original
+    sync.assert_not_called()
+
+
+def test_intake_does_not_infer_consent_or_change_human_files(intake_cli):
+    pf, create, _ = intake_cli
+    document = _valid_intake(scope={"allowedPaths": ["a,b"]})
+    del document["consent"]
+    incomplete = create(document=document)
+    assert incomplete.exit_code == 0, incomplete.output
+    ticket = pf.get_ticket("PLF-001")
+    assert ticket.files == ["a,b"]
+    assert ticket.outputs.autonomous_admission["admitted"] is False
+    assert "MISSING_CONSENT" in ticket.outputs.autonomous_admission["reasons"]
+
+    human = create("--files", "A,B", "--files", "a.py")
+    assert human.exit_code == 0, human.output
+    assert pf.get_ticket("PLF-002").files == ["A,B", "a.py"]
+
+
 def test_cli_create_incomplete_and_correct_same_id(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("CURRENT_GOAL", raising=False)
