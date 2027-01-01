@@ -39,6 +39,37 @@ TERMINAL = {"done", "canceled"}
 ACTIVE = {"open", "in_progress", "blocked", "review"}
 TRANSIENT_ALERTS = frozenset({"retry_busy", "deferred_budget", "local_changed", "rate_limited"})
 HELD_ALERTS = frozenset({"hold_transition", "hold_conflict"})
+MAX_RETRY_SECONDS = 3600
+SKIP_FIELDS = {"terminal_skip", "checked_at"}
+
+
+def _error_only(job):
+    return (
+        job.keys() == {"error", "since", "attempts", "due"}
+        and isinstance(job["error"], str)
+        and bool(job["error"])
+        and all(type(job[key]) is int and job[key] >= 0 for key in ("since", "attempts", "due"))
+    )
+
+
+def _fresh_skip(job, key):
+    # Reuse a negative search for at most one maximum retry interval.
+    observed = job.get("checked_at")
+    return (
+        key is not None
+        and job.get("terminal_skip") == key
+        and type(observed) is int
+        and 0 <= time.time() - observed < MAX_RETRY_SECONDS
+    )
+
+
+def _busy(row):
+    execution = row.get("execution") or {}
+    return bool(
+        execution.get("lease_expires_at")
+        or execution.get("assigned_to")
+        or execution.get("state") in {"claimed", "running"}
+    )
 
 
 def classify_alerts(alerts: dict[str, str]) -> dict[str, dict[str, str]]:
@@ -209,6 +240,18 @@ class Journal:
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO jobs VALUES (?,?)", (key, json.dumps(data)))
 
+    def replace_if_current(self, ticket, before, after):
+        """Don't replace newer recovery or binding evidence, even on an error path."""
+        with self.db:
+            if before != after:
+                self.db.execute("BEGIN IMMEDIATE")
+            row = self.db.execute("SELECT data FROM jobs WHERE ticket=?", (ticket,)).fetchone()
+            if not row or json.loads(row[0]) != before:
+                return False
+            if before != after:
+                self.db.execute("UPDATE jobs SET data=? WHERE ticket=?", (json.dumps(after), ticket))
+            return True
+
     def reconciliation(self, ticket, revision, before, event, after):
         """One locked CAS for the audit record and the job transition."""
         with self.db:
@@ -250,9 +293,13 @@ class Workspace:
         self.alerts = {}
         self.budget = config.get("limit", 8)
 
-    def save(self, t, data):
+    def save(self, t, data, *, expected=None):
         if self.apply:
-            self.journal.save(t, data)
+            if expected is None:
+                self.journal.save(t, data)
+            elif not self.journal.replace_if_current(t, expected, data):
+                self.alerts[t] = "journal_changed"
+                return
             self.jobs[t] = data
 
     def rows(self):
@@ -313,17 +360,19 @@ class Workspace:
     def fail(self, t, job, code):
         now = int(time.time())
         count = job.get("attempts", 0) + 1
+        self.alerts[t] = code
+        observed = job.keys() == SKIP_FIELDS
         self.save(
             t,
             {
-                **job,
+                **({} if observed else job),
                 "error": code,
                 "since": job.get("since", now),
                 "attempts": count,
-                "due": now + min(3600, 30 * 2 ** min(count, 7)),
+                "due": now + min(MAX_RETRY_SECONDS, 30 * 2 ** min(count, 7)),
             },
+            expected=job if observed or _error_only(job) else None,
         )
-        self.alerts[t] = code
 
     def _pending_create(self, ticket):
         job = self.jobs.get(ticket, {})
@@ -496,6 +545,26 @@ class Workspace:
                 return candidate
         return None
 
+    def _skip_key(self, t, row, repo, marker, job):
+        """Bind absence to the exact local snapshot and enrolled repository."""
+        if row["status"] not in TERMINAL or not (_error_only(job) or job.keys() == SKIP_FIELDS):
+            return None
+        checked(t not in self.config.get("bindings", {}), "changed_binding")
+        checked(route(row, self.config) == (repo, None), "local_changed")
+        checked(self.config["store"] == self.identity, "store")
+        pin = self.config["repositories"][repo]
+        subject = [marker, self.config.get("account"), pin, row]
+        return hashlib.sha256(json.dumps(subject, sort_keys=True).encode()).hexdigest()
+
+    def _record_skip(self, t, row, repo, marker, job, key, reuse):
+        self.current(t, row)
+        checked(repo in self.provider.valid, "provider_identity")
+        checked(self._skip_key(t, row, repo, marker, job) == key, "local_changed")
+        # Never renew on replay. Keep the job so the next run still considers
+        # an archived row, including a new binding or a changed route.
+        after = job if reuse else {"terminal_skip": key, "checked_at": int(time.time())}
+        self.save(t, after, expected=job)
+
     def step(self, t, row, repo, n, remote, shared):
         job = self.jobs.get(t, {})
         if job.get("due", 0) > time.time():
@@ -516,12 +585,21 @@ class Workspace:
         checked(repo in self.provider.valid, "provider_identity")
         marker = f"<!-- planfile:deduplication-key={repo}:{self.identity}:{t} -->"
         pending = job.get("pending", False)
-        if not n and self.apply and self.budget <= 0:
-            self.fail(t, job, "deferred_budget")
-            return
-        if not n and self.apply and self.budget > 0:
-            remote = self.provider.find(repo, marker)
-            if remote:
+        busy = _busy(row)
+        skip_key = None
+        if self.apply and not (n or pending or shared or busy):
+            skip_key = self._skip_key(t, row, repo, marker, job)
+        reuse = _fresh_skip(job, skip_key)
+        if not n and self.apply and not reuse:
+            if self.budget <= 0:
+                self.fail(t, job, "deferred_budget")
+                return
+            # A matching title with an edited marker is not a negative result.
+            if skip_key:
+                remote = self.provider.find(repo, marker, ticket=t)
+            else:
+                remote = self.provider.find(repo, marker)
+            if remote is not None:
                 checked(pending and job.get("n") in (None, remote["number"]), "unclaimed_marker")
         if pending and n:
             checked(job.get("n") == n and remote and remote["state"] == "open", "pending_binding")
@@ -544,12 +622,6 @@ class Workspace:
             checked(remote["url"] == link(repo, n or remote["number"])["url"], "wrong_url")
             checked(not previous or previous["node"] == remote["node"], "node_changed")
         local = [row["status"], row["priority"]]
-        execution = row.get("execution") or {}
-        busy = bool(
-            execution.get("lease_expires_at")
-            or execution.get("assigned_to")
-            or execution.get("state") in {"claimed", "running"}
-        )
         managed = job.get("managed", False)
         # Older URIReactor policies keep their original conflict behavior.
         evidence = {}
@@ -602,6 +674,10 @@ class Workspace:
         self.counts[action] += 1
         if action.startswith(("hold_", "retry_")):
             self.fail(t, job, action)
+            return
+        if skip_key:
+            checked(action == "skip" and remote is None, "unexpected_terminal_action")
+            self._record_skip(t, row, repo, marker, job, skip_key, reuse)
             return
         if action == "observe":
             if evidence and self.apply:

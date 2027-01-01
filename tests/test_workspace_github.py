@@ -64,7 +64,17 @@ class Transport:
 
 
 @pytest.fixture()
-def env(tmp_path, monkeypatch):
+def open_journal(tmp_path, request):
+    def open_connection():
+        journal = Journal(tmp_path / "journal.sqlite3")
+        request.addfinalizer(journal.db.close)
+        return journal
+
+    return open_connection
+
+
+@pytest.fixture()
+def env(tmp_path, monkeypatch, open_journal):
     monkeypatch.chdir(tmp_path)
     store = Store(tmp_path)
     (store.base_dir / "sync").mkdir(parents=True, exist_ok=True)
@@ -75,7 +85,7 @@ def env(tmp_path, monkeypatch):
         "store": SyncState(store.base_dir, "github", repository=REPO).store_identity,
         "repositories": {REPO: {"id": 1, "private": True}, PUBLIC: {"id": 2, "private": False}},
     }
-    return store, cfg, Transport(), Journal(tmp_path / "journal.sqlite3")
+    return store, cfg, Transport(), open_journal()
 
 
 def run(env, actions=None, apply=True):
@@ -1006,3 +1016,237 @@ def test_workspace_run_propagates_rate_limited_from_attempt_and_intake(env):
     worker2.intake = Mock(side_effect=RateLimited(retry_after_seconds=15))
     with pytest.raises(RateLimited):
         worker2.run()
+
+
+def _failed_terminal(env, status="done", **fields):
+    store, _, provider, journal = env
+    t = create(store, status=status, **fields).id
+    journal.save(t, {"error": "retry_busy", "since": 10, "attempts": 6, "due": 12})
+    provider.find = Mock(wraps=provider.find)
+    return t
+
+
+@pytest.mark.parametrize("status", ["done", "canceled"])
+def test_terminal_skip_survives_restart_without_a_permanent_negative(env, status, open_journal):
+    store, cfg, provider, journal = env
+    t = _failed_terminal(env, status)
+    before = journal.read()[t]
+    assert run(env, ["skip"], apply=False)["counts"] == {"skip": 1}
+    assert journal.read()[t] == before
+    provider.find.assert_not_called()
+    original = store.get_ticket(t)
+    first = run(env, ["skip"])
+    assert first["counts"] == {"skip": 1}
+    assert not first["alerts"]
+    observed = journal.read()[t]
+    assert "error" not in observed and "private text" not in str(observed)
+    provider.find.assert_called_once_with(
+        REPO, f"<!-- planfile:deduplication-key={REPO}:{cfg['store']}:{t} -->", ticket=t
+    )
+    restarted = (Store(store.project_dir), cfg, provider, open_journal())
+    assert not run(restarted, ["skip"])["alerts"]
+    assert provider.find.call_count == 1
+    assert journal.read()[t] == observed
+    journal.save(t, {**observed, "checked_at": 1})
+    assert not run(restarted, ["skip"])["alerts"]
+    assert provider.find.call_count == 2
+    assert store.get_ticket(t) == original and not provider.calls
+
+
+@pytest.mark.parametrize("change", ["priority", "route", "pin", "account", "correction"])
+def test_terminal_skip_cannot_hide_changes(env, change):
+    store, cfg, provider, journal = env
+    t = _failed_terminal(env)
+    assert not run(env, ["skip"])["alerts"]
+    if change == "pin":
+        cfg["repositories"][REPO]["id"] += 1
+    elif change == "account":
+        cfg["account"] = 100
+    else:
+        store.update_ticket(
+            t,
+            **{
+                "priority": {"priority": "high"},
+                "route": {"labels": ["repo:" + PUBLIC]},
+                "correction": {"status": "canceled"},
+            }[change],
+        )
+    provider.find.side_effect = Mismatch("incomplete_search")
+    result = run(env, [])
+    assert result["alert_classes"]["hard"] == {t: "incomplete_search"}
+    assert provider.find.call_count == 2
+    assert provider.find.call_args.args[0] == (PUBLIC if change == "route" else REPO)
+    assert journal.read()[t]["attempts"] == 1
+    assert not provider.calls
+
+
+@pytest.mark.parametrize("issue", ["external_id", "identity", "pinned", "shared", "pending"])
+def test_terminal_skip_preserves_conflicting_or_bound_work(env, issue):
+    store, cfg, provider, journal = env
+    t = _failed_terminal(env)
+    assert not run(env, ["skip"])["alerts"]
+    if issue == "external_id":
+        store.update_ticket(t, external_id="41")
+        code = "unresolved_external_id"
+    elif issue == "identity":
+        provider.valid = {PUBLIC}
+        code = "provider_identity"
+    elif issue == "pinned":
+        cfg["bindings"] = {t: link(REPO, 41)["key"]}
+        code = "changed_binding"
+    elif issue == "shared":
+        provider.create(REPO, {"title": "a", "body": "b"})
+        store.update_ticket(t, sync={"github": link(REPO, 1)})
+        create(store, sync={"github": link(REPO, 1)})
+        code = "hold_shared"
+    else:
+        journal.save(t, {"repo": REPO, "pending": True, "local": ["done", "normal"]})
+        code = "hold_missing"
+    result = run(env)
+    assert result["alerts"][t] == code
+    assert provider.find.call_count == (2 if issue == "pending" else 1)
+    if issue == "pending":
+        assert journal.read()[t]["pending"]
+    assert provider.calls == (["create"] if issue == "shared" else [])
+
+
+@pytest.mark.parametrize("race", ["ticket", "journal", "route", "fallback"])
+def test_terminal_skip_detects_changed_inputs_during_read(env, race, open_journal):
+    store, cfg, provider, journal = env
+    t = _failed_terminal(env)
+    pending = {"repo": REPO, "pending": True, "local": ["done", "normal"]}
+
+    def race_during_search(*args, **kwargs):
+        if race == "ticket":
+            store.update_ticket(t, description="edited")
+        elif race == "journal":
+            open_journal().save(t, pending)
+        elif race == "fallback":
+            cfg["fallback"] = PUBLIC
+        else:
+            cfg["repositories"][REPO]["id"] += 1
+
+    provider.find.side_effect = race_during_search
+    result = run(env, ["skip"])
+    if race == "journal":
+        assert result["alert_classes"]["hard"] == {t: "journal_changed"}
+        assert journal.read()[t] == pending
+    else:
+        assert result["alerts"][t] == "local_changed"
+        assert journal.read()[t]["attempts"] == 7
+    assert not provider.calls
+
+
+def test_terminal_skip_respects_backoff_policy_and_budget(env):
+    store, cfg, provider, journal = env
+    t = _failed_terminal(env)
+    initial = journal.read()[t]
+    journal.save(t, {**initial, "due": 10**12})
+    assert run(env, [])["alerts"][t] == "retry_busy"
+    provider.find.assert_not_called()
+    journal.save(t, initial)
+    assert run(env, ["hold_missing"])["alerts"][t] == "hold_missing"
+    assert journal.read()[t]["attempts"] == 7
+    journal.save(t, {**initial, "error": "deferred_budget"})
+    cfg["limit"] = 1
+    active = create(store)
+    assert not run(env)["alerts"]
+    assert provider.calls == ["create"]
+    assert binding(store.get_ticket(active.id)) == (REPO, 1)
+    cfg["limit"] = 0
+    assert not run(env)["alerts"]
+    assert provider.find.call_count == 3
+    assert "error" not in journal.read()[t]
+
+
+@pytest.mark.parametrize("failure", ["partial", "rate", "timeout", "edited", "marker"])
+def test_terminal_skip_requires_full_negative_search(env, failure):
+    from planfile.sync.workspace_github import RateLimited
+
+    store, _, provider, journal = env
+    t = _failed_terminal(env)
+    initial = journal.read()[t]
+    if failure == "rate":
+        provider.find.side_effect = RateLimited(retry_after_seconds=55)
+        with pytest.raises(RateLimited):
+            run(env, [])
+        assert journal.read()[t] == initial
+        return
+    if failure == "marker":
+        provider.find.return_value = {"number": 7}
+        code = "unclaimed_marker"
+    elif failure == "timeout":
+        provider.find.side_effect = TimeoutError
+        code = "TimeoutError"
+    else:
+        code = "incomplete_search" if failure == "partial" else "possible_edited_issue"
+        provider.find.side_effect = Mismatch(code)
+    assert run(env, [])["alert_classes"]["hard"] == {t: code}
+    job = journal.read()[t]
+    assert job["since"] == 10 and job["attempts"] == 7 and job["due"] > 12
+    assert not provider.calls
+
+
+@pytest.mark.parametrize(
+    "assignment", [{"assigned_to": "peer"}, {"lease_expires_at": "later"}, {"state": "running"}]
+)
+def test_terminal_skip_does_not_settle_a_live_assignment(env, assignment):
+    store, cfg, provider, journal = env
+    t = _failed_terminal(env)
+    before = journal.read()[t]
+    policy = SimpleNamespace(Observation=SimpleNamespace, decide=Mock(return_value="skip"))
+    workspace = Workspace(*env, policy, apply=True)
+    row = {**workspace.rows()[t], "execution": assignment}
+    workspace.step(t, row, REPO, None, None, False)
+    assert policy.decide.call_args.args[0].busy
+    assert journal.read()[t] == before
+    assert not provider.calls
+
+
+def test_terminal_skip_follows_archived_issues_and_never_uses_stale_absence(env):
+    store, cfg, provider, journal = env
+    t = _failed_terminal(env)
+    assert not run(env, ["skip"])["alerts"]
+    assert store.move_ticket(t, "history-2026-12-30")
+    assert not run(env, ["skip"])["alerts"]
+    assert not run(env, ["skip"])["alerts"]
+    assert provider.find.call_count == 2
+
+    # A new issue may appear later. Neither a future timestamp nor an old
+    # observation authorizes treating it as absent or claiming it automatically.
+    observed = journal.read()[t]
+    journal.save(t, {**observed, "checked_at": 10**12})
+    marker = f"<!-- planfile:deduplication-key={REPO}:{cfg['store']}:{t} -->"
+    provider.create(REPO, projection(t, {"status": "done", "priority": "normal"}, marker))
+    assert run(env, [])["alerts"][t] == "unclaimed_marker"
+    assert provider.find.call_count == 3 and provider.calls == ["create"]
+    assert not binding(store.get_ticket(t))[0]
+
+
+def test_terminal_skip_replay_still_consults_policy_and_journal(env):
+    _, _, provider, journal = env
+    t = _failed_terminal(env)
+    assert not run(env, ["skip"])["alerts"]
+    observed = journal.read()[t]
+    assert run(env, ["create"])["alerts"][t] == "unexpected_terminal_action"
+    assert provider.find.call_count == 1 and not provider.calls
+    journal.save(t, observed)
+    pending = {"pending": True, "repo": REPO, "local": ["done", "normal"]}
+
+    def race(observation):
+        journal.save(t, pending)
+        return "skip"
+
+    assert run(env, race)["alerts"][t] == "journal_changed"
+    assert journal.read()[t] == pending
+
+
+def test_terminal_skip_leaves_unrecognized_evidence_intact(env):
+    _, _, provider, journal = env
+    t = _failed_terminal(env)
+    initial = journal.read()[t]
+    for extra in ({"node": "unresolved"}, {"managed": False}, {"remote": None}, {"pending": False}):
+        journal.save(t, {**initial, **extra})
+        assert not run(env, ["skip"])["alerts"]
+        assert journal.read()[t] == {**initial, **extra}
+    assert not provider.calls
