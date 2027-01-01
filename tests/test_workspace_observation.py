@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import io
 import json
 import subprocess
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from planfile.core.store import Store, Ticket
 from planfile.sync.state import SyncState
-from planfile.sync.workspace import link, projection
-from planfile.sync.workspace_github import Mismatch
-from planfile.sync.workspace_observation import marker_for, observe_ticket, observe_tickets
+from planfile.sync.workspace import Journal, link, projection
+from planfile.sync.workspace_github import Mismatch, RateLimited, view
+from planfile.sync.workspace_observation import main, marker_for, observe_ticket, observe_tickets
 
 REPO = "acme/widget"
 REPO_ID = 4242
@@ -193,7 +196,209 @@ class WorkspaceObservationTests(unittest.TestCase):
         res_down = observe_ticket(self.store, self.config, provider, "PLF-13")
         self.assertEqual(res_down["verdict"], "read_unavailable")
         self.assertTrue(res_down["transient"])
+        self.assertEqual(res_down["error_code"], "timeout")
         self.assertNotIn("synthetic-arg-must-not-leak", json.dumps(res_down))
+
+    def test_incomplete_or_wrong_identity_cannot_pass_by_body_alone(self):
+        self._add("PLF-21")
+        original = _make_issue("PLF-21", self.store_id)
+        for delta in (
+            {"number": 8},
+            {"number": True},
+            {"html_url": ""},
+            {"node_id": "", "id": 7},
+            {"node_id": "private text must never appear"},
+            {"state": "completed"},
+            {"state": "open", "state_reason": "completed"},
+            {"repository_url": "https://api.github.com/repos/other/repo"},
+            {"title": None},
+        ):
+            with self.subTest(delta=delta):
+                provider = FakeProvider({(REPO, 7): {**original, **delta}})
+                result = observe_ticket(self.store, self.config, provider, "PLF-21")
+                self.assertFalse(result["in_parity"])
+                self.assertNotIn("private text", json.dumps(result))
+
+    def test_malformed_provider_data_and_errors_are_bounded(self):
+        self._add("PLF-22")
+        secret = "PRIVATE_PAYLOAD" * 1000
+        for bad in (Mismatch(secret), {"body": secret}, {"number": 7, "state": []}):
+            with self.subTest(kind=type(bad).__name__):
+                provider = FakeProvider({(REPO, 7): bad})
+                result = observe_ticket(self.store, self.config, provider, "PLF-22")
+                self.assertFalse(result["in_parity"])
+                self.assertNotIn("PRIVATE_PAYLOAD", json.dumps(result))
+        result = observe_ticket(self.store, self.config, FakeProvider(), secret)
+        self.assertNotIn("PRIVATE_PAYLOAD", json.dumps(result))
+        self.assertLess(len(json.dumps(result)), 1600)
+
+    def test_journal_checks_exact_remote_and_local_baseline(self):
+        self._add("PLF-23")
+        issue = _make_issue("PLF-23", self.store_id)
+        provider = FakeProvider({(REPO, 7): issue})
+        job = {"repo":REPO, "n":7, "node":"NODE_7", "managed":True,
+                   "local":["open", "high"], "remote":view(issue)}
+
+        def observe(jobs):
+            return observe_tickets(self.store, self.config, provider, ["PLF-23"], journal=jobs)["observations"][0]
+
+        good = observe({"PLF-23": job})
+        self.assertTrue(good["journal_verified"])
+        self.assertTrue(good["in_parity"])
+        for changes in (
+            {"node": "NODE_8"}, {"n": 8}, {"repo": "other/repo"}, {"managed": False},
+            {"local": ["open", "normal"]}, {"remote": {**view(issue), "revision": "old"}},
+            {"pending": True}, {"error": "private content"}, {"phase": "dispatched"},
+        ):
+            with self.subTest(changes=changes):
+                res = observe({"PLF-23": {**job, **changes}})
+                self.assertFalse(res["in_parity"])
+                self.assertFalse(res["journal_verified"])
+                self.assertNotIn("private content", json.dumps(res))
+        self.assertEqual(observe({})["error_code"], "missing_journal_entry")
+        for extra in ({**job, "node": "OTHER"}, {**job, "n": 9}):
+            conflict = observe({"PLF-23": job, "PLF-24": extra})
+            self.assertEqual(conflict["verdict"], "duplicate_binding")
+        # A separate job's alert cannot poison an exact check.
+        other = {"error": "retry_busy", "repo": REPO, "n": 9}
+        self.assertTrue(observe({"PLF-23": job, "PLF-24": other})["in_parity"])
+
+    def test_busy_projection_is_transient_and_preserves_retry_time(self):
+        self._add("PLF-25", status="in_progress")
+        old = _make_issue("PLF-25", self.store_id)
+        provider = FakeProvider({(REPO, 7): old})
+        job = {"repo":REPO, "n":7, "node":"NODE_7", "managed":True, "local":["open", "high"],
+                   "remote":view(old), "error":"retry_busy", "due":2000000033}
+        report = observe_tickets(self.store, self.config, provider, ["PLF-25"], journal={"PLF-25": job})
+        result = report["observations"][0]
+        self.assertFalse(result["in_parity"])
+        self.assertTrue(result["transient"])
+        self.assertEqual(result["error_code"], "retry_busy")
+        self.assertEqual(result["retry_at_unix"], job["due"])
+        self.assertEqual(result["drift_kind"], "projection_mismatch")
+
+    def test_terminal_projection_must_also_match_the_pinned_revision(self):
+        self._add("PLF-26", status="done")
+        old = _make_issue("PLF-26", self.store_id, remote_state="closed", state_reason="completed")
+        job = {"repo":REPO, "n":7, "node":"NODE_7", "managed":True,
+                   "local":["done", "high"], "remote":view(old)}
+        for status in ("open", "review"):
+            issue = _make_issue("PLF-26", self.store_id, local_status=status,
+                                remote_state="closed", state_reason="completed")
+            report = observe_tickets(self.store, self.config, FakeProvider({(REPO, 7): issue}),
+                                     ["PLF-26"], journal={"PLF-26": job})
+            self.assertEqual(report["observations"][0]["in_parity"], status == "open")
+
+    def test_limit_stops_account_requests_and_fixes_output_size(self):
+        self._add("PLF-27")
+        self._add("PLF-28", number=8)
+        provider = FakeProvider({(REPO, 7): RateLimited(19, 2000000060)})
+        report = observe_tickets(self.store, self.config, provider, ["PLF-27", "PLF-28"])
+        self.assertEqual(len(provider.calls), 1)
+        self.assertEqual(report["counts"], {"read_unavailable": 2})
+        for item in report["observations"]:
+            self.assertEqual(item["error_code"], "rate_limited")
+            self.assertEqual(item["retry_after_seconds"], 19)
+            self.assertEqual(item["retry_at_unix"], 2000000060)
+        large = observe_tickets(self.store, self.config, provider, ["PLF-27"] * 65)
+        self.assertEqual(large["counts"], {"invalid_ticket": 1})
+        self.assertEqual(len(provider.calls), 1)
+
+    def test_duplicate_marker_precedes_unmanaged_receipt_and_detects_priority_echo(self):
+        self._add("PLF-29")
+        issue = _make_issue("PLF-29", self.store_id)
+        issue["labels"] = [{"name": "priority-normal"}]
+        provider = FakeProvider({(REPO, 7): issue})
+        result = observe_ticket(self.store, self.config, provider, "PLF-29")
+        self.assertEqual(result["drift_kind"], "priority_mismatch")
+        issue["body"] += "\n" + issue["body"]
+        jobs = {"PLF-29": {"managed": False}}
+        result = observe_ticket(self.store, self.config, provider, "PLF-29", journal=jobs)
+        self.assertEqual(result["verdict"], "duplicate_marker")
+        self.assertNotIn(issue["title"], json.dumps(result))
+
+    def test_real_cli_does_not_list_issues_or_overwrite_a_changed_journal(self):
+        self._add("PLF-30")
+        issue = _make_issue("PLF-30", self.store_id)
+        folder = self.store.base_dir / "sync"
+        folder.mkdir(exist_ok=True, parents=True)
+        (folder / "workspace.json").write_text(json.dumps(self.config))
+        db = Journal(folder / "workspace.sqlite3")
+        self.addCleanup(db.db.close)
+        job = {"repo": REPO, "n": 7, "node": "NODE_7", "managed": True,
+               "local": ["open", "high"], "remote": view(issue)}
+        db.save("PLF-30", job)
+        endpoint = f"repositories/{REPO_ID}"
+        pin = {"databaseId": REPO_ID, "nameWithOwner": REPO, "isPrivate": True,
+               "isArchived": False, "viewerPermission": "WRITE", "hasIssuesEnabled": True}
+        calls = []
+
+        def read(path, payload=None):
+            calls.append(path)
+            if path == "graphql":
+                self.assertNotIn("issues(", payload["query"])
+                self.assertNotIn("mutation", payload["query"])
+                return {"data": {"viewer": {"databaseId": 100}, "r0": pin}}
+            self.assertIsNone(payload)
+            if path == "user":
+                return {"id": 100}
+            if path == endpoint:
+                return {"id": REPO_ID, "full_name": REPO, "private": True, "has_issues": True,
+                        "permissions": {"push": True}}
+            self.assertEqual(path, endpoint + "/issues/7")
+            if change:
+                db.save("PLF-30", {**job, "managed": False})
+            return issue
+
+        def invoke():
+            output = io.StringIO()
+            with patch("planfile.sync.workspace_github.api", side_effect=read), redirect_stdout(output):
+                code = main([str(self.root), "PLF-30", "--require-journal"])
+            self.assertNotIn("Private detail", output.getvalue())
+            return code, json.loads(output.getvalue())["observations"][0]
+
+        change = False
+        before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        code, result = invoke()
+        self.assertEqual(code, 0)
+        self.assertTrue(result["journal_verified"])
+        self.assertEqual({p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}, before)
+        self.assertEqual(calls.count(endpoint + "/issues/7"), 1)
+        change = True
+        code, result = invoke()
+        self.assertEqual((code, result["error_code"]), (2, "local_evidence_changed"))
+        self.assertFalse(db.read()["PLF-30"]["managed"])
+
+    def test_strict_cli_fails_closed_before_transport_when_journal_is_missing(self):
+        self._add("PLF-31")
+        folder = self.store.base_dir / "sync"
+        folder.mkdir(exist_ok=True, parents=True)
+        config = folder / "workspace.json"
+        config.write_text(json.dumps(self.config))
+        for value, expected in ((json.dumps(self.config), "missing_journal"), ("SECRET", "invalid_workspace")):
+            config.write_text(value)
+            output = io.StringIO()
+            with patch("planfile.sync.workspace_github.api", side_effect=AssertionError), redirect_stdout(output):
+                self.assertEqual(main(["--require-journal", str(self.root), "PLF-31"]), 2)
+            self.assertNotIn("SECRET", output.getvalue())
+            self.assertEqual(json.loads(output.getvalue())["observations"][0]["error_code"], expected)
+            self.assertFalse((folder / "workspace.sqlite3").exists())
+
+    def test_incomplete_mapping_and_duplicate_local_id_stop_before_network(self):
+        self._add("PLF-32")
+        provider = FakeProvider()
+        row = self.store.load_sprint("current")["tickets"]["PLF-32"]
+        for field in ("key", "url", "id", "repository"):
+            with self.subTest(field=field):
+                partial = {k:v for k,v in link(REPO, 7).items() if k != field}
+                current = {"tickets":{"PLF-32":{**row, "sync":{"github":partial}}}}
+                with patch.object(self.store,"load_sprint",side_effect=[current,{}]):
+                    result = observe_ticket(self.store, self.config, provider, "PLF-32")
+                self.assertEqual(result["verdict"], "invalid_route")
+        with patch.object(self.store, "load_sprint", return_value={"tickets":{"PLF-32":row}}):
+            duplicate = observe_ticket(self.store, self.config, provider, "PLF-32")
+        self.assertEqual(duplicate["error_code"], "duplicate_local_id")
+        self.assertFalse(provider.calls)
 
 
 if __name__ == "__main__":

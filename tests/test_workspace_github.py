@@ -659,3 +659,69 @@ def test_workspace_run_emits_alert_classes_for_hold_conflict(env):
         "held": {t.id: "hold_conflict"},
         "hard": {},
     }
+
+
+def test_read_only_journal_does_not_initialize_or_modify_files(tmp_path):
+    path = tmp_path / "workspace.sqlite3"
+    with pytest.raises(Mismatch, match="missing_journal"):
+        Journal.observe(path)
+    assert not list(tmp_path.iterdir())
+    journal = Journal(path)
+    journal.save("PLF-7", {"n": 7, "node": "NODE_7"})
+    journal.db.close()
+    before = path.read_bytes(), path.stat().st_mtime_ns
+    assert Journal.observe(path) == {"PLF-7": {"n": 7, "node": "NODE_7"}}
+    assert (path.read_bytes(), path.stat().st_mtime_ns) == before
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_transport_preserves_rate_limit_headers_without_disclosing_response(monkeypatch):
+    import subprocess
+
+    from planfile.sync import workspace_github as transport
+
+    def exhausted(cmd, **kwargs):
+        assert "--include" in cmd
+        headers = "HTTP/2.0 429 Too Many Requests\nRetry-After: 65\nX-RateLimit-Reset: 2000000060\n"
+        raise subprocess.CalledProcessError(1, cmd, output=headers + "\nPRIVATE", stderr="PRIVATE")
+
+    monkeypatch.setattr(transport.subprocess, "run", exhausted)
+    with transport.observation_headers(), pytest.raises(transport.RateLimited) as caught:
+        transport.api("user")
+    assert caught.value.retry_after_seconds == 65
+    assert caught.value.retry_at_unix == 2000000060
+    assert "PRIVATE" not in str(caught.value)
+
+
+def test_observation_headers_are_scoped_and_ignore_unrelated_transport_errors(monkeypatch):
+    import subprocess
+
+    from planfile.sync import workspace_github as transport
+
+    def fake(cmd, **kwargs):
+        if "--include" in cmd:
+            if "forbidden" in cmd:
+                raise subprocess.CalledProcessError(
+                    1, cmd, output="HTTP/2 403 Forbidden\nX-RateLimit-Remaining: 93\n\n{}"
+                )
+            return SimpleNamespace(stdout="HTTP/2 200 OK\r\nX-Example: 1\r\n\r\n{\"id\": 4}")
+        return SimpleNamespace(stdout='{"id": 5}')
+
+    monkeypatch.setattr(transport.subprocess, "run", fake)
+    with transport.observation_headers():
+        assert transport.api("user") == {"id": 4}
+        with pytest.raises(subprocess.CalledProcessError):
+            transport.api("forbidden")
+    assert transport.api("user") == {"id": 5}
+
+
+def test_read_only_journal_refuses_active_or_incomplete_storage(tmp_path):
+    path = tmp_path / "workspace.sqlite3"
+    path.write_bytes(b"synthetic malformed database")
+    with pytest.raises(Mismatch, match="journal_unavailable"):
+        Journal.observe(path)
+    sidecar = tmp_path / "workspace.sqlite3-wal"
+    sidecar.touch()
+    with pytest.raises(Mismatch, match="journal_busy"):
+        Journal.observe(path)
+    assert sorted(tmp_path.iterdir()) == [path, sidecar]

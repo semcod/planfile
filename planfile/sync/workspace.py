@@ -126,6 +126,32 @@ def _terminal_projection_matches(ticket, row, marker, repo, n, job, remote):
 
 
 class Journal:
+    @staticmethod
+    def observe(path: Path) -> dict[str, dict]:
+        """Read one existing journal snapshot without schema setup, recovery or file creation."""
+        checked(path.is_file() and not path.is_symlink(), "missing_journal")
+        # A live WAL can require shared-memory writes even on a read-only connection.
+        if any(Path(f"{path}{suffix}").exists() for suffix in ("-wal", "-shm", "-journal")):
+            raise Mismatch("journal_busy")
+        try:
+            db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
+            try:
+                db.execute("PRAGMA query_only=ON")
+                jobs = {}
+                for ticket, raw in db.execute("SELECT ticket, data FROM jobs"):
+                    checked(ticket not in jobs, "duplicate_journal_ticket")
+                    try:
+                        data = json.loads(raw)
+                    except (ValueError, TypeError, RecursionError):
+                        data = None
+                    # An invalid unrelated job must not invalidate an independent check.
+                    jobs[ticket] = data if isinstance(data, dict) else {}
+                return jobs
+            finally:
+                db.close()
+        except sqlite3.Error:
+            raise Mismatch("journal_unavailable") from None
+
     def __init__(self, path):
         self.db = sqlite3.connect(path)
         self.db.execute(

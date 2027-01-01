@@ -6,6 +6,9 @@ import hashlib
 import json
 import re
 import subprocess
+from contextlib import contextmanager
+from contextvars import ContextVar
+from email.utils import parsedate_to_datetime
 
 
 class Mismatch(ValueError):
@@ -17,24 +20,85 @@ def checked(value, reason):
         raise Mismatch(reason)
 
 
+class RateLimited(RuntimeError):
+    """Only expose public retry hints, never the command, headers or response body."""
+
+    def __init__(self, retry_after_seconds=None, retry_at_unix=None):
+        super().__init__("rate_limited")
+        self.retry_after_seconds = retry_after_seconds
+        self.retry_at_unix = retry_at_unix
+
+
+_observing = ContextVar("workspace_observing", default=False)
+
+
+@contextmanager
+def observation_headers():
+    """Request provider feedback only for the read-only CLI."""
+    token = _observing.set(True)
+    try:
+        yield
+    finally:
+        _observing.reset(token)
+
+
+def _observe_response(text):
+    text = (text or "").replace("\r\n", "\n")
+    while text.startswith("HTTP/"):
+        headers, _, text = text.partition("\n\n")
+        lines = headers.splitlines()
+        status = lines[0].split()[1:2]
+        fields = {}
+        for line in lines[1:]:
+            name, _, value = line.partition(":")
+            fields[name.lower()] = value.strip()
+        retry = fields.get("retry-after", "")
+        reset = fields.get("x-ratelimit-reset", "")
+        if status == ["429"] or (
+            status == ["403"] and (retry or fields.get("x-ratelimit-remaining") == "0")
+        ):
+            seconds = int(retry) if re.fullmatch(r"[0-9]{1,10}", retry) else None
+            epoch = int(reset) if re.fullmatch(r"[0-9]{1,12}", reset) else None
+            if retry and seconds is None and len(retry) < 80:
+                try:
+                    when = parsedate_to_datetime(retry)
+                    if when.tzinfo:
+                        epoch = max(epoch or 0, int(when.timestamp()))
+                except (TypeError, ValueError, OverflowError, OSError):
+                    pass
+            raise RateLimited(seconds, epoch)
+    return text
+
+
 def api(path, payload=None):
     command = ["gh", "api", "--hostname", "github.com", path]
     if payload is not None:
         command += ["--method", "POST", "--input", "-"]
-    result = subprocess.run(
-        command,
-        input=json.dumps(payload) if payload else None,
-        text=True,
-        capture_output=True,
-        timeout=40,
-        check=True,
-    )
-    return json.loads(result.stdout)
+    if _observing.get():
+        command.append("--include")
+    try:
+        result = subprocess.run(
+            command,
+            input=json.dumps(payload) if payload else None,
+            text=True,
+            capture_output=True,
+            timeout=40,
+            check=True,
+        )
+    except subprocess.CalledProcessError as exc:
+        if _observing.get():
+            _observe_response(exc.stdout)
+        raise
+    return json.loads(_observe_response(result.stdout) if _observing.get() else result.stdout)
 
 
 def graphql(query, **variables):
     response = api("graphql", {"query": query, "variables": variables})
     if response.get("errors"):
+        if _observing.get() and any(
+            isinstance(e, dict) and e.get("type") == "RATE_LIMITED" for e in response["errors"]
+        ):
+            raise RateLimited()
         raise RuntimeError("incomplete_graphql_response")
     return response["data"]
 
@@ -61,6 +125,30 @@ class GitHub:
         self.valid = set()
         self.owner = config["account"]
         checked(api("user")["id"] == self.owner, "account")
+
+    def verify_observation_repository(self, repo):
+        """Check only the enrollment, without fetching unrelated issue listings."""
+        checked(re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo), "repository")
+        owner, name = repo.split("/")
+        data = graphql(
+            "query{viewer{databaseId} "
+            f'r0:repository(owner:"{owner}",name:"{name}")'
+            "{databaseId nameWithOwner isPrivate isArchived hasIssuesEnabled viewerPermission}}"
+        )
+        checked(data["viewer"]["databaseId"] == self.owner, "viewer")
+        pin = self.config["repositories"][repo]
+        observed = data["r0"]
+        checked(
+            observed
+            and observed["databaseId"] == pin["id"]
+            and observed["nameWithOwner"] == repo
+            and observed["isPrivate"] is pin["private"]
+            and not observed.get("isArchived")
+            and observed["hasIssuesEnabled"]
+            and observed["viewerPermission"] in {"WRITE", "MAINTAIN", "ADMIN"},
+            "repository",
+        )
+        self.valid.add(repo)
 
     def snapshot(self, requests):
         """One coherent read per group. No use of partial data after transport errors."""

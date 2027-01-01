@@ -1,0 +1,90 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-527",
+  "summary": "Verify individual workspace tickets against their exact GitHub issues without changes (PLF-44523)",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-527/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/sync/workspace.py",
+    "planfile/sync/workspace_github.py",
+    "planfile/sync/workspace_observation.py",
+    "tests/test_workspace_github.py",
+    "tests/test_workspace_observation.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "bfa57c6a9711575e10be618e909a171dd9b151c5",
+    "targetBranch": "main",
+    "outcome": "Verify selected workspace tickets against their exact local binding, journal baseline and authenticated GitHub issue. Distinguish machine echoes and retry conditions without disclosing ticket text.",
+    "nonGoals": [
+      "No changes to writeback, issue contents, workspace store records, publication or deployed services.",
+      "No fleet run, implicit recovery, permission changes or mutation of the journal."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 5,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Reuse the independently reviewed observer and account checks. Read only the nominated issues, compare the pinned node and projection with the local journal, and signal stale or ambiguous evidence without changing either side.",
+      "components": [
+        {
+          "name": "workspace-observation",
+          "paths": [
+            "planfile/sync/workspace.py",
+            "planfile/sync/workspace_github.py",
+            "planfile/sync/workspace_observation.py",
+            "tests/test_workspace_github.py",
+            "tests/test_workspace_observation.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Extend the existing observation command with an explicit journal requirement and bounded journal and retry evidence. Preserve the verdict and exit conventions for issue-only reads."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this change through a separately reviewed pull request."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_workspace_observation.py tests/test_workspace_observation_cli.py"
+        ],
+        "evidence": "Exercise exact repository and issue identity, projection, duplicate binding and journal evidence on active and terminal tickets. Include missing, conflicting, busy and malformed inputs with no remote or local writes."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_workspace_github.py tests/test_workspace_tracking.py",
+          "./project/governance-check.sh"
+        ],
+        "evidence": "Verify redaction and bounded retry signals through the authenticated transport. Recheck the requested tickets through a read-only mount and preserve existing sync behavior."
+      }
+    ]
+  }
+}
