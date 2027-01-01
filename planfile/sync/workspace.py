@@ -98,8 +98,26 @@ def projection(ticket, row, marker):
     }
 
 
-def _terminal_projection_matches(ticket, row, marker, repo, n, job, remote):
-    """Prove that only the state of this generated open issue has changed."""
+def _matches_with_managed_description(payload, repo, n, remote, reader):
+    """Accept only an exact trailing managed description block on a terminal issue."""
+    from planfile.sync.github import GitHubBackend
+
+    raw = reader()
+    if view(raw) != remote or raw.get("title") != payload["title"]:
+        return False
+    body = raw.get("body") or ""
+    try:
+        bounds = GitHubBackend._description_bounds(body)
+    except ValueError:
+        return False
+    if bounds is None:
+        return False
+    start, end = bounds
+    return end == len(body) and body[:start] == f"{payload['body']}\n\n"
+
+
+def _terminal_projection_matches(ticket, row, marker, repo, n, job, remote, reader=None):
+    """Prove that only the state (and optional managed description) changed."""
     reason = {"done": "completed", "canceled": "not_planned"}.get(row["status"])
     if not reason or not remote or remote["state"] != reason:
         return False
@@ -122,7 +140,16 @@ def _terminal_projection_matches(ticket, row, marker, repo, n, job, remote):
     original = view(
         {"id": node, "number": n, "url": link(repo, n)["url"], "state": "open", **payload}
     )
-    return job.get("remote") == original and remote == {**original, "state": reason}
+    if job.get("remote") != original:
+        return False
+    expected_remote = {**original, "state": reason}
+    if remote == expected_remote:
+        return True
+    if reader is None or {k: v for k, v in remote.items() if k != "revision"} != {
+        k: v for k, v in expected_remote.items() if k != "revision"
+    }:
+        return False
+    return _matches_with_managed_description(payload, repo, n, remote, reader)
 
 
 class Journal:
@@ -514,7 +541,16 @@ class Workspace:
         if (
             not (shared or pending or busy)
             and hasattr(self.policy.Observation, "terminal_projection_matches")
-            and _terminal_projection_matches(t, row, marker, repo, n, job, remote)
+            and _terminal_projection_matches(
+                t,
+                row,
+                marker,
+                repo,
+                n,
+                job,
+                remote,
+                reader=lambda: self.provider.read(repo, n),
+            )
         ):
             evidence["terminal_projection_matches"] = True
         action = self.policy.decide(
