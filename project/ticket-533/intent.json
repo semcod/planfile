@@ -1,0 +1,90 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-533",
+  "summary": "Exit with an error only for hard workspace sync alerts",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-533/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "docs/workspace-github.md",
+    "planfile/sync/workspace.py",
+    "tests/test_workspace_github.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "15828bab207ac38e9c260f7203ec2851e9f24142",
+    "targetBranch": "main",
+    "outcome": "The scheduled synchronization fails only for synchronization errors.",
+    "nonGoals": [
+      "No change of alerts, classes or hold decisions.",
+      "No deployment of the running package."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "The exit code uses the alert classes from ticket-521; a single operator recovery stays strict.",
+      "components": [
+        {
+          "name": "workspace-sync",
+          "paths": [
+            "planfile/sync/workspace.py",
+            "tests/test_workspace_github.py",
+            "docs/workspace-github.md"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q -o addopts= tests/test_workspace_github.py"
+        ],
+        "evidence": "A scheduled run ends with exit code 2 only when a hard alert is present."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q -o addopts= tests/test_workspace_github.py"
+        ],
+        "evidence": "Every alert stays in the printed report and in the status file."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "python -m pytest -q -o addopts= tests/test_workspace_github.py"
+        ],
+        "evidence": "`--reconcile-create` still ends with exit code 2 for every alert."
+      }
+    ]
+  }
+}

@@ -699,6 +699,37 @@ def test_recovery_cli_isolated_from_scheduled_work(env, monkeypatch, capsys):
     assert workspace.main() == 2
 
 
+@pytest.mark.parametrize(
+    "alerts, code",
+    [
+        ({}, 0),
+        ({"PLF-1": "retry_busy", "PLF-2": "deferred_budget"}, 0),
+        ({"PLF-3": "hold_transition", "PLF-4": "hold_conflict"}, 0),
+        ({"PLF-3": "hold_conflict", "PLF-5": "StoreLockTimeoutError"}, 2),
+        ({"org/repo": "identity_changed"}, 2),
+    ],
+)
+def test_scheduled_sync_fails_only_for_hard_alerts(tmp_path, monkeypatch, capsys, alerts, code):
+    import json
+    import sys
+
+    from planfile.sync import workspace
+
+    monkeypatch.setitem(sys.modules, "urireactor", Mock())
+    folder = tmp_path / ".planfile" / "sync"
+    folder.mkdir(parents=True)
+    (folder / "workspace.json").write_text("{}")
+    (folder / "workspace.json").chmod(0o600)
+    monkeypatch.setattr(workspace, "GitHub", Mock())
+    monkeypatch.setattr(workspace, "Workspace", Mock())
+    workspace.Workspace.return_value.run.return_value = {"alerts": alerts}
+    monkeypatch.setattr(sys, "argv", ["workspace", str(tmp_path), "--apply"])
+    assert workspace.main() == code
+    shown = json.loads(capsys.readouterr().out)
+    assert shown["alerts"] == alerts
+    assert json.loads((folder / "workspace-status.json").read_text())["alerts"] == alerts
+
+
 def test_classify_alerts_partitions_transient_held_and_hard():
     from planfile.sync.workspace import classify_alerts
 
