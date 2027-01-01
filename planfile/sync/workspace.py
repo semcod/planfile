@@ -30,7 +30,7 @@ from planfile.sync.workspace_github import GitHub, Mismatch, checked, view
 
 TERMINAL = {"done", "canceled"}
 ACTIVE = {"open", "in_progress", "blocked", "review"}
-TRANSIENT_ALERTS = frozenset({"retry_busy", "deferred_budget"})
+TRANSIENT_ALERTS = frozenset({"retry_busy", "deferred_budget", "local_changed"})
 HELD_ALERTS = frozenset({"hold_transition", "hold_conflict"})
 
 
@@ -116,9 +116,17 @@ def _matches_with_managed_description(payload, repo, n, remote, reader):
     return end == len(body) and body[:start] == f"{payload['body']}\n\n"
 
 
-def _terminal_projection_matches(ticket, row, marker, repo, n, job, remote, reader=None):
-    """Prove that only the state (and optional managed description) changed."""
+def _terminal_projection_matches(
+    ticket, row, marker, repo, n, job, remote, reader=None, *, still_open=False
+):
+    """Prove that only the state (and optional managed description) changed.
+
+    With ``still_open`` the issue of a finished ticket must still be open, so
+    the managed description is its only permitted difference.
+    """
     reason = {"done": "completed", "canceled": "not_planned"}.get(row["status"])
+    if reason and still_open:
+        reason = "open"
     if not reason or not remote or remote["state"] != reason:
         return False
     old = job.get("local")
@@ -553,6 +561,21 @@ class Workspace:
             )
         ):
             evidence["terminal_projection_matches"] = True
+        remote_changed = bool(previous and previous != remote)
+        if remote_changed and not (shared or pending or busy):
+            # Another synchronization may append its managed description. That is
+            # no edit by a person, so the finished ticket can close its issue.
+            remote_changed = not _terminal_projection_matches(
+                t,
+                row,
+                marker,
+                repo,
+                n,
+                job,
+                remote,
+                reader=lambda: self.provider.read(repo, n),
+                still_open=True,
+            )
         action = self.policy.decide(
             self.policy.Observation(
                 status=row["status"],
@@ -563,7 +586,7 @@ class Workspace:
                 pending_create=pending,
                 previous=bool(previous),
                 local_changed=bool(previous and job["local"] != local),
-                remote_changed=bool(previous and previous != remote),
+                remote_changed=remote_changed,
                 managed=managed or pending,
                 busy=busy,
                 **evidence,

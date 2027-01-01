@@ -296,6 +296,53 @@ def test_terminal_agreement_accepts_trailing_managed_description_section(env):
     assert provider.calls == ["create"]
 
 
+def _with_managed_description(body, suffix=""):
+    return (
+        f"{body}\n\n<!-- planfile:description:start -->\n{body}\n"
+        f"<!-- planfile:description:end -->{suffix}"
+    )
+
+
+@pytest.mark.parametrize("status, reason", [("done", "COMPLETED"), ("canceled", "NOT_PLANNED")])
+def test_finished_ticket_closes_issue_with_appended_managed_description(env, status, reason):
+    store, _, provider, journal = env
+    t = create(store)
+    assert not run(env, ["create"])["alerts"]
+    store.update_ticket(t.id, status=status)
+    item = provider.items[REPO, 1]
+    item["body"] = _with_managed_description(item["body"])
+    body = item["body"]
+    policy = SimpleNamespace(
+        Observation=ProjectionObservation, decide=Mock(return_value="close_remote")
+    )
+    assert not Workspace(*env, policy, apply=True).run()["alerts"]
+    seen = policy.decide.call_args.args[0]
+    assert (seen.local_changed, seen.remote_changed) == (True, False)
+    assert seen.terminal_projection_matches is False
+    assert (item["state"], item["stateReason"], item["body"]) == ("closed", reason, body)
+    assert journal.read()[t.id]["remote"] == view(item)
+
+
+@pytest.mark.parametrize("drift", ["suffix", "title", "unfinished"])
+def test_open_issue_with_another_difference_still_counts_as_changed(env, drift):
+    store, _, provider, _ = env
+    t = create(store)
+    assert not run(env, ["create"])["alerts"]
+    store.update_ticket(t.id, status="review" if drift == "unfinished" else "done")
+    item = provider.items[REPO, 1]
+    item["body"] = _with_managed_description(
+        item["body"], "\nhuman note" if drift == "suffix" else ""
+    )
+    if drift == "title":
+        item["title"] += " edited"
+    policy = SimpleNamespace(
+        Observation=ProjectionObservation, decide=Mock(return_value="hold_conflict")
+    )
+    assert Workspace(*env, policy, apply=True).run()["alerts"] == {t.id: "hold_conflict"}
+    assert policy.decide.call_args.args[0].remote_changed is True
+    assert provider.calls == ["create"]
+
+
 @pytest.mark.parametrize(
     "drift",
     ["prefix_edit", "suffix_edit", "duplicate_markers", "inverted_markers", "title_edit"],
@@ -704,6 +751,7 @@ def test_recovery_cli_isolated_from_scheduled_work(env, monkeypatch, capsys):
     [
         ({}, 0),
         ({"PLF-1": "retry_busy", "PLF-2": "deferred_budget"}, 0),
+        ({"PLF-6": "local_changed"}, 0),
         ({"PLF-3": "hold_transition", "PLF-4": "hold_conflict"}, 0),
         ({"PLF-3": "hold_conflict", "PLF-5": "StoreLockTimeoutError"}, 2),
         ({"org/repo": "identity_changed"}, 2),
