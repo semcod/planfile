@@ -26,11 +26,18 @@ from planfile.core.store import Store, Ticket
 from planfile.sync.completion import LOCAL_COMPLETION_KEY
 from planfile.sync.publication_status import extract_github_issue_binding as binding
 from planfile.sync.state import SyncState
-from planfile.sync.workspace_github import GitHub, Mismatch, checked, view
+from planfile.sync.workspace_github import (
+    GitHub,
+    Mismatch,
+    RateLimited,
+    checked,
+    observation_headers,
+    view,
+)
 
 TERMINAL = {"done", "canceled"}
 ACTIVE = {"open", "in_progress", "blocked", "review"}
-TRANSIENT_ALERTS = frozenset({"retry_busy", "deferred_budget", "local_changed"})
+TRANSIENT_ALERTS = frozenset({"retry_busy", "deferred_budget", "local_changed", "rate_limited"})
 HELD_ALERTS = frozenset({"hold_transition", "hold_conflict"})
 
 
@@ -767,6 +774,8 @@ class Workspace:
                 self.step(
                     t, rows[t], repo, n, remote.get((repo, n)), bool(n and counts[repo, n] > 1)
                 )
+            except RateLimited:
+                raise
             except Exception as exc:
                 self.fail(
                     t,
@@ -786,6 +795,8 @@ class Workspace:
             if not counts[repo, item["number"]]:
                 try:
                     self.intake(repo, item)
+                except RateLimited:
+                    raise
                 except Exception as exc:
                     self.alerts[item["url"]] = type(exc).__name__
         for t in waiting:
@@ -835,17 +846,24 @@ def main():
             if not args.apply and (folder / "workspace.sqlite3").exists():
                 with sqlite3.connect(f"file:{folder}/workspace.sqlite3?mode=ro", uri=True) as db:
                     db.backup(journal.db)
-            worker = Workspace(
-                Store(root), config, GitHub(config), journal, planfile_sync, apply=args.apply
-            )
-            if args.reconcile_create:
-                report = worker.reconcile_create(
-                    args.reconcile_create,
-                    expect=args.expect_revision,
-                    replace_missing=args.replace_missing,
+            with observation_headers():
+                worker = Workspace(
+                    Store(root), config, GitHub(config), journal, planfile_sync, apply=args.apply
                 )
-            else:
-                report = worker.run()
+                if args.reconcile_create:
+                    report = worker.reconcile_create(
+                        args.reconcile_create,
+                        expect=args.expect_revision,
+                        replace_missing=args.replace_missing,
+                    )
+                else:
+                    report = worker.run()
+        except RateLimited as exc:
+            report = {"alerts": {args.reconcile_create or "workspace": "rate_limited"}}
+            if exc.retry_after_seconds is not None:
+                report["retry_after_seconds"] = exc.retry_after_seconds
+            if exc.retry_at_unix is not None:
+                report["retry_at_unix"] = exc.retry_at_unix
         except Mismatch as exc:
             report = {"alerts": {args.reconcile_create or "workspace": str(exc)}}
         except Exception as exc:
