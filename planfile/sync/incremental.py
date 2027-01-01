@@ -6,10 +6,10 @@ import time
 from contextlib import nullcontext
 from types import SimpleNamespace
 
-from planfile.sync.operations import _validate_ticket_binding
+from planfile.sync.operations import _ticket_external_id, _validate_ticket_binding
 from planfile.sync.receipts import latest_ticket_receipts, publish_intent
 from planfile.sync.retry import RetryQueue, drain_retries
-from planfile.sync.state import normalize_repository
+from planfile.sync.state import SyncState, normalize_repository
 
 
 def _has_github_issue_id(payload: dict) -> bool:
@@ -39,6 +39,8 @@ def sync_incremental(pf, *, ticket_ids: list[str] | None = None, repository: str
 
     This is outbound local-content synchronization. Tracker-side drift and
     comments retain their separately authorized reconciliation paths.
+    Finished tickets require a GitHub binding or a receipt for the exact
+    publication before entering this delivery queue.
     """
     if not 1 <= max_tickets <= 100:
         raise ValueError('sync_retry_batch_invalid')
@@ -58,6 +60,8 @@ def sync_incremental(pf, *, ticket_ids: list[str] | None = None, repository: str
     dirty_new, dirty_existing, unchanged = [], [], []
     ready_new, ready_existing = [], []
     pauses = queue.cooldowns()
+    remote_state = SyncState(pf.store.base_dir, 'github', repository)
+    skipped_unbound_terminal = []
     for ident in selected:
         with nullcontext() if dry_run else pf.store.mutation_lock():
             ticket = pf.get_ticket(ident, repair_index=False)
@@ -66,6 +70,20 @@ def sync_incremental(pf, *, ticket_ids: list[str] | None = None, repository: str
             payload = ticket.model_dump(mode='json')
             digest = publish_intent(ident, payload, 'github', repository)['payload_digest']
             job, receipt = jobs.get(ident), receipts.get(ident)
+            is_new = not _has_github_issue_id(payload)
+            if ticket.status in {'done', 'canceled'}:
+                # The integration choice alone does not publish finished history.
+                # Preserve map-only and legacy GitHub links, and exact replays of
+                # a verified publication whose local binding was not persisted.
+                bound = _ticket_external_id(payload, ident, 'github', remote_state)
+                exact_receipt = (
+                    receipt and receipt.get('outcome') == 'succeeded'
+                    and receipt.get('payload_digest') == digest and receipt.get('remote_id')
+                )
+                if not bound and not exact_receipt:
+                    skipped_unbound_terminal.append(ident)
+                    continue
+                is_new = False
             same_job = job is not None and job['payload_digest'] == digest
             # A job already in flight or failed remains dirty until that exact
             # revision is acknowledged. Historical receipts never clear it.
@@ -74,7 +92,6 @@ def sync_incremental(pf, *, ticket_ids: list[str] | None = None, repository: str
                     or job is None and acknowledged):
                 unchanged.append(ident)
                 continue
-            is_new = not _has_github_issue_id(payload)
             (dirty_new if is_new else dirty_existing).append(ident)
             eligible = not job or job['state'] == 'succeeded' or (
                 job['state'] == 'running' and (not same_job or job['lease_until'] <= clock)
@@ -100,4 +117,5 @@ def sync_incremental(pf, *, ticket_ids: list[str] | None = None, repository: str
     else:
         result = {'planned': [], 'succeeded': [], 'failed': [], 'refreshed': []}
     return {**result, 'dirty': dirty, 'unchanged': unchanged,
-            'resume_at': queue.cooldowns().get(repository)}
+            'resume_at': queue.cooldowns().get(repository),
+            'skipped_unbound_terminal': skipped_unbound_terminal}
