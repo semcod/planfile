@@ -145,6 +145,37 @@ def test_conflicting_legacy_identity_echo_is_refused_before_any_mutation(tmp_pat
     assert issue.state == "open" and issue.labels == [] and issue.edits == []
 
 
+def repeated_identity(key="PLF-1", plan="accepted plan", outside="PLF-1"):
+    marker = "<!-- planfile:deduplication-key=owner/repo:1234567890abcdef:{} -->"
+    described = f"{marker.format(key)}\n{plan}"
+    return described, f"{marker.format(outside)}\n\n{START}\n{described}\n{END}\n\nhuman decision  \n"
+
+
+def test_repeated_own_identity_is_removed_and_everything_else_is_kept(tmp_path):
+    described, body = repeated_identity()
+    issue = Issue(body)
+    provider = backend(tmp_path, issue)
+    assert provider.get_ticket("42").description == "accepted plan"
+    for _ in range(3):
+        provider.update_ticket("42", body=described, status="closed")
+
+    assert issue.body == body.replace(described, "accepted plan")
+    assert len([edit for edit in issue.edits if "body" in edit]) == 1
+    assert issue.state == "closed"
+
+
+@pytest.mark.parametrize("described, body", [
+    (repeated_identity(plan="another plan")[0], repeated_identity()[1]),
+    (repeated_identity(key="PLF-2")[0], repeated_identity()[1]),
+    (repeated_identity(key="PLF-2")[0], repeated_identity(key="PLF-2")[1]),
+], ids=["text", "ticket-identity", "section-identity"])
+def test_repeated_identity_with_any_other_difference_is_refused(tmp_path, described, body):
+    issue = Issue(body)
+    with pytest.raises(ValueError, match="description_identity_conflict"):
+        backend(tmp_path, issue).update_ticket("42", body=described, status="closed")
+    assert issue.body == body and issue.edits == []
+
+
 def test_echo_does_not_prevent_later_owned_text_or_human_edits(tmp_path):
     marker = "<!-- planfile:deduplication-key=owner/repo:1234567890abcdef:PLF-1 -->"
     original = f"{marker}\ninitial note"
