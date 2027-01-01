@@ -9,6 +9,7 @@ from planfile import Planfile
 from planfile.sync.outbound import OutboundSyncResult
 from planfile.sync.receipts import publish_intent, record_receipt
 from planfile.sync.retry import RetryQueue, drain_retries
+from planfile.sync.state import SyncState
 
 
 @pytest.fixture(params=['yaml', 'sharded-yaml'])
@@ -91,6 +92,38 @@ def test_batch_is_bounded_and_excludes_unrouted_tickets(context):
     assert len(result['succeeded']) == len(calls) == 1
     assert len(queue.entries()) == len(tickets)
     assert sum(j['state'] == 'pending' for j in queue.entries()) == 2
+
+
+def test_terminal_tickets_require_a_github_binding_or_exact_receipt(context):
+    pf, queue = context
+    historical = pf.create_ticket('Finished locally', integration=['github'], status='done')
+    canceled = pf.create_ticket(
+        'Canceled with unrelated tracker ID', integration=['github'],
+        status='canceled', backend='gitlab', external_id='17',
+    )
+    mapped = pf.create_ticket('Mapped finished ticket', integration=['github'], status='done')
+    bound = pf.create_ticket(
+        'Bound finished ticket', integration=['github'], status='done',
+        sync={'github': {'id': '31', 'repository': 'owner/repo'}},
+    )
+    recoverable = pf.create_ticket('Restore confirmed binding', integration=['github'], status='done')
+    planfile_state = SyncState(pf.store.base_dir, 'github', 'owner/repo')
+    planfile_state.save_sync(ticket_map={mapped.id: '42'})
+    intent = publish_intent(recoverable.id, recoverable.model_dump(mode='json'), 'github', 'owner/repo')
+    record_receipt(pf.store.base_dir, intent, operation='create', outcome='succeeded', remote_id='43')
+    # A pending retry without remote evidence does not authorize creation.
+    queue.enqueue('owner/repo', historical.id, historical.model_dump(mode='json'), now=1)
+
+    wanted = [historical.id, canceled.id, mapped.id, bound.id, recoverable.id]
+    preview = run(pf, ticket_ids=wanted, dry_run=True, max_tickets=5, now=100)
+    assert preview['skipped_unbound_terminal'] == [historical.id, canceled.id]
+    assert set(preview['planned']) == {mapped.id, bound.id, recoverable.id}
+
+    calls = []
+    result = run(pf, ticket_ids=wanted, max_tickets=5, now=100, deliver=success(calls))
+    assert set(result['succeeded']) == set(calls) == {mapped.id, bound.id, recoverable.id}
+    assert queue.entries(historical.id)[0]['state'] == 'pending'
+    assert queue.entries(canceled.id) == []
 
 
 def test_existing_receipt_skips_without_creating_job(context):
