@@ -56,12 +56,22 @@ def due_set(
 @due_app.command("confirm")
 def due_confirm(
     ticket_id: str = _TICKET,
-    at: str = typer.Option(..., "--at", help="When the event happened, e.g. 2027-01-01T15:00:00Z"),
-    reference: str = typer.Option(..., "--ref", help="Where the evidence of the event is"),
+    at: str | None = typer.Option(None, "--at", help="When the event happened, e.g. 2027-01-01T15:00:00Z"),
+    reference: str | None = typer.Option(None, "--ref", help="Where the evidence of the event is"),
+    from_github: bool = typer.Option(False, "--from-github", help="Read the merge time of the awaited pull request"),
     actor: str = _ACTOR,
     as_json: bool = _JSON,
 ) -> None:
-    """Confirm the awaited event. Its time cannot be changed afterwards."""
+    """Confirm the awaited event with --at and --ref, or with --from-github. Its time cannot be changed afterwards."""
+    if from_github:
+        if at is not None or reference is not None:
+            raise typer.BadParameter("use either --from-github or --at with --ref")
+        from planfile.relative_due_github import confirm_merge
+
+        _run(lambda pf: confirm_merge(pf, ticket_id, actor=actor), as_json)
+        return
+    if at is None or reference is None:
+        raise typer.BadParameter("give --at and --ref, or --from-github")
     from planfile.relative_due import confirm_event
 
     _run(lambda pf: confirm_event(pf, ticket_id, at=at, reference=reference, actor=actor), as_json)
