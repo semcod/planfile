@@ -808,7 +808,9 @@ def main():
         if args.apply and not args.reconcile_create:
             _atomic_write_text(folder / "workspace-status.json", json.dumps(report, indent=2))
         print(json.dumps(report))
-        return 2 if report["alerts"] else 0
+        # The timer waits for a busy or held ticket; an operator's single recovery must succeed.
+        failed = report["alerts"] if args.reconcile_create else report["alert_classes"]["hard"]
+        return 2 if failed else 0
 
 
 if __name__ == "__main__":
