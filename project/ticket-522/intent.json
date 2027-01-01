@@ -1,0 +1,74 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-522",
+  "summary": "Make the ticket list source filter match the source tool",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-522/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/core/store_tickets.py",
+    "tests/test_ticket_source_filter.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "b798cafd3cd45f432226cfd92477971e18d23c2e",
+    "targetBranch": "main",
+    "outcome": "planfile ticket list --source TOOL returns the tickets that TOOL created.",
+    "nonGoals": [
+      "Change the stored source record",
+      "Change other ticket filters"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 15,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "The filter compared the whole source record with the tool name, so it never matched. Compare the tool of the record.",
+      "components": [
+        {
+          "name": "ticket-store",
+          "paths": [
+            "planfile/core/store_tickets.py",
+            "tests/test_ticket_source_filter.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_ticket_source_filter.py"
+        ],
+        "evidence": "The store and the command return only the tickets of the named tool; an unknown tool returns none."
+      }
+    ]
+  }
+}
