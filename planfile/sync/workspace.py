@@ -727,6 +727,17 @@ class Workspace:
             self.baseline(t, {"status": "open", "priority": "normal"}, repo, remote, False)
             self.store._create_ticket_unlocked(ticket)
 
+    def waiting(self, tickets):
+        """Due tickets that only lacked a write in an earlier run, longest wait first."""
+        now = time.time()
+        due = [
+            t
+            for t in tickets
+            if self.jobs.get(t, {}).get("error") == "deferred_budget"
+            and self.jobs[t].get("due", 0) <= now
+        ]
+        return sorted(due, key=lambda t: (self.jobs[t].get("since", 0), int(t[4:])))
+
     def run(self):
         rows = self.rows()
         routes = {}
@@ -749,7 +760,9 @@ class Workspace:
         remote = self.provider.snapshot(requests)
         for repo in requests.keys() - self.provider.valid:
             self.alerts[repo] = "identity_changed"
-        for t, (repo, n) in routes.items():
+
+        def attempt(t):
+            repo, n = routes[t]
             try:
                 self.step(
                     t, rows[t], repo, n, remote.get((repo, n)), bool(n and counts[repo, n] > 1)
@@ -760,12 +773,23 @@ class Workspace:
                     self.jobs.get(t, {}),
                     str(exc) if isinstance(exc, Mismatch) else type(exc).__name__,
                 )
+
+        # Waiting work goes first, but leaves half of the writes to other work.
+        waiting = self.waiting(routes)
+        others = [t for t in routes if t not in waiting]
+        reserved = self.budget // 2
+        while waiting and self.budget > reserved:
+            attempt(waiting.pop(0))
+        for t in others:
+            attempt(t)
         for repo, item in self.provider.incoming:
             if not counts[repo, item["number"]]:
                 try:
                     self.intake(repo, item)
                 except Exception as exc:
                     self.alerts[item["url"]] = type(exc).__name__
+        for t in waiting:
+            attempt(t)
         return {
             "counts": dict(self.counts),
             "alerts": self.alerts,
