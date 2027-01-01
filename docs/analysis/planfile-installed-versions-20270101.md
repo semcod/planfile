@@ -25,10 +25,43 @@
 
 # Installed Planfile versions and their consumers (2027-01-01)
 
-One development host was read on 2027-01-01 for PLF-44587. Nothing was upgraded.
-Current release: 0.1.139 (`bb89982`).
+<!-- docs:section question -->
+## Question
 
-## Result
+Which Planfile version does each environment and scheduled service of the
+development host run (PLF-44587)?
+
+<!-- docs:section scope -->
+## Scope
+
+One development host, read on 2027-01-01. Nothing was upgraded. The current
+release is 0.1.139 (`bb89982`).
+
+<!-- docs:section method -->
+## Method
+
+Each interpreter reported its package metadata, the imported version and the
+file path. The systemd user units showed which installation a service starts.
+
+### Repeat the check
+
+Run this from a directory outside the checkout with each interpreter:
+
+```sh
+python -I -c "import importlib.metadata as m, planfile; print(m.version('planfile'), planfile.__version__, planfile.__file__)"
+```
+
+Different first and second values show an editable installation with old
+metadata. A path in the checkout shows that the installation follows it.
+
+<!-- docs:section evidence -->
+## Evidence
+
+The revisions come from the Git history of this repository and the start
+commands of the units. The release is described in pull request #827.
+
+<!-- docs:section facts -->
+## Facts
 
 The host runs five versions of the code. The scheduled GitHub synchronization
 and the `planfile` command are current. Three Python environments report a
@@ -49,7 +82,7 @@ package version that differs from the code they run.
 The earlier 0.1.123 reading came from `~/.venv`. The system Python has no
 Planfile package.
 
-## Scheduled consumers
+### Scheduled consumers
 
 | Service | Installation | Kind of pin |
 | --- | --- | --- |
@@ -60,10 +93,8 @@ Planfile package.
 | `c2004-planfile-drift` | `~/miniconda3` | None, follows the primary checkout |
 | `c2004-planfile-autosync` | c2004 autosync runtime | Explicit lock file |
 
-The other services that mention Planfile use its HTTP service or repository
-name. Their use of an installed package was not examined.
-
-## Cause of the difference
+<!-- docs:section hypotheses -->
+## Cause
 
 An editable installation runs the code in the primary checkout. Its metadata
 keeps the version from the time of installation. An update of the checkout
@@ -71,7 +102,15 @@ therefore changes three environments and two scheduled services at once,
 without a new installation. The checkout is behind the main branch because it
 holds an uncommitted change and an old Git lock file.
 
-## Recommended alignment
+<!-- docs:section limitations -->
+## Limitations
+
+The code in the central container and in the c2004 runtime was not compared with
+a revision. Other units also mention Planfile. Their use of an installed package
+was not examined.
+
+<!-- docs:section recommendations -->
+## Recommendations
 
 1. Give `planfile-platform-github-sync` and `c2004-planfile-drift` an explicit
    installation. The `planfile` command already provides one.
@@ -82,14 +121,3 @@ holds an uncommitted change and an old Git lock file.
 
 Each step changes a running service or a shared environment. It needs a
 decision by the owner of this host.
-
-## Repeat the check
-
-Run this from a directory outside the checkout with each interpreter:
-
-```sh
-python -I -c "import importlib.metadata as m, planfile; print(m.version('planfile'), planfile.__version__, planfile.__file__)"
-```
-
-Different first and second values show an editable installation with old
-metadata. A path in the checkout shows that the installation follows it.
