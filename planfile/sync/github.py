@@ -460,7 +460,11 @@ class GitHubBackend(BasePMBackend):
         if bounds is None:
             return current
         start, end = bounds
-        return current[start + len(cls.DESCRIPTION_START):end - len(cls.DESCRIPTION_END)].strip()
+        owned = current[start + len(cls.DESCRIPTION_START):end - len(cls.DESCRIPTION_END)]
+        # A copy of the identity that stands outside is not text of the ticket.
+        for identity in set(cls._PLANFILE_IDENTITY.findall(current[:start] + current[end:])):
+            owned = owned.replace(identity, "")
+        return owned.strip()
 
     @classmethod
     def _merge_description(cls, existing: str | None, description: str) -> str:
@@ -496,6 +500,18 @@ class GitHubBackend(BasePMBackend):
                 and cls._description_text(current).strip() == description.strip()
             ):
                 return current
+            # Older imports copied the identity into the ticket, and an export
+            # then wrote it into the managed section. When nothing else differs,
+            # keep the identity outside and drop the copy.
+            bounds = cls._description_bounds(current)
+            plain = cls._PLANFILE_IDENTITY.sub("", description).strip()
+            if (
+                bounds is not None
+                and len(set(cls._PLANFILE_IDENTITY.findall(current + description))) == 1
+                and cls._PLANFILE_IDENTITY.search(current[:bounds[0]] + current[bounds[1]:])
+                and cls._description_text(current) == plain
+            ):
+                return cls._merge_description(current, plain)
             raise ValueError("sync_github_description_identity_conflict")
         return cls._merge_description(current, description)
 
