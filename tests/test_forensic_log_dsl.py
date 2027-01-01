@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from datetime import timezone, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
+import pytest
 from fastapi.testclient import TestClient
 
 from planfile import Planfile, TicketSource
@@ -210,3 +211,103 @@ def test_public_text_and_json_log_endpoints_and_management_ingest(tmp_path, monk
     assert event["logic"]["outcome"] == "ready-to-merge"
     assert event["logic"]["error"] == "none"
     assert event["logic"]["idempotency_key"] == "validator-70-d4631e8"
+
+
+@pytest.mark.parametrize("damage", ["marker", "live", "both"])
+def test_same_day_projection_recovers_missing_files(tmp_path, damage):
+    store = Planfile(str(tmp_path)).store
+    store.ensure_forensic_log_projection()
+    marker = store._forensic_log_date_path
+    live = store._forensic_log_path
+    expected = marker.read_bytes()
+    if damage in {"marker", "both"}:
+        marker.unlink()
+    if damage in {"live", "both"}:
+        live.unlink()
+
+    store.ensure_forensic_log_projection()
+
+    assert live.is_file()
+    assert marker.read_bytes() == expected
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"",
+        b"bad-date\n",
+        b"2026-02-31\n",
+        b"2000-01-01\n\njunk",
+        b"\xff\n",
+        b"{day}",
+        b" {day} \n",
+        b"{day}\n\n",
+    ],
+)
+def test_projection_repairs_invalid_marker_without_misfiling_events(tmp_path, content):
+    store = Planfile(str(tmp_path)).store
+    store.ensure_forensic_log_projection()
+    marker = store._forensic_log_date_path
+    expected = marker.read_bytes()
+    marker.write_bytes(content.replace(b"{day}", expected.strip()))
+    store._forensic_log_path.write_bytes(b"keep this event\n")
+
+    store.ensure_forensic_log_projection()
+
+    assert marker.read_bytes() == expected
+    assert store._forensic_log_path.read_bytes() == b"keep this event\n"
+    assert not list(store._forensic_log_history_dir.glob("logs-*.dsl.txt"))
+
+
+@pytest.mark.parametrize("source", ["marker", "live"])
+def test_projection_refuses_nonregular_inputs(tmp_path, source):
+    store = Planfile(str(tmp_path)).store
+    store.ensure_forensic_log_projection()
+    path = store._forensic_log_date_path if source == "marker" else store._forensic_log_path
+    path.unlink()
+    path.mkdir()
+    with pytest.raises((OSError, ValueError)):
+        store.ensure_forensic_log_projection()
+    assert path.is_dir()
+
+
+@pytest.mark.parametrize("source", ["marker", "live"])
+@pytest.mark.parametrize("missing_peer", [True, False])
+def test_projection_never_reuses_a_symlink(tmp_path, source, missing_peer):
+    store = Planfile(str(tmp_path)).store
+    store.ensure_forensic_log_projection()
+    path = store._forensic_log_date_path if source == "marker" else store._forensic_log_path
+    original = path.read_bytes()
+    target = tmp_path / "outside-projection"
+    path.rename(target)
+    path.symlink_to(target)
+    if missing_peer:
+        peer = store._forensic_log_path if source == "marker" else store._forensic_log_date_path
+        peer.unlink()
+
+    with pytest.raises(ValueError, match="regular forensic log file"):
+        store.ensure_forensic_log_projection()
+
+    assert path.is_symlink() and target.read_bytes() == original
+
+
+def test_missing_marker_between_inspection_and_read_is_rechecked_under_lock(tmp_path, monkeypatch):
+    store = Planfile(str(tmp_path)).store
+    store.ensure_forensic_log_projection()
+    marker = store._forensic_log_date_path
+    original = marker.read_bytes()
+    path_open = type(marker).open
+    removed = False
+
+    def remove_once(path, mode="r", *args, **kwargs):
+        nonlocal removed
+        if not removed and path == marker and mode == "rb":
+            marker.unlink()
+            removed = True
+        return path_open(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(type(marker), "open", remove_once)
+    store.ensure_forensic_log_projection()
+
+    assert removed
+    assert marker.read_bytes() == original
