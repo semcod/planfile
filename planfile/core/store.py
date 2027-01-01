@@ -10,12 +10,13 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import tempfile
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from enum import Enum
 from functools import lru_cache
 from pathlib import Path
@@ -454,13 +455,50 @@ class Store(StoreFileMixin, TicketStoreMixin):
             return self._forensic_log_path
         return self._forensic_log_history_dir / f"logs-{value}.dsl.txt"
 
+    @staticmethod
+    def _regular_forensic_file(path: Path) -> bool:
+        try:
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
+            return False
+        if not stat.S_ISREG(mode):
+            raise ValueError(f"Expected a regular forensic log file at {path}")
+        return True
+
+    def _forensic_rotation_needed(self, today: str) -> tuple[bool, str | None]:
+        """Return whether to refresh the projection and any verified day to archive."""
+        live = self._regular_forensic_file(self._forensic_log_path)
+        marker = self._regular_forensic_file(self._forensic_log_date_path)
+        if not live or not marker:
+            return True, None
+
+        # Read at most one byte past the longest valid line, including CRLF.
+        limit = len(today) + len("\r\n")
+        try:
+            with self._forensic_log_date_path.open("rb") as stream:
+                raw = stream.read(limit + 1)
+        except FileNotFoundError:
+            return True, None
+        if len(raw) > limit:
+            return True, None
+        if raw == f"{today}{os.linesep}".encode("ascii"):
+            return False, None
+
+        # Repair damaged markers in place. Never use an unverified path component
+        # or move a live log into an archive for an unknown day.
+        try:
+            recorded = raw.strip().decode("ascii")
+            previous = date.fromisoformat(recorded).isoformat()
+        except ValueError:
+            return True, None
+        return True, previous if previous == recorded and previous != today else None
+
     def _rotate_forensic_log_unlocked(self) -> None:
         today = datetime.now(timezone.utc).date().isoformat()
-        try:
-            recorded_date = self._forensic_log_date_path.read_text(encoding="utf-8").strip()
-        except FileNotFoundError:
-            recorded_date = ""
-        if recorded_date and recorded_date != today and self._forensic_log_path.exists():
+        refresh, recorded_date = self._forensic_rotation_needed(today)
+        if not refresh:
+            return
+        if recorded_date:
             destination = self._forensic_log_history_dir / f"logs-{recorded_date}.dsl.txt"
             destination.parent.mkdir(parents=True, exist_ok=True)
             with destination.open("a", encoding="utf-8") as output:
@@ -523,13 +561,8 @@ class Store(StoreFileMixin, TicketStoreMixin):
     def ensure_forensic_log_projection(self) -> None:
         """Backfill the compact public log once, then keep it append-only."""
         if self._forensic_log_receipt_path.exists():
-            try:
-                recorded_date = self._forensic_log_date_path.read_text(
-                    encoding="utf-8"
-                ).strip()
-            except FileNotFoundError:
-                recorded_date = ""
-            if recorded_date == datetime.now(timezone.utc).date().isoformat():
+            refresh, _ = self._forensic_rotation_needed(datetime.now(timezone.utc).date().isoformat())
+            if not refresh:
                 return
         with self.mutation_lock():
             self._ensure_forensic_log_projection_unlocked()
