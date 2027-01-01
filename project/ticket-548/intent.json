@@ -1,0 +1,87 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-548",
+  "summary": "Verify the target store and repository before appending evidence",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-548/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/__init__.py",
+    "planfile/api/server.py",
+    "planfile/core/store.py",
+    "tests/test_ticket_evidence_target.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "7d456536ed08119b03b65db3b555cb2b60e976a8",
+    "outcome": "A writer from another store can no longer attach evidence to an unrelated ticket with the same ID.",
+    "nonGoals": [
+      "Require the target from existing callers",
+      "Move evidence that is already recorded"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxImplementationFiles": 4,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Compare an optional observed target inside the existing append lock, before replay detection and before any write.",
+      "components": [
+        {
+          "name": "evidence-append",
+          "paths": [
+            "planfile/__init__.py",
+            "planfile/api/server.py",
+            "planfile/core/store.py",
+            "tests/test_ticket_evidence_target.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "expected_target on append_ticket_evidence and POST /tickets/{ticket_id}/evidence"
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit; recorded evidence is not affected."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_ticket_evidence_target.py tests/test_ticket_evidence.py"
+        ],
+        "evidence": "Evidence with an expected target is refused before any write when the store, the ticket name or the repository differs."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_ticket_evidence_target.py tests/test_ticket_evidence.py"
+        ],
+        "evidence": "Callers without an expected target keep the present behaviour."
+      }
+    ]
+  }
+}
