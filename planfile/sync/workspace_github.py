@@ -176,6 +176,9 @@ class GitHub:
                 )
             try:
                 data = graphql("query{viewer{databaseId} " + " ".join(fields) + "}")
+            except RateLimited:
+                # Abort remaining batches immediately once rate-limited.
+                raise
             except (subprocess.SubprocessError, RuntimeError):
                 # The affected batch is unverified. Keep observing other batches.
                 continue
