@@ -1662,16 +1662,19 @@ class Store(StoreFileMixin, TicketStoreMixin):
         without weakening the terminal-status guard.
         """
         with self.mutation_lock():
-            index_was_current = self._begin_index_mutation()
-            report = self._archive_completed_unlocked(force=force)
+            # The index check scans all sources, so it runs only when tickets will move.
+            index_was_current = []
+            report = self._archive_completed_unlocked(
+                force=force, before_move=lambda: index_was_current.append(self._begin_index_mutation())
+            )
             moved = report.pop("_moved", None)
             if moved:
-                self._finish_index_mutation(index_was_current, moved=moved)
+                self._finish_index_mutation(index_was_current[0], moved=moved)
             return report
 
-    def _archive_completed_unlocked(self, *, force: bool = False) -> dict:
+    def _archive_completed_unlocked(self, *, force: bool = False, before_move=None) -> dict:
         if self._uses_sharded_storage():
-            return self._archive_completed_sharded_unlocked(force=force)
+            return self._archive_completed_sharded_unlocked(force=force, before_move=before_move)
 
         from planfile.core.fastio import read_yaml_fast
 
@@ -1715,6 +1718,8 @@ class Store(StoreFileMixin, TicketStoreMixin):
         )
         if not selected:
             return report
+        if before_move is not None:
+            before_move()
         report["triggered"] = True
 
         archive_data: dict[Path, dict] = {}
@@ -1769,7 +1774,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
         report["archive_files"] = [path.stem for path in sorted(archive_data)]
         return report
 
-    def _archive_completed_sharded_unlocked(self, *, force: bool = False) -> dict:
+    def _archive_completed_sharded_unlocked(self, *, force: bool = False, before_move=None) -> dict:
         storage = self._sharded_storage()
         config = self._archive_config()
         report = {
@@ -1809,6 +1814,8 @@ class Store(StoreFileMixin, TicketStoreMixin):
         )
         if not selected:
             return report
+        if before_move is not None:
+            before_move()
         report["triggered"] = True
 
         archives: dict[str, dict] = {}

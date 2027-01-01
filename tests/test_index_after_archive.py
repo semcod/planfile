@@ -87,3 +87,10 @@ def test_index_is_current_after_periodic_archiving(planfile, monkeypatch):
     assert report["archived"] == 1
     assert "_moved" not in report
     _assert_same_as_rebuild(planfile)
+
+
+def test_idle_archiving_does_not_scan_the_index_sources(planfile, monkeypatch):
+    monkeypatch.setattr(
+        type(planfile.store), "_ticket_index_signature", lambda self: pytest.fail("scan under the store lock")
+    )
+    assert planfile.store.archive_completed()["archived"] == 0

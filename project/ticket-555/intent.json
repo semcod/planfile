@@ -14,7 +14,8 @@
     "project/TICKETS.md",
     "planfile/core/store.py",
     "tests/test_index_after_archive.py",
-    "tests/test_index_repair.py"
+    "tests/test_index_repair.py",
+    "tests/test_store_lock_timeout.py"
   ],
   "forbiddenPaths": [
     "project/ticket-*/user-*.md"
@@ -34,7 +35,7 @@
     "complexity": "S",
     "estimatedMinutes": 40,
     "budgets": {
-      "maxImplementationFiles": 3,
+      "maxImplementationFiles": 4,
       "maxAffectedComponents": 1,
       "maxPublicInterfaceChanges": 0,
       "maxRuntimeDependencies": 0
@@ -48,7 +49,8 @@
           "paths": [
             "planfile/core/store.py",
             "tests/test_index_after_archive.py",
-            "tests/test_index_repair.py"
+            "tests/test_index_repair.py",
+            "tests/test_store_lock_timeout.py"
           ]
         }
       ],

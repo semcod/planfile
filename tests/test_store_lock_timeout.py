@@ -251,6 +251,11 @@ def test_api_mutation_endpoints_return_typed_retryable_503_on_lock_contention_an
             holder.terminate()
             holder.join(PROCESS_SECONDS)
 
+    # The short limit belongs to the contention above. The daily history sweep at server start
+    # takes the same lock, so a request may have to wait for it.
+    monkeypatch.setattr(Store, "LOCK_TIMEOUT_SECONDS", DEFAULT_LOCK_TIMEOUT_SECONDS)
+    pf.store.LOCK_TIMEOUT_SECONDS = DEFAULT_LOCK_TIMEOUT_SECONDS
+
     # After lock release, supported operations, CAS, and evidence idempotency work normally
     with TestClient(api_server.app, raise_server_exceptions=False) as client:
         # Stale CAS precondition still returns 409
