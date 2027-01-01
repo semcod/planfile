@@ -32,7 +32,9 @@ _SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 def _matched_distribution_version(pkg_dir: Path) -> str | None:
     resolved_pkg_dir = pkg_dir.resolve()
     try:
-        distributions = list(importlib.metadata.distributions())
+        # Selecting by name avoids parsing the metadata of every installed package,
+        # which blocked each /health request for seconds in large environments.
+        distributions = list(importlib.metadata.distributions(name="planfile"))
     except Exception:
         return None
     for dist in distributions:
