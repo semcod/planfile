@@ -58,9 +58,9 @@ class SQLiteTicketIndex:
     def serialize_signature(signature: tuple) -> str:
         return json.dumps(signature, ensure_ascii=False, separators=(",", ":"))
 
-    def _connect(self) -> sqlite3.Connection:
+    def _connect(self, *, timeout: float = 10) -> sqlite3.Connection:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(self.path, timeout=10)
+        connection = sqlite3.connect(self.path, timeout=timeout)
         try:
             connection.row_factory = sqlite3.Row
             journal_mode = connection.execute("PRAGMA journal_mode").fetchone()[0]
@@ -77,6 +77,7 @@ class SQLiteTicketIndex:
             self._ensure_routes(connection)
             self._ensure_operational(connection)
             self._ensure_labels(connection)
+            self._repair_projections(connection)
         except BaseException:
             connection.close()
             raise
@@ -131,7 +132,7 @@ class SQLiteTicketIndex:
                     "SELECT name FROM sqlite_master WHERE type='index' "
                     "AND name IN ('routes_identity','routes_queue','routes_repository_queue')"
                 )}
-                if present != required:
+                if present != required or not self._projections_current(connection):
                     raise RoutingSnapshotUnavailableError("ticket_index_routes_unavailable")
                 yield connection
         except (sqlite3.DatabaseError, json.JSONDecodeError) as error:
@@ -423,6 +424,69 @@ class SQLiteTicketIndex:
             connection.close()
             raise
 
+    @staticmethod
+    def _projections_current(connection: sqlite3.Connection) -> bool:
+        """Return whether every writer since the last repair kept the derived tables.
+
+        An older Planfile version updates ``tickets`` and the source signature
+        without knowing the newer derived tables. The triggers are stored in the
+        database, so they record the changed rows for every version.
+        """
+        triggers = connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='trigger' "
+            "AND name IN ('tickets_pending_insert','tickets_pending_update')"
+        ).fetchall()
+        return len(triggers) == 2 and connection.execute(
+            "SELECT 1 FROM projection_pending LIMIT 1"
+        ).fetchone() is None
+
+    @classmethod
+    def _repair_projections(cls, connection: sqlite3.Connection) -> None:
+        """Refresh the derived rows that the last writers did not maintain."""
+        if cls._projections_current(connection):
+            return
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            # The second trigger is created last, so it proves complete tracking.
+            tracked = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='tickets_pending_update'"
+            ).fetchone()
+            if not tracked:
+                connection.execute(
+                    "CREATE TABLE IF NOT EXISTS projection_pending (id TEXT PRIMARY KEY) WITHOUT ROWID"
+                )
+                for event in ("insert", "update"):
+                    # No OR IGNORE: the conflict clause of the outer statement would replace it.
+                    connection.execute(
+                        f"CREATE TRIGGER IF NOT EXISTS tickets_pending_{event} "
+                        f"AFTER {event.upper()} ON tickets BEGIN "
+                        "INSERT INTO projection_pending(id) SELECT NEW.id WHERE NOT EXISTS "
+                        "(SELECT 1 FROM projection_pending WHERE id=NEW.id); END"
+                    )
+                # Earlier writers left no trace, so check every row once.
+                connection.execute("DELETE FROM projection_pending")
+                connection.execute("INSERT INTO projection_pending(id) SELECT id FROM tickets")
+            connection.execute(
+                "DELETE FROM ticket_labels WHERE ticket_id IN (SELECT id FROM projection_pending)"
+            )
+            cursor = connection.execute(
+                "SELECT id, sprint, status, priority, source, queue, position, ticket_json "
+                "FROM tickets WHERE id IN (SELECT id FROM projection_pending)"
+            )
+            while batch := cursor.fetchmany(_REBUILD_BATCH_SIZE):
+                cls._write_projections(connection, batch)
+            connection.execute("DELETE FROM projection_pending")
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
+
+    @classmethod
+    def _write_projections(cls, connection: sqlite3.Connection, rows) -> None:
+        cls._write_routes(connection, rows)
+        cls._write_operational(connection, rows)
+        cls._write_labels(connection, rows)
+
     @contextmanager
     def _meta_read_connection(self) -> Iterator[sqlite3.Connection]:
         """Open a read-only WAL snapshot without running PRAGMA or DDL upgrades."""
@@ -469,7 +533,11 @@ class SQLiteTicketIndex:
                         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ticket_labels'"
                     ).fetchone()
                     labels_ready = bool(has_labels_meta and has_labels_table)
-                use_ro = bool(has_tickets and operational_ready and labels_ready)
+                derived = require_operational or require_labels
+                use_ro = bool(
+                    has_tickets and operational_ready and labels_ready
+                    and (not derived or self._projections_current(connection))
+                )
             except sqlite3.DatabaseError as exc:
                 if connection is not None:
                     connection.close()
@@ -565,9 +633,18 @@ class SQLiteTicketIndex:
                 row = connection.execute(
                     "SELECT value FROM meta WHERE key='source_signature'"
                 ).fetchone()
-                return row is not None and row["value"] == expected
+                repaired = self._projections_current(connection)
         except sqlite3.DatabaseError:
             return False
+        if not repaired:
+            # The source rows are valid, so this needs no rebuild. Another writer
+            # may hold the lock; readers of derived rows check the record again.
+            try:
+                self._connect(timeout=0.25).close()
+            except sqlite3.DatabaseError as exc:
+                if not _is_sqlite_contention(exc):
+                    return False
+        return row is not None and row["value"] == expected
 
     @staticmethod
     def _insert_rebuild_batch(
@@ -624,12 +701,11 @@ class SQLiteTicketIndex:
                 if not batch:
                     break
                 self._insert_rebuild_batch(connection, batch)
-                self._write_routes(connection, batch)
-                self._write_operational(connection, batch)
-                self._write_labels(connection, batch)
+                self._write_projections(connection, batch)
                 count += len(batch)
                 # Release record graphs before constructing the next batch.
                 batch.clear()
+            connection.execute("DELETE FROM projection_pending")
             connection.execute(
                 """
                 INSERT INTO meta(key, value) VALUES('source_signature', ?)
@@ -793,13 +869,15 @@ class SQLiteTicketIndex:
                     """,
                     upsert_values,
                 )
-                self._write_routes(connection, upsert_values)
-                self._write_operational(connection, upsert_values)
                 connection.executemany(
                     "DELETE FROM ticket_labels WHERE ticket_id=?",
                     dep_delete_ids,
                 )
-                self._write_labels(connection, upsert_values)
+                self._write_projections(connection, upsert_values)
+                connection.executemany(
+                    "DELETE FROM projection_pending WHERE id=?",
+                    dep_delete_ids,
+                )
                 connection.executemany(
                     "DELETE FROM dependencies WHERE ticket_id=?",
                     dep_delete_ids,
