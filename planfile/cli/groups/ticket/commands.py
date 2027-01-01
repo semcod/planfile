@@ -1034,7 +1034,7 @@ def _annotate_blockers(pf: Any, data: dict) -> None:
     states: dict[str, str] = {}
     resolved: list[str] = []
     for blocker_id in blocked_by:
-        blocker = pf.get_ticket(blocker_id)
+        blocker = pf.get_ticket(blocker_id, repair_index=False)
         if blocker is None:
             states[blocker_id] = 'missing'
             continue
@@ -1054,7 +1054,8 @@ def ticket_show(ticket_id: str=typer.Argument(..., help='Ticket ID (e.g. PLF-001
     """Show details of a single ticket."""
     from planfile import Planfile
     pf = Planfile.auto_discover()
-    ticket = pf.get_ticket(ticket_id)
+    # A read must not wait for index maintenance; a stale index falls back to the source.
+    ticket = pf.get_ticket(ticket_id, repair_index=False)
     if not ticket:
         console.print(f'[red]✗[/red] Ticket {ticket_id} not found.')
         raise typer.Exit(1)
