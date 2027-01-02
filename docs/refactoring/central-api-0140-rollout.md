@@ -3,13 +3,13 @@
   "schema": "wellmanifest.docs/document/v1",
   "id": "central-api-0140-rollout",
   "kind": "refactoring-plan",
-  "version": 1,
+  "version": 2,
   "title": "Roll out Planfile 0.1.140 to the central API",
   "status": "proposed",
   "owner": "semcod/planfile",
   "scope": "repository",
   "created": "2027-01-01",
-  "updated": "2027-01-01",
+  "updated": "2027-01-02",
   "review_after": "2027-04-01",
   "source_revision": "160a98eca3b906af92494e3df7e1eb54d214826a",
   "affected_repositories": [
@@ -18,7 +18,9 @@
   "evidence": [
     "repo://docs/analysis/central-api-upgrade-rehearsal-0140.md",
     "github://semcod/planfile/issues/403",
-    "github://semcod/planfile/issues/558"
+    "github://semcod/planfile/issues/558",
+    "github://semcod/planfile/pull/867",
+    "github://semcod/planfile/pull/868"
   ]
 }
 ---
@@ -35,7 +37,9 @@ seconds and must have a tested way back.
 <!-- docs:section current_state -->
 ## Current state
 
-- 0.1.140 is on PyPI and tagged. The central API runs 0.1.132.
+- **Since 2027-01-02 08:39 CET the central API runs 0.1.141.** The owner started
+  the switch. See [the results](../analysis/central-api-switch-0141.md).
+- Before the switch the central API ran 0.1.132.
 - A [rehearsal on a copy](../analysis/central-api-upgrade-rehearsal-0140.md) lost
   no ticket. With a prepared index the switch took 5.8 s and the return 4.7 s.
 - 0.1.140 refuses all 150 ready tickets of the `coding-agent` queue, because they
@@ -79,6 +83,10 @@ tickets the gate refuses and drafts their documents without consent.
 
 <!-- docs:section migration -->
 ## Migration
+
+Steps 1, 2, 5 and 6 are done. The owner chose to switch before step 3, so the
+refused tickets wait for their decisions in the new version. Steps 3, 4 and 7
+are still open.
 
 | Step | Work | Who | Ticket | Done when |
 | --- | --- | --- | --- | --- |
@@ -125,7 +133,8 @@ receipt is evidence and never an approval.
 ## Rollback
 
 Stop the new container, install the kept old index and start the old container on
-the same volume. Change the program only. On copied files the first new ticket
+the same volume. The stopped 0.1.132 container and its index are kept for this.
+A return can leave the queue unavailable for about two minutes. Change the program only. On copied files the first new ticket
 took 299 s, so do not restore the data unless it is damaged. After a return and
 a new upgrade, check the intake documents again.
 
