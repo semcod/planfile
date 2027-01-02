@@ -1,0 +1,87 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-571",
+  "summary": "Propose planfile 0.1.142",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-571/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "VERSION",
+    "planfile/release-metadata.json",
+    "planfile/version_identity.py",
+    "pyproject.toml",
+    "uv.lock"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "733af4566b2e9f7ee51f380620a4228c3cf23619",
+    "targetBranch": "main",
+    "outcome": "Planfile 0.1.142 is ready to publish.",
+    "nonGoals": [
+      "Publishing to PyPI",
+      "Changing the live services"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 5,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Merge the version bump first and publish from the merged commit, as for 0.1.141.",
+      "components": [
+        {
+          "name": "release-identity",
+          "paths": [
+            "VERSION",
+            "pyproject.toml",
+            "uv.lock",
+            "planfile/version_identity.py",
+            "planfile/release-metadata.json"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest tests -k \"version or release_metadata\""
+        ],
+        "evidence": "Every version source says 0.1.142, and the published version on record is 0.1.141."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest tests -k \"version or release_metadata\""
+        ],
+        "evidence": "The release metadata checks pass."
+      }
+    ]
+  }
+}
