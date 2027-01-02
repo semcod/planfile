@@ -24,6 +24,8 @@ SUPPORTED_AUTONOMY_SCHEMAS: dict[str, str] = {
     "trusted_delivery_targets": "planfile.trusted-delivery-targets/v1",
     "external_import_metadata": "autodo.planfile-import/v1",
     "legacy_strategy_compatibility": "planfile.strategy.legacy-yaml/v2",
+    "store_ticket_identity": "planfile.store-ticket-identity/v1",
+    "store_transition_receipt": "planfile.store-transition-receipt/v1",
 }
 
 _SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")

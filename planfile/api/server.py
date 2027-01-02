@@ -6,6 +6,7 @@ Run with: uvicorn planfile.api.server:app --reload
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -156,6 +157,8 @@ API_CAPABILITIES = [
     "delivery_plan.preflight.import_namespace_separation",
     "delivery_plan.placement.verified_targets_v2",
     "delivery_plan.bundle.multi_repo_v1",
+    "store_identity.health.v1",
+    "store_identity.transition_preflight.v1",
 ]
 
 
@@ -5815,15 +5818,207 @@ async def websocket_dsl(websocket: WebSocket, project_path: str = "."):
 
 # ── Health ─────────────────────────────────────────────────────────────────────
 
+_STORE_REPO_SLUG_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
+def _safe_health_store_identity() -> str | None:
+    try:
+        from planfile.core.claim_receipts import authoritative_store_identity
+
+        return authoritative_store_identity(get_planfile().store)
+    except Exception:
+        return None
+
+
+def _ticket_to_store_snapshot(
+    ticket: Any,
+    store_identity: str,
+    *,
+    stable_external_key: str | None = None,
+):
+    from planfile.store_identity_contract import StoreTicketSnapshot
+
+    raw_dump = ticket.model_dump(mode="json", exclude_none=True)
+    digest = hashlib.sha256(
+        json.dumps(raw_dump, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+    raw_status = getattr(ticket, "status", "open")
+    status = raw_status.value if hasattr(raw_status, "value") else str(raw_status)
+    repository: str | None = None
+    for lb in getattr(ticket, "labels", None) or ():
+        text = str(lb)
+        if text.startswith("repo:"):
+            candidate = text.split(":", 1)[1].strip()
+            if _STORE_REPO_SLUG_RE.fullmatch(candidate):
+                repository = candidate
+                break
+    return StoreTicketSnapshot(
+        store_identity=store_identity,
+        ticket_id=str(ticket.id),
+        status=status,
+        payload_sha256=digest,
+        repository=repository,
+        stable_external_key=stable_external_key,
+    )
+
+
+def _parse_store_snapshot_dict(raw: Any):
+    from planfile.store_identity_contract import StoreTicketSnapshot
+
+    if not isinstance(raw, dict):
+        raise ValueError("snapshot_must_be_object")
+    return StoreTicketSnapshot(
+        store_identity=raw["store_identity"],
+        ticket_id=raw["ticket_id"],
+        status=raw["status"],
+        payload_sha256=raw["payload_sha256"],
+        repository=raw.get("repository"),
+        stable_external_key=raw.get("stable_external_key"),
+    )
+
+
+def _parse_github_binding_dict(raw: Any):
+    from planfile.store_identity_contract import GitHubBindingSnapshot
+
+    if not isinstance(raw, dict):
+        raise ValueError("github_binding_must_be_object")
+    return GitHubBindingSnapshot(
+        repository=raw["repository"],
+        issue_number=raw["issue_number"],
+        issue_url=raw["issue_url"],
+        marker_store_identity=raw.get("marker_store_identity"),
+        marker_ticket_id=raw.get("marker_ticket_id"),
+    )
+
+
+@app.post("/store-identity/transition-preflight", tags=["system"])
+async def store_identity_transition_preflight(payload: Any = Body(...)) -> JSONResponse:
+    """Evaluate a cross-store transition receipt strictly in read-only dry-run mode."""
+    from planfile.core.claim_receipts import authoritative_store_identity
+    from planfile.store_identity_contract import (
+        evaluate_store_transition,
+        verify_store_transition_receipt,
+    )
+
+    if not isinstance(payload, dict):
+        return JSONResponse(
+            status_code=422,
+            content={"ok": False, "error": "payload_must_be_object"},
+            headers=NO_STORE_HEADERS,
+        )
+
+    inspect_live_target = bool(payload.get("inspect_live_target", True))
+    try:
+        stable_external_key = payload["stable_external_key"]
+        source_snap = _parse_store_snapshot_dict(payload["source"])
+        gh_binding = (
+            _parse_github_binding_dict(payload["github_binding"])
+            if payload.get("github_binding") is not None
+            else None
+        )
+        pf = None
+        response_headers = dict(NO_STORE_HEADERS)
+        if inspect_live_target:
+            pf = get_planfile()
+            live_store_id = authoritative_store_identity(pf.store)
+            response_headers.update(_identity_headers(pf))
+            requested_target = payload.get("target_store_identity")
+            if requested_target is not None and str(requested_target).strip().lower() != live_store_id:
+                return JSONResponse(
+                    status_code=422,
+                    content={
+                        "ok": False,
+                        "error": "target_store_identity_mismatch",
+                        "live_store_identity": live_store_id,
+                        "requested_target_store_identity": requested_target,
+                    },
+                    headers=response_headers,
+                )
+            target_store_id = live_store_id
+            if "target_same_id_record" in payload and payload["target_same_id_record"] is not None:
+                target_same_id = _parse_store_snapshot_dict(payload["target_same_id_record"])
+            else:
+                existing = pf.get_ticket(source_snap.ticket_id, repair_index=False)
+                target_same_id = (
+                    _ticket_to_store_snapshot(existing, live_store_id)
+                    if existing is not None
+                    else None
+                )
+            if "target_stable_key_matches" in payload and payload["target_stable_key_matches"] is not None:
+                raw_matches = payload["target_stable_key_matches"]
+                if not isinstance(raw_matches, list):
+                    raise ValueError("target_stable_key_matches_must_be_list")
+                target_matches = [_parse_store_snapshot_dict(item) for item in raw_matches]
+            else:
+                wanted = {str(stable_external_key).strip(), f"dedupe:{str(stable_external_key).strip()}"}
+                target_matches = []
+                for candidate in pf.list_tickets(sprint="all"):
+                    cand_labels = {str(lb).strip() for lb in (getattr(candidate, "labels", None) or ())}
+                    if cand_labels & wanted:
+                        target_matches.append(
+                            _ticket_to_store_snapshot(
+                                candidate,
+                                live_store_id,
+                                stable_external_key=str(stable_external_key).strip(),
+                            )
+                        )
+        else:
+            live_store_id = _safe_health_store_identity()
+            target_store_id = payload["target_store_identity"]
+            target_same_id = (
+                _parse_store_snapshot_dict(payload["target_same_id_record"])
+                if payload.get("target_same_id_record") is not None
+                else None
+            )
+            raw_matches = payload.get("target_stable_key_matches") or []
+            if not isinstance(raw_matches, list):
+                raise ValueError("target_stable_key_matches_must_be_list")
+            target_matches = [_parse_store_snapshot_dict(item) for item in raw_matches]
+
+        receipt = evaluate_store_transition(
+            stable_external_key=stable_external_key,
+            source=source_snap,
+            target_store_identity=target_store_id,
+            target_same_id_record=target_same_id,
+            target_stable_key_matches=target_matches,
+            github_binding=gh_binding,
+            mode="dry_run_preflight",
+            authority=False,
+        )
+        verified, verify_errors = verify_store_transition_receipt(receipt)
+        if not verified:
+            raise ValueError("receipt_verification_failed:" + ",".join(verify_errors))
+    except (KeyError, TypeError, ValueError) as exc:
+        return JSONResponse(
+            status_code=422,
+            content={"ok": False, "error": str(exc)},
+            headers=NO_STORE_HEADERS,
+        )
+
+    return JSONResponse(
+        status_code=200,
+        content={
+            "ok": True,
+            "live_store_identity": live_store_id,
+            "receipt": receipt,
+        },
+        headers=response_headers,
+    )
+
+
 @app.get("/health", tags=["system"])
-async def health() -> dict[str, Any]:
+async def health(response: Response) -> dict[str, Any]:
     import planfile
     from planfile.urtlog_bridge import bridge_health_summary
 
     identity = get_runtime_identity(runtime_version=planfile.__version__)
+    store_id = _safe_health_store_identity()
+    if store_id:
+        response.headers["X-Planfile-Store-Identity"] = store_id
     return {
         "status": "ok",
         "version": planfile.__version__,
+        "store_identity": store_id,
         "capabilities": API_CAPABILITIES,
         "source_identity": {
             "install_mode": identity["install_mode"],
