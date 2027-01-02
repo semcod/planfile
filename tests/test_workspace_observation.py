@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from planfile.core.store import Store, Ticket
+from planfile.sync.github import GitHubBackend
 from planfile.sync.state import SyncState
 from planfile.sync.workspace import Journal, link, projection
 from planfile.sync.workspace_github import Mismatch, RateLimited, view
@@ -316,6 +317,123 @@ class WorkspaceObservationTests(unittest.TestCase):
         result = observe_ticket(self.store, self.config, provider, "PLF-29", journal=jobs)
         self.assertEqual(result["verdict"], "duplicate_marker")
         self.assertNotIn(issue["title"], json.dumps(result))
+
+    def _echo_issue(self, *, status="open", with_radar=False):
+        issue = _make_issue("PLF-32", self.store_id, local_status=status)
+        echo = issue["body"]
+        if with_radar:
+            echo += (
+                "\n\n**Ticket impact radar (advisory)**\n\n"
+                "- Complexity: `M`\n- Score: `40/100`\n- Estimated effort: `31 min`\n"
+                "- Split recommended: `yes`\n\n"
+                "This estimate does not grant execution, review or merge authority."
+            )
+        issue["body"] = GitHubBackend._merge_description(issue["body"], echo)
+        return issue
+
+    def _check_duplicate(self, issue, kind=None, journal=None):
+        provider = FakeProvider({(REPO, 7): issue})
+        result = observe_ticket(self.store, self.config, provider, "PLF-32", journal=journal)
+        self.assertEqual(provider.calls, [("read", REPO, 7)])
+        self.assertEqual(result["verdict"], "duplicate_marker")
+        self.assertEqual(result["error_code"], "multiple_markers")
+        self.assertTrue(result["read_only"])
+        for flag in ("mutates_state", "in_parity", "marker_verified", "journal_verified", "grants_authority"):
+            self.assertFalse(result[flag])
+        text = json.dumps(result)
+        for word in ("SECRET", "PRIVATE", "radar", "Workspace task", "deduplication-key", "Tracking only"):
+            self.assertNotIn(word, text)
+        self.assertLess(len(text), 1600)
+        self.assertEqual(result["drift_kind"], kind)
+
+    def test_exact_description_echo_is_only_a_diagnostic(self):
+        self._add("PLF-32")
+        for advisory in (False, True):
+            with self.subTest(advisory=advisory):
+                issue = self._echo_issue(with_radar=advisory)
+                issue["labels"] = ["planfile-workspace", {"name": "priority-high"}]
+                old = json.dumps(issue)
+                self._check_duplicate(issue, "workspace_projection_echo")
+                job = {"repo": REPO, "n": 7, "node": "NODE_7", "managed": True,
+                       "local": ["open", "high"], "remote": view(issue)}
+                self._check_duplicate(issue, "workspace_projection_echo", {"PLF-32": job})
+                self.assertEqual(json.dumps(issue), old)
+
+    def test_prior_open_echo_is_not_current_on_a_closed_ticket(self):
+        self._add("PLF-32", status="done")
+        old = self._echo_issue(with_radar=True)
+        old.update(state="closed", stateReason="completed")
+        self._check_duplicate(old)
+        current = self._echo_issue(status="done", with_radar=True)
+        current.update(state="closed", stateReason="completed")
+        self._check_duplicate(current, "workspace_projection_echo")
+        self._check_duplicate({**current, "stateReason": "not_planned"})
+
+    def test_echo_refuses_extra_or_edited_text_and_ambiguous_sections(self):
+        self._add("PLF-32")
+        issue = self._echo_issue(with_radar=True)
+        body, start, end = issue["body"], GitHubBackend.DESCRIPTION_START, GitHubBackend.DESCRIPTION_END
+        marker = marker_for(REPO, self.store_id, "PLF-32")
+        opposite = marker_for("other/repo", "b" * 16, "PLF-42")
+        prefix, content = body.split(start)
+        _, advisory = content.split("**Ticket impact radar", 1)
+        advisory = "\n\n**Ticket impact radar" + advisory.removesuffix("\n" + end)
+        for change in (
+            "PRIVATE" + body, body + "PRIVATE", body + "\n", body.replace(start, start + start),
+            body.replace(end, end + end), body.replace(end, ""), body.replace(start, ""),
+            prefix + end + content.removesuffix(end) + start,
+            prefix + start + content + start + "PRIVATE" + end,
+            body.replace("\n", "\r\n"), body.replace("31 min", "031 min"),
+            body.replace(end, "PRIVATE" * 1000 + end),
+            body.replace(start, start + "\nPRIVATE"), body.replace(end, "PRIVATE" + end),
+            body.replace("40/100", "101/100"), body.replace("31 min", "241 min"),
+            body.replace("Complexity", "PRIVATE"), body.replace("authority.", "authority!"),
+            body.replace("\n" + end, advisory + "\n" + end), body.replace("only.", "only!"),
+            body.replace(marker, opposite), body.replace(marker, marker + "\n" + marker, 1),
+            prefix + start + content.replace(REPO, "other/repo"),
+            prefix + start + content.replace(self.store_id, "another-store"),
+            prefix + start + content.replace("PLF-32", "PLF-33"),
+            prefix + start + content.replace("open", "review"),
+            prefix + start + content.replace("high", "low"),
+            prefix + start + content.replace("Tracking only", "PRIVATE"),
+            body.replace("planfile:deduplication", " planfile:deduplication", 1),
+        ):
+            with self.subTest(case=change[:24], size=len(change)):
+                self._check_duplicate({**issue, "body": change})
+
+    def test_echo_does_not_mask_old_projections_or_identity_and_label_conflicts(self):
+        self._add("PLF-32")
+        issue = self._echo_issue()
+        self._check_duplicate(self._echo_issue(status="review"))
+        for changes in ({"title": "PRIVATE"}, {"state": "closed", "stateReason": "completed"},
+                        {"labels": ["priority-normal"]}, {"labels": ["priority-high", "priority-low"]},
+                        {"labels": [{"name": "repo:other/repo"}]}, {"labels": [None]}, {"labels": {}}):
+            with self.subTest(changes=changes):
+                self._check_duplicate({**issue, **changes})
+        job = {"repo": REPO, "n": 7, "node": "NODE_7", "managed": True}
+        for change in ({"node": "OTHER"}, {"repo": "other/repo"}, {"n": 8}, {"n": True}):
+            self._check_duplicate(issue, journal={"PLF-32": {**job, **change}})
+        self._check_duplicate(issue, journal={"PLF-32": job, "PLF-33": {**job, "n": 10}})
+        self._check_duplicate(issue, journal={"PLF-32": job, "PLF-33": {**job, "node": "OTHER"}})
+        self._check_duplicate(issue, journal={})
+        self._check_duplicate(issue, journal={"PLF-32": job, "PLF-33": None})
+        self._check_duplicate(issue, journal={"PLF-32": {**job, "remote": {**view(issue), "node": "OTHER"}}})
+        for changes, code in (
+            ({"html_url": "https://github.com/acme/widget/issues/9"}, "unexpected_issue_url"),
+            ({"node_id": "bad node"}, "missing_issue_node"),
+            ({"repository_id": REPO_ID + 1}, "repository_id_mismatch"),
+            ({"number": 99}, "unexpected_issue_number"),
+            ({"pull_request": {}}, "pull_request_in_place_of_issue"),
+        ):
+            provider = FakeProvider({(REPO, 7): {**issue, **changes}})
+            result = observe_ticket(self.store, self.config, provider, "PLF-32")
+            self.assertEqual(result["error_code"], code)
+            self.assertIsNone(result["drift_kind"])
+        self._add("PLF-33")
+        provider = FakeProvider({(REPO, 7): issue})
+        result = observe_ticket(self.store, self.config, provider, "PLF-32")
+        self.assertEqual(result["verdict"], "duplicate_binding")
+        self.assertEqual(provider.calls, [])
 
     def test_real_cli_does_not_list_issues_or_overwrite_a_changed_journal(self):
         self._add("PLF-30")
