@@ -391,7 +391,12 @@ async def enforce_read_only_standby(request: Request, call_next):
             content=read_only_rejection_payload(),
             headers={**NO_STORE_HEADERS, "Retry-After": str(READ_ONLY_RETRY_AFTER_SECONDS)},
         )
-    return await call_next(request)
+    response = await call_next(request)
+    if request.url.path == "/health" and "X-Planfile-Store-Identity" not in response.headers:
+        store_id = _safe_health_store_identity()
+        if store_id:
+            response.headers["X-Planfile-Store-Identity"] = store_id
+    return response
 
 
 # ── Schemas ────────────────────────────────────────────────────────────────────
@@ -6007,14 +6012,12 @@ async def store_identity_transition_preflight(payload: Any = Body(...)) -> JSONR
 
 
 @app.get("/health", tags=["system"])
-async def health(response: Response) -> dict[str, Any]:
+async def health() -> dict[str, Any]:
     import planfile
     from planfile.urtlog_bridge import bridge_health_summary
 
     identity = get_runtime_identity(runtime_version=planfile.__version__)
     store_id = _safe_health_store_identity()
-    if store_id:
-        response.headers["X-Planfile-Store-Identity"] = store_id
     return {
         "status": "ok",
         "version": planfile.__version__,
