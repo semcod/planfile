@@ -133,3 +133,57 @@ def test_the_command_reads_a_store_and_a_file_without_changes(tmp_path):
     assert _store(project) == before
     export.write_text('{"tickets": "none"}')
     assert run.invoke(app, ["ticket", "intake-report", "--from-json", str(export)]).exit_code == 1
+
+
+@pytest.mark.parametrize("payload", [[], {"items": []}, {"tickets": []}, {"tickets": [], "items": [ticket()]}])
+def test_empty_exports_keep_the_selected_collection_empty(tmp_path, payload):
+    export = tmp_path / "empty.json"
+    export.write_text(json.dumps(payload), encoding="utf-8")
+    result = CliRunner().invoke(_build_app(), ["ticket", "intake-report", "--from-json", str(export), "--json"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == intake_report([])
+
+
+@pytest.mark.parametrize("invalid", [None, False, {}, ""])
+def test_invalid_tickets_do_not_fall_back_to_items_or_write_drafts(tmp_path, invalid):
+    export = tmp_path / "invalid.json"
+    export.write_text(json.dumps({"tickets": invalid, "items": [ticket()]}), encoding="utf-8")
+    drafts = tmp_path / "drafts"
+    result = CliRunner().invoke(
+        _build_app(), ["ticket", "intake-report", "--from-json", str(export), "--drafts", str(drafts)]
+    )
+    assert result.exit_code == 1
+    assert "Expected a JSON list" in result.output
+    assert not drafts.exists()
+
+
+def test_devos_format_json_reads_the_same_report_and_respects_the_queue(tmp_path):
+    export = tmp_path / "tickets.json"
+    rows = [ticket(), ticket(2, execution={"state": "ready", "queue": "other"})]
+    export.write_text(json.dumps(rows), encoding="utf-8")
+    app, run = _build_app(), CliRunner()
+    cmd = ["ticket", "intake-report"]
+    args = ["--queue", "coding-agent", "--from-json", str(export)]
+    native = run.invoke(app, [*cmd, "--json", *args])
+    devos = run.invoke(app, [*cmd, "--format", "json", *args])
+    assert native.exit_code == devos.exit_code == 0, devos.output
+    assert devos.stdout == native.stdout
+    report = json.loads(devos.stdout)
+    assert report["ready"] == report["refused"] == 1
+    assert report["grants_consent"] is False
+    assert report["tickets"][0]["ticket_id"] == "PLF-1"
+    bad = run.invoke(app, [*cmd, "--format", "xml", "--drafts", str(tmp_path / "out"), *args])
+    assert bad.exit_code == 2
+    assert not (tmp_path / "out").exists()
+
+
+def test_text_format_preserves_the_default_and_rejects_conflicting_options(tmp_path):
+    export = tmp_path / "empty.json"
+    export.write_text("[]", encoding="utf-8")
+    app, run = _build_app(), CliRunner()
+    cmd = ["ticket", "intake-report", "--from-json", str(export)]
+    default = run.invoke(app, cmd)
+    text = run.invoke(app, [*cmd, "--format", "text"])
+    assert default.exit_code == text.exit_code == 0
+    assert text.stdout == default.stdout
+    assert run.invoke(app, [*cmd, "--format", "text", "--json"]).exit_code == 2
