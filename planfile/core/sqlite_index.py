@@ -44,6 +44,10 @@ class RoutingSnapshotUnavailableError(RuntimeError):
     """Bounded discovery requires an already current routing projection."""
 
 
+class UnverifiedTicketPayloadError(sqlite3.OperationalError):
+    """The snapshot changed between the store's currency check and the read."""
+
+
 class SQLiteTicketIndex:
     """Indexed projection of YAML/JSONL sources.
 
@@ -51,8 +55,50 @@ class SQLiteTicketIndex:
     index can be deleted and rebuilt from the durable Planfile files.
     """
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, require_full_payloads: bool = False) -> None:
         self.path = Path(path)
+        # Standalone projection clients can still repair routes from legacy rows.
+        # The store must never treat those rows as complete ticket documents.
+        self.require_full_payloads = require_full_payloads
+
+    @staticmethod
+    def _track_payloads(connection: sqlite3.Connection) -> None:
+        """Invalidate the full-row contract even when a writer reuses the signature.
+
+        Older writers also maintain projection_pending and can clear it after
+        deriving secondary tables from truncated JSON. Keep this proof separate.
+        The table format stays at v1. Tracking must be present in addition to
+        the schema stamp. Removing it also stops incremental repair from treating
+        such a generation as a complete baseline.
+        """
+        for event in ("insert", "update", "delete"):
+            connection.execute(
+                f"CREATE TRIGGER IF NOT EXISTS tickets_payload_{event} "
+                f"AFTER {event.upper()} ON tickets BEGIN "
+                "DELETE FROM meta WHERE key='schema_version'; END"
+            )
+
+    @staticmethod
+    def _stamp_payloads(connection: sqlite3.Connection) -> None:
+        connection.execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', ?)",
+            (str(_SCHEMA_VERSION),),
+        )
+
+    @staticmethod
+    def _payloads_complete(connection: sqlite3.Connection) -> bool:
+        # At most three schema rows. Discovery never counts or materializes tickets.
+        triggers = connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='tickets' "
+            "AND name IN ('tickets_payload_insert','tickets_payload_update',"
+            "'tickets_payload_delete') AND EXISTS "
+            "(SELECT 1 FROM meta WHERE key='schema_version' AND value=?)",
+            (str(_SCHEMA_VERSION),),
+        ).fetchall()
+        return len(triggers) == 3
+
+    def _usable(self, connection: sqlite3.Connection) -> bool:
+        return not self.require_full_payloads or self._payloads_complete(connection)
 
     @staticmethod
     def serialize_signature(signature: tuple) -> str:
@@ -125,7 +171,8 @@ class SQLiteTicketIndex:
                     "SELECT key,value FROM meta WHERE key IN ('source_signature','routes_version')"
                 ).fetchall())
                 if (metadata.get("source_signature") != self.serialize_signature(signature)
-                        or metadata.get("routes_version") != "1"):
+                        or metadata.get("routes_version") != "1"
+                        or not self._usable(connection)):
                     raise RoutingSnapshotUnavailableError("ticket_index_stale")
                 required = {"routes_identity", "routes_queue", "routes_repository_queue"}
                 present = {row[0] for row in connection.execute(
@@ -155,6 +202,7 @@ class SQLiteTicketIndex:
                 if (
                     metadata.get("source_signature") != self.serialize_signature(signature)
                     or metadata.get("schema_version") != str(_SCHEMA_VERSION)
+                    or not self._usable(connection)
                 ):
                     raise RoutingSnapshotUnavailableError("ticket_index_stale")
                 yield connection
@@ -515,6 +563,10 @@ class SQLiteTicketIndex:
                 has_tickets = connection.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='tickets'"
                 ).fetchone()
+                # Check inside the same WAL snapshot as the payload. A late
+                # legacy write must not send a read-only request into a repair.
+                if has_tickets and not self._usable(connection):
+                    raise UnverifiedTicketPayloadError("ticket_index_stale")
                 operational_ready = True
                 if require_operational:
                     has_op_meta = connection.execute(
@@ -542,7 +594,7 @@ class SQLiteTicketIndex:
                 if connection is not None:
                     connection.close()
                 connection = None
-                if _is_sqlite_contention(exc):
+                if isinstance(exc, UnverifiedTicketPayloadError) or _is_sqlite_contention(exc):
                     raise
                 use_ro = False
             if use_ro and connection is not None:
@@ -555,6 +607,8 @@ class SQLiteTicketIndex:
                 connection.close()
         with self._connection() as connection:
             connection.execute("BEGIN")
+            if not self._usable(connection):
+                raise UnverifiedTicketPayloadError("ticket_index_stale")
             yield connection
 
     @contextmanager
@@ -633,6 +687,8 @@ class SQLiteTicketIndex:
                 row = connection.execute(
                     "SELECT value FROM meta WHERE key='source_signature'"
                 ).fetchone()
+                if not self._usable(connection):
+                    return False
                 repaired = self._projections_current(connection)
         except sqlite3.DatabaseError:
             return False
@@ -692,6 +748,7 @@ class SQLiteTicketIndex:
         count = 0
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            self._track_payloads(connection)
             connection.execute("DELETE FROM dependencies")
             connection.execute("DELETE FROM ticket_labels")
             connection.execute("DELETE FROM ticket_operational")
@@ -706,6 +763,7 @@ class SQLiteTicketIndex:
                 # Release record graphs before constructing the next batch.
                 batch.clear()
             connection.execute("DELETE FROM projection_pending")
+            self._stamp_payloads(connection)
             connection.execute(
                 """
                 INSERT INTO meta(key, value) VALUES('source_signature', ?)
@@ -812,6 +870,9 @@ class SQLiteTicketIndex:
         deleted_ids = list(deletes)
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            # A different process may have changed the rows since the store
+            # checked their signature. Never certify untouched rows in that case.
+            complete = self._payloads_complete(connection)
             if deleted_ids:
                 connection.executemany(
                     "DELETE FROM tickets WHERE id=?",
@@ -887,6 +948,8 @@ class SQLiteTicketIndex:
                         "INSERT INTO dependencies(ticket_id, blocked_by) VALUES(?, ?)",
                         dep_insert_rows,
                     )
+            if complete:
+                self._stamp_payloads(connection)
             connection.execute(
                 """
                 INSERT INTO meta(key, value) VALUES('source_signature', ?)
@@ -914,6 +977,8 @@ class SQLiteTicketIndex:
             return False
         try:
             with self._meta_read_connection() as connection:
+                if not self._usable(connection):
+                    return False
                 rows = connection.execute(
                     "SELECT key, value FROM meta WHERE key IN ('source_signature', ?)",
                     (_SOURCE_INDEXED_AT_NS_KEY,),
@@ -1147,6 +1212,7 @@ class SQLiteTicketIndex:
             }
         try:
             with self._meta_read_connection() as connection:
+                usable = self._usable(connection)
                 count = int(
                     connection.execute("SELECT COUNT(*) AS count FROM tickets").fetchone()[
                         "count"
@@ -1156,7 +1222,8 @@ class SQLiteTicketIndex:
                     "SELECT value FROM meta WHERE key='source_signature'"
                 ).fetchone()
             current = (
-                signature is not None
+                usable
+                and signature is not None
                 and row is not None
                 and row["value"] == self.serialize_signature(signature)
             )
