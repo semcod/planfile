@@ -144,6 +144,67 @@ def test_ticket_update_warns_for_synced_ticket_unless_no_sync_or_sync(
         outbound.assert_called_once()
 
 
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (["update", "PLF-001", "--status", "completed"], ["done", "open"]),
+        (["update", "PLF-001", "--status", " In-Progress "], ["in_progress", "open"]),
+        (["bulk-update", "--new-status", "Cancelled", "--force"], ["canceled", "canceled"]),
+    ],
+)
+def test_update_writes_canonical_workspace_status(ticket_cli, tmp_path, monkeypatch, args, expected):
+    monkeypatch.chdir(tmp_path)
+    pf = Planfile(str(tmp_path))
+    pf.store.init()
+    pf.create_ticket("First")
+    pf.create_ticket("Second")
+    (pf.store.base_dir / "sync").mkdir(exist_ok=True)
+    (pf.store.base_dir / "sync" / "workspace.json").write_text("{}")
+
+    with patch("planfile.cli.groups.ticket.commands._auto_sync") as outbound:
+        result = CliRunner().invoke(ticket_cli, ["ticket", *args, "--sync"])
+    assert result.exit_code == 0, result.output
+    outbound.assert_not_called()
+    # The workspace worker consumes raw rows. Ticket model reads normalize aliases.
+    rows = {r["id"]: r["status"] for r in Planfile(str(tmp_path)).store.ticket_records()}
+    assert rows == {"PLF-001": expected[0], "PLF-002": expected[1]}
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["update", "PLF-001", "--status", "unknown", "--priority", "high"],
+        ["bulk-update", "--new-status", "unknown", "--new-priority", "high", "--force"],
+    ],
+)
+def test_invalid_status_rejects_entire_update(ticket_cli, tmp_path, monkeypatch, args):
+    monkeypatch.chdir(tmp_path)
+    pf = Planfile(str(tmp_path))
+    pf.store.init()
+    pf.create_ticket("First")
+    pf.create_ticket("Second")
+    before = list(pf.store.ticket_records())
+    result = CliRunner().invoke(ticket_cli, ["ticket", *args])
+    assert result.exit_code == 2, result.output
+    assert list(Planfile(str(tmp_path)).store.ticket_records()) == before
+
+
+def test_completion_alias_honors_local_choice(ticket_cli, tmp_path, monkeypatch):
+    from planfile.sync.completion import LOCAL_COMPLETION_KEY
+
+    monkeypatch.chdir(tmp_path)
+    pf = Planfile(str(tmp_path))
+    pf.store.init()
+    pf.create_ticket("Local completion", integration=["github"])
+    result = CliRunner().invoke(
+        ticket_cli, ["ticket", "update", "PLF-001", "--status", "resolved", "--no-sync"]
+    )
+    assert result.exit_code == 0, result.output
+    row = next(Planfile(str(tmp_path)).store.ticket_records())
+    assert row["sync"].get(LOCAL_COMPLETION_KEY) is True
+    assert row["status"] == "done"
+
+
 def test_ticket_delete_and_bulk_update_warn_for_synced_tickets_unless_no_sync(
     ticket_cli, tmp_path, monkeypatch,
 ):

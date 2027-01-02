@@ -1285,6 +1285,17 @@ def ticket_waves(
     console.print(table)
 
 
+def _update_status(value: str, option: str) -> str:
+    """Workspace sync reads raw rows, so normalize before any update or sync decision."""
+    from planfile.core.models import Ticket, TicketStatus
+
+    status = Ticket._normalize_status(value)
+    if not isinstance(status, TicketStatus):
+        choices = ", ".join(item.value for item in TicketStatus)
+        raise typer.BadParameter(f"Expected a ticket status ({choices}).", param_hint=option)
+    return status.value
+
+
 def _emit_transition(pf, action, ticket, **details):
     try:
         from planfile.urtlog_bridge import maybe_emit_ticket_event
@@ -1314,7 +1325,8 @@ def ticket_update(ticket_id: str=typer.Argument(..., help='Ticket ID'), status: 
     criteria_list = list(_unwrap_opt(criteria) or [])
     pf = Planfile.auto_discover()
     updates = {}
-    if status:
+    if status is not None:
+        status = _update_status(status, "--status")
         updates['status'] = status
     if priority:
         updates['priority'] = priority
@@ -1810,6 +1822,8 @@ def ticket_bulk_update(
 ) -> None:
     """Bulk update tickets matching filters. Update status, priority, labels, or sprint."""
     from planfile import Planfile
+    if new_status is not None:
+        new_status = _update_status(new_status, "--new-status")
     sync = sync.default if hasattr(sync, 'default') else sync
     pf = Planfile.auto_discover()
 
