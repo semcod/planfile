@@ -3,11 +3,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 
 from fastapi.testclient import TestClient
 
-from planfile import Planfile
+from planfile import Planfile, server_common
 from planfile.api import server
 from planfile.core.claim_receipts import authoritative_store_identity
 from planfile.store_identity_contract import verify_store_transition_receipt
@@ -232,3 +233,21 @@ def test_transition_preflight_stateless_and_fail_closed_422(tmp_path, monkeypatc
         json=["not", "an", "object"],
     )
     assert r_non_dict.status_code == 422
+
+
+def test_health_store_identity_does_not_populate_global_planfile_cache(
+    tmp_path, monkeypatch
+) -> None:
+    pf = Planfile(str(tmp_path))
+    expected_store_id = authoritative_store_identity(pf.store)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(server_common, "_planfile", None)
+
+    resp = TestClient(server.app).get("/health")
+    direct = asyncio.run(server.health())
+
+    assert resp.status_code == 200
+    assert resp.json()["store_identity"] == expected_store_id
+    assert resp.headers["X-Planfile-Store-Identity"] == expected_store_id
+    assert direct["store_identity"] == expected_store_id
+    assert server_common._planfile is None

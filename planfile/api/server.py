@@ -118,6 +118,8 @@ from planfile.runtime_context import (
 from planfile.server_common import get_planfile
 from planfile.version_identity import get_runtime_identity
 
+_DEFAULT_GET_PLANFILE = get_planfile
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -5828,9 +5830,32 @@ _STORE_REPO_SLUG_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 def _safe_health_store_identity() -> str | None:
     try:
+        from types import SimpleNamespace
+
+        from planfile import server_common
         from planfile.core.claim_receipts import authoritative_store_identity
 
-        return authoritative_store_identity(get_planfile().store)
+        if get_planfile is not _DEFAULT_GET_PLANFILE:
+            return authoritative_store_identity(get_planfile().store)
+        if server_common.get_planfile is not _DEFAULT_GET_PLANFILE:
+            return authoritative_store_identity(server_common.get_planfile().store)
+        if server_common._planfile is not None:
+            return authoritative_store_identity(server_common._planfile.store)
+
+        from planfile.project_paths import (
+            canonical_project_root,
+            ensure_project_root,
+            is_operational_store_enabled,
+            resolve_operational_base_dir,
+        )
+
+        project_dir = ensure_project_root(canonical_project_root("."))
+        base_dir = (
+            resolve_operational_base_dir(project_dir)
+            if is_operational_store_enabled(project_dir)
+            else (project_dir / ".planfile")
+        )
+        return authoritative_store_identity(SimpleNamespace(base_dir=base_dir.resolve()))
     except Exception:
         return None
 
