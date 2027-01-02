@@ -1,0 +1,90 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-580",
+  "summary": "Propose planfile 0.1.143",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-580/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "VERSION",
+    "planfile/release-metadata.json",
+    "planfile/version_identity.py",
+    "pyproject.toml",
+    "uv.lock"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "20220b21493963a3eb952d1c81621c0e34a2778c",
+    "targetBranch": "main",
+    "outcome": "Planfile 0.1.143 is ready to publish.",
+    "nonGoals": [
+      "Publishing to PyPI",
+      "Changing the live services or workspace store"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 5,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Merge the version bump first and publish from the merged commit, as for 0.1.142.",
+      "components": [
+        {
+          "name": "release-identity",
+          "paths": [
+            "VERSION",
+            "pyproject.toml",
+            "uv.lock",
+            "planfile/version_identity.py",
+            "planfile/release-metadata.json"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "uv lock --check --offline",
+          "check-planfile.py --check-inputs ."
+        ],
+        "evidence": "Every release version source reports 0.1.143 and published.version records 0.1.142."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q -p no:cacheprovider tests/test_autonomy_version_and_payloads.py tests/test_index_mixed_versions.py tests/test_release_availability.py tests/test_release_capabilities.py tests/test_ticket_contract_version.py tests/test_api_store_identity.py tests/test_store_identity_contract.py tests/test_host_cli.py tests/test_intake_report.py",
+          "./project/governance-check.sh",
+          "wellman check"
+        ],
+        "evidence": "All lock, OneDev input pin, version/release/feature tests, governance, and wellman checks pass."
+      }
+    ]
+  }
+}
