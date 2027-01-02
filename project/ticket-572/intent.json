@@ -1,0 +1,80 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-572",
+  "summary": "Record the switch of the central API to 0.1.141",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-572/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "docs/analysis/central-api-switch-0141.md",
+    "docs/refactoring/central-api-0140-rollout.md"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "95aac0698f368029f4561dfe23872f4f76538775",
+    "targetBranch": "main",
+    "outcome": "Readers find the result of the switch and the open steps.",
+    "nonGoals": [
+      "Change code or a service."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Put the results in a separate short analysis and link it from the plan.",
+      "components": [
+        {
+          "name": "central-api-docs",
+          "paths": [
+            "docs/analysis/central-api-switch-0141.md",
+            "docs/refactoring/central-api-0140-rollout.md"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "./project/governance-check.sh"
+        ],
+        "evidence": "A report names the measurements, the two NO_GO results with their causes, and the limits."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh"
+        ],
+        "evidence": "The rollout plan links the report and names the open steps."
+      }
+    ]
+  }
+}
