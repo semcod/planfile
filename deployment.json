@@ -2,14 +2,14 @@
   "$schema": "https://wellmanifest.dev/schemas/deployment/v1",
   "schema": "wellmanifest.deployment/v1",
   "id": "semcod-planfile-central",
-  "version": "0.1.129",
+  "version": "0.1.142",
   "description": "Central Planfile API and ticket store with Validator-attested auto-update.",
   "environment": "production",
   "source": {
     "ref": "planfile-main",
     "repository": "https://github.com/semcod/planfile",
-    "revision": "835ea1d6fd95a70429f3c723dc8b50c0a86bf85d",
-    "artifactDigest": "sha256:d2f82084487e7299a3856b51acfb06314224d4f8f99d2aebbf4ccb5d881478cd",
+    "revision": "95aac0698f368029f4561dfe23872f4f76538775",
+    "artifactDigest": "sha256:dda4ba686dda6f8d3255dbf7bc48a68539b7ae5ade413ec2dbc5f40fdbc9bbb7",
     "entrypoint": "planfile/api/server.py"
   },
   "target": {
