@@ -925,6 +925,18 @@ def test_read_only_journal_refuses_active_or_incomplete_storage(tmp_path):
     assert sorted(tmp_path.iterdir()) == [path, sidecar]
 
 
+def _stub_worker_transport(monkeypatch, transport, run):
+    # Git discovery imports the same subprocess module. Only the HTTP
+    # adapter should see the fake gh process.
+    import subprocess
+
+    monkeypatch.setattr(transport, "subprocess", SimpleNamespace(
+        run=run,
+        CalledProcessError=subprocess.CalledProcessError,
+        SubprocessError=subprocess.SubprocessError,
+    ))
+
+
 @pytest.mark.parametrize(
     ("headers", "expected_after", "expected_reset"),
     [
@@ -952,10 +964,12 @@ def test_worker_main_classifies_rate_limits_as_transient(
     monkeypatch.setattr(sys, "argv", ["workspace", str(tmp_path), "--apply"])
 
     def limited(cmd, **kwargs):
+        assert cmd[:2] == ["gh", "api"]
         assert "--include" in cmd
         raise subprocess.CalledProcessError(1, cmd, output=headers + "\nPRIVATE", stderr="PRIVATE")
 
-    monkeypatch.setattr(transport.subprocess, "run", limited)
+    real_run = subprocess.run
+    _stub_worker_transport(monkeypatch, transport, limited)
     rc = ws_mod.main()
     out = capsys.readouterr().out
     report = json.loads(out)
@@ -966,6 +980,7 @@ def test_worker_main_classifies_rate_limits_as_transient(
     assert report.get("retry_after_seconds") == expected_after
     assert report.get("retry_at_unix") == expected_reset
     assert "PRIVATE" not in out and "PRIVATE" not in status_text
+    assert subprocess.run is real_run
 
 
 def test_worker_main_preserves_hard_failure_for_non_rate_limit_403(
@@ -988,17 +1003,20 @@ def test_worker_main_preserves_hard_failure_for_non_rate_limit_403(
     monkeypatch.setattr(sys, "argv", ["workspace", str(tmp_path), "--apply"])
 
     def forbidden(cmd, **kwargs):
+        assert cmd[:2] == ["gh", "api"]
         assert "--include" in cmd
         raise subprocess.CalledProcessError(
             1, cmd, output="HTTP/2 403 Forbidden\nX-RateLimit-Remaining: 93\n\n{}"
         )
 
-    monkeypatch.setattr(transport.subprocess, "run", forbidden)
+    real_run = subprocess.run
+    _stub_worker_transport(monkeypatch, transport, forbidden)
     rc = ws_mod.main()
     report = json.loads(capsys.readouterr().out)
     assert rc == 2
     assert report["alert_classes"]["hard"] == {"workspace": "CalledProcessError"}
     assert report["alert_classes"]["transient"] == {}
+    assert subprocess.run is real_run
 
 
 def test_snapshot_reraises_rate_limited_without_calling_next_batch(monkeypatch):
