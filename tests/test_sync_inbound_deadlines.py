@@ -395,3 +395,19 @@ def test_github_cmd_direct_python_call_preserves_legacy_kwargs_without_timeout(m
     args, kwargs = captured[0]
     assert args == ("github", ".", True, "from")
     assert "timeout_seconds" not in kwargs
+
+
+def test_unknown_sprint_exits_before_fetch_and_restores_deadline(ticket_store):
+    class Backend:
+        config = {"repo": "fixture/repo"}
+
+        def list_tickets(self, **kwargs):
+            pytest.fail("unknown sprint must not fall through to a full fetch")
+
+    backend = Backend()
+    original_state = vars(backend).copy()
+    sync_from_external(
+        backend, ticket_store, False, "github",
+        sprint_ids=[" missing ", "missing"], timeout_seconds=5,
+    )
+    assert vars(backend) == original_state
