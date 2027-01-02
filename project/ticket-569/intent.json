@@ -1,0 +1,25 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-569",
+  "summary": "Distinguish a repeated workspace projection from conflicting GitHub markers in read-only observations",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-569/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "planfile/sync/workspace_observation.py",
+    "tests/test_workspace_observation.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}

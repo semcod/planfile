@@ -155,6 +155,71 @@ def _matches_projection(
     return False
 
 
+def _projection_echo(
+    raw: Mapping[str, Any], base: Mapping[str, Any], journal: Mapping[str, dict] | None,
+) -> bool:
+    """Describe only the exact current shape. A duplicate still fails identity.
+
+    Compare the full generated envelope, including its line breaks. The
+    description importer deliberately removes identities and strips spaces,
+    so importing first would also recognize some edited bodies.
+    """
+    from planfile.core.ticket_radar import _human_description
+    from planfile.sync.github import GitHubBackend
+
+    ticket, repo = base["ticket_id"], base["repository"]
+    marker = marker_for(repo, base["store_identity"], ticket)
+    expected = projection(ticket, {"status": base["local_status"], "priority": base["local_priority"]}, marker)
+    body = raw["body"]
+    prefix = expected["body"] + "\n\n" + GitHubBackend.DESCRIPTION_START + "\n"
+    suffix = "\n" + GitHubBackend.DESCRIPTION_END
+    # The canonical radar formatter limits the advisory suffix to 512 characters.
+    if (
+        raw["title"] != expected["title"]
+        or len(body) > len(prefix) + len(expected["body"]) + 512 + len(suffix)
+        or not body.startswith(prefix)
+        or not body.endswith(suffix)
+        or _human_description(body[len(prefix):-len(suffix)]) != expected["body"]
+        or view(raw)["state"] != base["expected_remote_state"]
+    ):
+        return False
+
+    labels = raw.get("labels", [])
+    if not isinstance(labels, list):
+        return False
+    for label in labels:
+        name = label.get("name") if isinstance(label, dict) else label
+        if not isinstance(name, str):
+            return False
+        if name.startswith("priority-") and name != "priority-" + base["local_priority"]:
+            return False
+        if name.startswith("repo:") and name != "repo:" + repo:
+            return False
+
+    # A supplied binding can contradict a visual match. Never use it to
+    # certify a duplicate or to advance the journal's verification state.
+    if journal is None:
+        return True
+    job = journal.get(ticket)
+    node = raw.get("node_id", raw.get("id"))
+    number = base["issue_number"]
+    if not isinstance(job, Mapping):
+        return False
+    remote = job.get("remote")
+    if remote is not None and (
+        not isinstance(remote, Mapping)
+        or type(remote.get("number")) is not int
+        or (remote.get("node"), remote["number"], remote.get("url")) != (node, number, link(repo, number)["url"])
+    ):
+        return False
+    return (
+        type(job.get("n")) is int
+        and (job.get("repo"), job["n"], job.get("node")) == (repo, number, node)
+        and all(isinstance(other, Mapping) for other in journal.values())
+        and not _shared_job(journal, ticket, (repo, number), node)
+    )
+
+
 def _validate_remote_identity(
     raw: Mapping[str, Any],
     *,
@@ -470,6 +535,8 @@ def observe_ticket(
         base=base,
     )
     if id_failure is not None:
+        if id_failure["verdict"] == "duplicate_marker" and _projection_echo(raw, base, journal):
+            id_failure["drift_kind"] = "workspace_projection_echo"
         return id_failure
 
     marker = marker_for(repo, store_identity, ticket_id)
