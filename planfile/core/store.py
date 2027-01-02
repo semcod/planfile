@@ -2047,7 +2047,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
     def _sqlite_ticket_index(self):
         from planfile.core.sqlite_index import SQLiteTicketIndex
 
-        return SQLiteTicketIndex(self._ticket_index_path)
+        return SQLiteTicketIndex(self._ticket_index_path, require_full_payloads=True)
 
     def _history_locations_signature(self):
         try:
@@ -2310,7 +2310,7 @@ class Store(StoreFileMixin, TicketStoreMixin):
                     repaired = reconcile_index(self, index)
                 except sqlite3.DatabaseError:
                     repaired = None
-                if repaired is not None:
+                if repaired is not None and repaired.get("current"):
                     self._reset_ticket_index_rebuild_deferral()
                     return repaired
             return self._rebuild_ticket_index_unlocked(index, force=force)
@@ -2516,11 +2516,13 @@ class Store(StoreFileMixin, TicketStoreMixin):
 
     @staticmethod
     def _run_indexed_read(reader):
+        from planfile.core.sqlite_index import UnverifiedTicketPayloadError, _is_sqlite_contention
+
         try:
             return reader()
+        except UnverifiedTicketPayloadError as exc:
+            raise TicketIndexContentionError("ticket_index_stale") from exc
         except sqlite3.OperationalError as exc:
-            from planfile.core.sqlite_index import _is_sqlite_contention
-
             if _is_sqlite_contention(exc):
                 raise TicketIndexContentionError("ticket_index_sqlite_busy") from exc
             raise
