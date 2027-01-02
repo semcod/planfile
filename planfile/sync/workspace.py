@@ -72,6 +72,40 @@ def _busy(row):
     )
 
 
+def _same_issue(snapshot, node, n, url):
+    return (
+        isinstance(snapshot, dict)
+        and type(snapshot.get("number")) is int
+        and snapshot["number"] == n
+        and snapshot.get("node") == node
+        and snapshot.get("url") == url
+        and bool(snapshot.get("revision"))
+    )
+
+
+def _released_binding(job, row, repo, n, remote, shared):
+    """Only a local ownership wait can end early, for the same observed issue."""
+    if job.get("error") != "retry_busy" or _busy(row) or shared:
+        return False
+    if job.get("managed") is not True or job.get("pending") or job.get("phase"):
+        return False
+    if type(n) is not int or n <= 0 or job.get("repo") != repo:
+        return False
+    local = job.get("local")
+    node = job.get("node")
+    url = link(repo, n)["url"]
+    return (
+        type(job.get("n")) is int
+        and job["n"] == n
+        and isinstance(local, list)
+        and len(local) == 2
+        and isinstance(node, str)
+        and bool(node)
+        and _same_issue(job.get("remote"), node, n, url)
+        and _same_issue(remote, node, n, url)
+    )
+
+
 def classify_alerts(alerts: dict[str, str]) -> dict[str, dict[str, str]]:
     """Group alerts into transient, held, and hard buckets without dropping any key."""
     grouped: dict[str, dict[str, str]] = {"transient": {}, "held": {}, "hard": {}}
@@ -249,7 +283,9 @@ class Journal:
             if not row or json.loads(row[0]) != before:
                 return False
             if before != after:
-                self.db.execute("UPDATE jobs SET data=? WHERE ticket=?", (json.dumps(after), ticket))
+                self.db.execute(
+                    "UPDATE jobs SET data=? WHERE ticket=?", (json.dumps(after), ticket)
+                )
             return True
 
     def reconciliation(self, ticket, revision, before, event, after):
@@ -567,7 +603,9 @@ class Workspace:
 
     def step(self, t, row, repo, n, remote, shared):
         job = self.jobs.get(t, {})
-        if job.get("due", 0) > time.time():
+        if job.get("due", 0) > time.time() and not _released_binding(
+            job, row, repo, n, remote, shared
+        ):
             self.alerts[t] = job["error"]
             return
         if job.get("repo"):
