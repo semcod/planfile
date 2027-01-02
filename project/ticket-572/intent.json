@@ -9,11 +9,12 @@
     "origin": "requested"
   },
   "allowedPaths": [
-    "project/ticket-572/**",
     "TODO.md",
-    "project/TICKETS.md",
+    "docs/README.md",
     "docs/analysis/central-api-switch-0141.md",
-    "docs/refactoring/central-api-0140-rollout.md"
+    "docs/refactoring/central-api-0140-rollout.md",
+    "project/TICKETS.md",
+    "project/ticket-572/**"
   ],
   "forbiddenPaths": [
     "project/ticket-*/user-*.md"
@@ -29,10 +30,10 @@
     "nonGoals": [
       "Change code or a service."
     ],
-    "complexity": "XS",
-    "estimatedMinutes": 10,
+    "complexity": "S",
+    "estimatedMinutes": 15,
     "budgets": {
-      "maxImplementationFiles": 2,
+      "maxImplementationFiles": 3,
       "maxAffectedComponents": 1,
       "maxPublicInterfaceChanges": 0,
       "maxRuntimeDependencies": 0
@@ -45,7 +46,8 @@
           "name": "central-api-docs",
           "paths": [
             "docs/analysis/central-api-switch-0141.md",
-            "docs/refactoring/central-api-0140-rollout.md"
+            "docs/refactoring/central-api-0140-rollout.md",
+            "docs/README.md"
           ]
         }
       ],
