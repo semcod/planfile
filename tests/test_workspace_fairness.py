@@ -3,6 +3,7 @@
 Everything is offline: a real Workspace, Store and journal with an isolated provider.
 """
 
+from contextlib import closing
 from types import SimpleNamespace
 
 import pytest
@@ -50,7 +51,10 @@ class Provider:
         item = self.items[old["number"]]
         assert view(item) == old
         self.calls.append(("patch", item["title"].split("]")[0][1:]))
-        item.update(state="closed", stateReason=changes["stateReason"])
+        if "stateReason" in changes:
+            item.update(state="closed", stateReason=changes["stateReason"])
+        else:
+            item.update(changes)
         return view(item)
 
     def read(self, repo, n):
@@ -65,8 +69,12 @@ def decide(seen):
         return "bind" if seen.remote == "open" else "hold_pending"
     if seen.remote == "absent":
         return "skip" if seen.status in module.TERMINAL else "create"
+    if seen.local_changed and seen.remote_changed:
+        return "hold_conflict"
     if seen.status in module.TERMINAL and seen.remote == "open":
         return "close_remote"
+    if seen.local_changed and seen.managed and seen.remote == "open":
+        return "update_remote"
     return "observe"
 
 
@@ -97,16 +105,13 @@ class Bench:
 
     def run(self, *, apply=True):
         # A new Store and Journal each time, as in separate timer runs.
-        worker = Workspace(
-            Store(self.root),
-            self.config,
-            self.provider,
-            Journal(self.root / "journal.sqlite3"),
-            POLICY,
-            apply=apply,
-        )
-        before = len(self.provider.calls)
-        report = worker.run()
+        journal = Journal(self.root / "journal.sqlite3")
+        with closing(journal.db):
+            worker = Workspace(
+                Store(self.root), self.config, self.provider, journal, POLICY, apply=apply
+            )
+            before = len(self.provider.calls)
+            report = worker.run()
         writes = self.provider.calls[before:]
         assert len(writes) <= self.config["limit"]
         return report, writes
@@ -130,7 +135,9 @@ def bench(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     clock = SimpleNamespace(now=1_800_000_000.0)
     monkeypatch.setattr(module.time, "time", lambda: clock.now)
-    return Bench(tmp_path, clock)
+    fixture = Bench(tmp_path, clock)
+    with closing(fixture.journal.db):
+        yield fixture
 
 
 def defer(bench, ticket):
@@ -306,3 +313,160 @@ def test_projection_of_a_waiting_ticket_is_unchanged(bench):
     marker = f"<!-- planfile:deduplication-key={REPO}:{bench.config['store']}:{old} -->"
     expected = projection(old, {"status": "open", "priority": "normal"}, marker)
     assert {k: bench.provider.items[1][k] for k in expected} == expected
+
+
+@pytest.fixture()
+def busy_issue(bench):
+    """The last observation preceded a long-running assignment."""
+    t = bench.add()
+    assert bench.run()[1] == [("create", t)]
+    bench.store.update_ticket(t, status="in_progress", execution={"assigned_to": "writer"})
+    report, writes = bench.run()
+    assert not writes and report["alerts"] == {t: "retry_busy"}
+    entry = bench.job(t)
+    # Reopen the persistent journal as it looks after seven busy cycles.
+    bench.journal.save(t, {**entry, "attempts": 7, "due": int(bench.clock.now) + 3600})
+    bench.clock.now += 1
+    return t
+
+
+@pytest.mark.parametrize(
+    ("status", "reason"), [("done", "completed"), ("canceled", "not_planned"), ("review", "open")]
+)
+def test_release_rechecks_a_managed_binding_once(bench, busy_issue, status, reason):
+    t = busy_issue
+    bench.store.update_ticket(t, status=status, execution={"assigned_to": None})
+    before = bench.job(t)
+    action = "update_remote" if status == "review" else "close_remote"
+    report, writes = bench.run(apply=False)
+    assert report["counts"] == {action: 1} and not writes and bench.job(t) == before
+
+    report, writes = bench.run()
+    assert not report["alerts"] and writes == [("patch", t)]
+    item = bench.provider.items[1]
+    assert view(item)["state"] == reason
+    if status == "review":
+        assert "`review`" in item["body"]
+    assert bench.job(t)["local"] == [status, "normal"]
+    assert "due" not in bench.job(t)
+    assert bench.run()[1] == []
+
+
+@pytest.mark.parametrize(
+    "execution",
+    [
+        {"assigned_to": "writer"},
+        {"state": "claimed"},
+        {"state": "running"},
+        {"lease_expires_at": "2000-01-01T00:00:00+00:00"},
+        {"lease_expires_at": "2100-01-01T00:00:00+00:00"},
+    ],
+)
+def test_active_or_uncleared_ownership_preserves_the_deadline(bench, busy_issue, execution):
+    t = busy_issue
+    bench.store.update_ticket(t, execution={"assigned_to": None, "state": "ready", **execution})
+    before = bench.job(t)
+    report, writes = bench.run()
+    assert report["alerts"] == {t: "retry_busy"} and not writes and bench.job(t) == before
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"error": "deferred_budget"},
+        {"error": "rate_limited"},
+        {"error": "hold_conflict"},
+        {"error": "TimeoutError"},
+        {"pending": True},
+        {"phase": "dispatched"},
+        {"managed": False},
+        {"managed": 1},
+        {"n": 2},
+        {"node": "changed"},
+        {"repo": "other/repo"},
+        {"remote": None},
+        {"local": None},
+    ],
+)
+def test_other_waits_and_incomplete_bindings_keep_their_deadlines(bench, busy_issue, change):
+    t = busy_issue
+    bench.store.update_ticket(t, status="done")
+    before = {**bench.job(t), **change}
+    bench.journal.save(t, before)
+    report, writes = bench.run()
+    assert report["alerts"] == {t: before["error"]} and not writes and bench.job(t) == before
+
+
+def test_release_respects_remote_edits(bench, busy_issue):
+    t = busy_issue
+    bench.store.update_ticket(t, status="done")
+    bench.provider.items[1]["body"] += "\nEdited by the owner"
+    report, writes = bench.run()
+    assert report["alerts"] == {t: "hold_conflict"} and not writes
+    assert bench.provider.items[1]["state"] == "open"
+
+
+def test_release_does_not_spend_a_missing_write(bench, busy_issue):
+    t = busy_issue
+    bench.store.update_ticket(t, status="done")
+    bench.config["limit"] = 0
+    report, writes = bench.run()
+    assert report["alerts"] == {t: "deferred_budget"} and not writes
+
+
+def test_reacquired_before_write_stays_open(bench, busy_issue, monkeypatch):
+    t = busy_issue
+    bench.store.update_ticket(t, status="review", execution={"assigned_to": None})
+    snapshot = bench.provider.snapshot
+
+    def reacquire(requests):
+        Store(bench.root).update_ticket(t, status="in_progress", execution={"assigned_to": "next"})
+        return snapshot(requests)
+
+    monkeypatch.setattr(bench.provider, "snapshot", reacquire)
+    report, writes = bench.run()
+    assert report["alerts"] == {t: "local_changed"} and not writes
+
+
+def test_shared_binding_does_not_wake(bench, busy_issue):
+    t = busy_issue
+    bench.store.update_ticket(t, status="done")
+    bench.add(sync={"github": link(REPO, 1)})
+    before = bench.job(t)
+    report, writes = bench.run()
+    assert report["alerts"][t] == "retry_busy" and not writes and bench.job(t) == before
+
+
+def test_released_unchanged_projection_clears_the_wait_without_a_patch(bench, busy_issue):
+    t = busy_issue
+    bench.store.update_ticket(t, status="open", execution={"assigned_to": None})
+    report, writes = bench.run()
+    assert not report["alerts"] and not writes
+    assert "error" not in bench.job(t)
+
+
+def test_unbound_ticket_does_not_repeat_a_search(bench, monkeypatch):
+    t = bench.add(execution={"assigned_to": "writer"})
+    assert bench.run()[0]["alerts"] == {t: "retry_busy"}
+    before = bench.job(t)
+    bench.store.update_ticket(t, execution={"assigned_to": None})
+    monkeypatch.setattr(bench.provider, "find", lambda *a, **k: pytest.fail("unexpected search"))
+    report, writes = bench.run()
+    assert report["alerts"] == {t: "retry_busy"} and not writes and bench.job(t) == before
+
+
+def test_invalid_saved_identity_cannot_wake_a_release(bench, busy_issue):
+    t = busy_issue
+    bench.store.update_ticket(t, status="done")
+    job = bench.job(t)
+    # True and 1 compare equal, but a JSON boolean cannot attest issue number 1.
+    for change in (
+        {"n": True},
+        {"remote": {**job["remote"], "number": True}},
+        {"remote": {**job["remote"], "revision": ""}},
+        {"remote": {**job["remote"], "url": link(REPO, 2)["url"]}},
+    ):
+        before = {**job, **change}
+        bench.journal.save(t, before)
+        report, writes = bench.run()
+        assert report["alerts"] == {t: "retry_busy"} and not writes and bench.job(t) == before
