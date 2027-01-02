@@ -11,10 +11,14 @@ import time
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from yaml import YAMLError
 
 from planfile.core.fastio import load_yaml_text, read_yaml_fast
+
+if TYPE_CHECKING:
+    from planfile.core.sqlite_index import SQLiteTicketIndex
 
 # Never turn finalization into a second archive scan under the writer lock.
 MAX_REPAIR_BYTES = 64 * 1024 * 1024
@@ -575,8 +579,196 @@ def _prepare_repair_records(
     return records, deleted
 
 
-def reconcile_index(store, index, built_signature: tuple | None = None, *,
-                    locator_snapshot: _LocatorSnapshot | None = None) -> dict | None:
+class _RepairReads:
+    """One repair's byte and time budget, shared by full sprint and shard reads."""
+
+    def __init__(
+        self, store: Any, target: tuple, prepared_current: Any, started: float, consumed: int,
+    ) -> None:
+        self.store = store
+        self.target = target
+        self.prepared_current = prepared_current
+        self.started = started
+        self.consumed = consumed
+        self.charged: set[Path] = set()
+        self.snapshots: dict[str, dict[str, dict]] = {}
+        self.shard_snapshots: dict[Path, dict[str, dict]] = {}
+
+    def check_budget(self) -> None:
+        if _budget_exceeded(self.started):
+            raise _RepairBudgetExceeded("budget_time")
+
+    def charge(self, path: Path) -> None:
+        self.check_budget()
+        if path not in self.charged:
+            self.charged.add(path)
+            try:
+                self.consumed += path.stat().st_size
+            except FileNotFoundError:
+                pass
+            if self.consumed > MAX_REPAIR_BYTES:
+                raise _RepairBudgetExceeded("budget_bytes")
+
+    def tickets(self, sprint: str) -> dict[str, dict]:
+        if sprint not in self.snapshots:
+            for path in self.store._sprint_storage_files(sprint):
+                self.charge(path)
+            if sprint == "current" and self.prepared_current is not None:
+                from planfile.core.store import TicketIndexContentionError
+
+                current_signature, current_tickets = self.prepared_current
+                if tuple(row for row in self.target[0] if row[0] == "current") != current_signature:
+                    raise TicketIndexContentionError("ticket_index_current_changed_during_repair")
+                self.snapshots[sprint] = current_tickets
+            else:
+                self.snapshots[sprint] = _read_sprint_tickets(self.store, sprint)
+            self.check_budget()
+        return self.snapshots[sprint]
+
+    def shard_tickets(self, path: Path) -> dict[str, dict]:
+        if path not in self.shard_snapshots:
+            self.charge(path)
+            self.shard_snapshots[path] = _read_shard_tickets(path)
+            self.check_budget()
+        return self.shard_snapshots[path]
+
+    def ticket_in_sprint(self, sprint: str, ticket_id: str) -> dict | None:
+        if (
+            sprint in self.snapshots
+            or (sprint == "current" and self.prepared_current is not None)
+            or not self.store._uses_sharded_storage()
+        ):
+            return self.tickets(sprint).get(ticket_id)
+        return self.shard_tickets(self.store._sharded_storage().shard_path(sprint, ticket_id)).get(ticket_id)
+
+
+def _changed_keys(before: dict, after: dict) -> set:
+    return {key for key in before.keys() | after.keys() if before.get(key) != after.get(key)}
+
+
+def _repair_sources(
+    store: Any, built_signature: tuple, target: tuple,
+) -> tuple[set[str], dict[str, set[str]], set, set[str]]:
+    before_sources = {(row[0], row[1]): row[2:] for row in built_signature[0]}
+    after_sources = {(row[0], row[1]): row[2:] for row in target[0]}
+    changed_source_keys = _changed_keys(before_sources, after_sources)
+    changed_sprints = {key[0] for key in changed_source_keys}
+    changed_shards_by_sprint: dict[str, set[str]] = {}
+    for sp in changed_sprints:
+        scoped_shards = _changed_ticket_shards_for_sprint(
+            store, sp, before_sources, after_sources, changed_source_keys,
+        )
+        if scoped_shards is not None:
+            changed_shards_by_sprint[sp] = scoped_shards
+    before_evidence = {row[0]: row[1:] for row in built_signature[1]}
+    after_evidence = {row[0]: row[1:] for row in target[1]}
+    ids = {name.removesuffix(".jsonl")
+           for name in _changed_keys(before_evidence, after_evidence)}
+    return changed_sprints, changed_shards_by_sprint, before_sources.keys() - after_sources.keys(), ids
+
+
+def _collect_changed_sprint_ids(
+    store: Any, index: Any, ids: set[str], changed_sprints: set[str],
+    changed_shards_by_sprint: dict[str, set[str]], reads: _RepairReads,
+) -> None:
+    """Include deleted tickets from the index, limiting sharded reads to changed files."""
+    with closing(_connect_repair_ro(index)) as connection:
+        connection.row_factory = sqlite3.Row
+        for sprint in sorted(changed_sprints):
+            if sprint in changed_shards_by_sprint:
+                storage = store._sharded_storage()
+                scoped_set = changed_shards_by_sprint[sprint]
+                for path_str in sorted(scoped_set):
+                    ids.update(reads.shard_tickets(Path(path_str)))
+                    if len(ids) > MAX_REPAIR_TICKETS:
+                        raise _RepairBudgetExceeded("budget_tickets")
+                cursor = connection.execute(
+                    "SELECT id FROM tickets WHERE sprint=?",
+                    (sprint,),
+                )
+                for idx_row, row in enumerate(cursor, start=1):
+                    if idx_row % 1000 == 0:
+                        reads.check_budget()
+                    tid = row["id"]
+                    if str(storage.shard_path(sprint, tid)) in scoped_set:
+                        ids.add(tid)
+                        if len(ids) > MAX_REPAIR_TICKETS:
+                            raise _RepairBudgetExceeded("budget_tickets")
+            else:
+                ids.update(reads.tickets(sprint))
+                # Read identities only, never deserialize historical payloads.
+                rows = connection.execute(
+                    "SELECT id FROM tickets WHERE sprint=? LIMIT ?",
+                    (sprint, MAX_REPAIR_TICKETS + 1),
+                ).fetchall()
+                ids.update(row["id"] for row in rows)
+                if len(ids) > MAX_REPAIR_TICKETS:
+                    raise _RepairBudgetExceeded("budget_tickets")
+
+
+def _repair_locations(
+    store: Any, index: Any, target: tuple, locator_snapshot: _LocatorSnapshot | None,
+    from_stored_baseline: bool, locator_changed: bool, removed_sources: set,
+    changed_sprints: set[str], ids: set[str], reads: _RepairReads,
+) -> tuple[dict, dict | None, _LocatorSnapshot | None] | None:
+    """Update the affected IDs and resolve their locator view before reading sprints."""
+    indexed_sprints = None
+    latest = None
+    if locator_changed:
+        latest = capture_locator_snapshot(store, target)
+        if latest is None:
+            _fallback("latest_locator_capture_failed")
+            return None
+        locations = latest.locations
+        use_locator_delta = False
+        if locator_snapshot is not None:
+            locator_delta = _changed_keys(locator_snapshot.locations, locations)
+            # A new mapping into a changed source cannot affect a ticket
+            # outside this delta. Keep the projection checks for remaps,
+            # removals and any missing source shard on cold recovery.
+            use_locator_delta = not from_stored_baseline or (
+                not removed_sources
+                and all(
+                    ticket_id not in locator_snapshot.locations
+                    and locations[ticket_id] in changed_sprints
+                    for ticket_id in locator_delta
+                )
+            )
+            if use_locator_delta:
+                ids.update(locator_delta)
+        if not use_locator_delta:
+            indexed_sprints = _indexed_ticket_sprints(index)
+            reads.check_budget()
+            if indexed_sprints is None:
+                _fallback("indexed_sprints_none")
+                return None
+            mismatched = [
+                (tid, loc_sprint)
+                for tid, loc_sprint in locations.items()
+                if indexed_sprints.get(tid) != loc_sprint
+            ]
+            if any(
+                loc_sprint not in changed_sprints
+                and indexed_sprints.get(tid) not in changed_sprints
+                for tid, loc_sprint in mismatched
+            ):
+                _fallback("locator_outside_changed_sprints", mismatched=len(mismatched))
+                return None
+            if removed_sources and not _removed_current_shards_are_archived(
+                store, removed_sources, changed_sprints, indexed_sprints, locations, reads.tickets,
+            ):
+                _fallback("removed_shards_unverified", removed=len(removed_sources))
+                return None
+            ids.update(tid for tid, _ in mismatched)
+    else:
+        locations = store._history_locations()
+    return locations, indexed_sprints, latest
+
+
+def reconcile_index(
+    store: Any, index: SQLiteTicketIndex, built_signature: tuple | None = None, *,
+    locator_snapshot: _LocatorSnapshot | None = None,
+) -> dict | None:
     """Make a scanned projection current using only a small changed-source set.
 
     A rebuild may have observed either version of any changed source. Refresh
@@ -607,12 +799,13 @@ def reconcile_index(store, index, built_signature: tuple | None = None, *,
         target = store._ticket_index_signature()
         stored_bytes = 0
         from_stored_baseline = built_signature is None
-        if from_stored_baseline:
+        if built_signature is None:
             if index.is_current(target):
                 return index.status(target) | {"rebuilt": False}
             prior = _stored_baseline(index, target)
             if prior is None:
-                return _fallback("stored_baseline_none")
+                _fallback("stored_baseline_none")
+                return None
             built_signature, stored_bytes = prior
         if target == built_signature:
             return index.status(target) | {"rebuilt": True}
@@ -624,184 +817,54 @@ def reconcile_index(store, index, built_signature: tuple | None = None, *,
         if locator_changed and from_stored_baseline and locator_snapshot is None:
             locator_snapshot = _restore_locator_snapshot(store, index, built_signature)
         if locator_changed and not from_stored_baseline and locator_snapshot is None:
-            return _fallback("locator_snapshot_missing")
+            _fallback("locator_snapshot_missing")
+            return None
 
         consumed = stored_bytes + (locator_snapshot.byte_count if locator_snapshot is not None else 0)
-        charged = set()
-        snapshots = {}
-        shard_snapshots: dict[Path, dict[str, dict]] = {}
-
-        def check_budget():
-            if _budget_exceeded(started):
-                raise _RepairBudgetExceeded("budget_time")
-
-        def charge(path):
-            nonlocal consumed
-            check_budget()
-            if path not in charged:
-                charged.add(path)
-                try:
-                    consumed += path.stat().st_size
-                except FileNotFoundError:
-                    pass
-                if consumed > MAX_REPAIR_BYTES:
-                    raise _RepairBudgetExceeded("budget_bytes")
-
-        def tickets(sprint):
-            if sprint not in snapshots:
-                for path in store._sprint_storage_files(sprint):
-                    charge(path)
-                if sprint == "current" and prepared_current is not None:
-                    from planfile.core.store import TicketIndexContentionError
-
-                    current_signature, current_tickets = prepared_current
-                    if tuple(row for row in target[0] if row[0] == "current") != current_signature:
-                        raise TicketIndexContentionError("ticket_index_current_changed_during_repair")
-                    snapshots[sprint] = current_tickets
-                else:
-                    snapshots[sprint] = _read_sprint_tickets(store, sprint)
-                check_budget()
-            return snapshots[sprint]
-
-        def shard_tickets(path: Path) -> dict[str, dict]:
-            if path not in shard_snapshots:
-                charge(path)
-                shard_snapshots[path] = _read_shard_tickets(path)
-                check_budget()
-            return shard_snapshots[path]
-
-        def ticket_in_sprint(sprint: str, ticket_id: str) -> dict | None:
-            if (
-                sprint in snapshots
-                or (sprint == "current" and prepared_current is not None)
-                or not store._uses_sharded_storage()
-            ):
-                return tickets(sprint).get(ticket_id)
-            return shard_tickets(store._sharded_storage().shard_path(sprint, ticket_id)).get(ticket_id)
-
-        def changed_keys(before, after):
-            return {key for key in before.keys() | after.keys()
-                    if before.get(key) != after.get(key)}
-
+        reads = _RepairReads(store, target, prepared_current, started, consumed)
+        changed_sprints, changed_shards_by_sprint, removed_sources, ids = _repair_sources(
+            store, built_signature, target,
+        )
         try:
-            before_sources = {(row[0], row[1]): row[2:] for row in built_signature[0]}
-            after_sources = {(row[0], row[1]): row[2:] for row in target[0]}
-            changed_source_keys = changed_keys(before_sources, after_sources)
-            changed_sprints = {key[0] for key in changed_source_keys}
-            changed_shards_by_sprint: dict[str, set[str]] = {}
-            for sp in changed_sprints:
-                scoped_shards = _changed_ticket_shards_for_sprint(
-                    store, sp, before_sources, after_sources, changed_source_keys,
-                )
-                if scoped_shards is not None:
-                    changed_shards_by_sprint[sp] = scoped_shards
-            before_evidence = {row[0]: row[1:] for row in built_signature[1]}
-            after_evidence = {row[0]: row[1:] for row in target[1]}
-            ids = {name.removesuffix(".jsonl")
-                   for name in changed_keys(before_evidence, after_evidence)}
             if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", ticket_id) for ticket_id in ids):
-                return _fallback("invalid_evidence_ticket_id")
-            charge(store._history_locations_path)
-            indexed_sprints = None
-            latest = None
-            if locator_changed:
-                latest = capture_locator_snapshot(store, target)
-                if latest is None:
-                    return _fallback("latest_locator_capture_failed")
-                locations = latest.locations
-                removed_sources = before_sources.keys() - after_sources.keys()
-                use_locator_delta = False
-                if locator_snapshot is not None:
-                    locator_delta = changed_keys(locator_snapshot.locations, locations)
-                    # A new mapping into a changed source cannot affect a ticket
-                    # outside this delta. Keep the projection checks for remaps,
-                    # removals and any missing source shard on cold recovery.
-                    use_locator_delta = not from_stored_baseline or (
-                        not removed_sources
-                        and all(
-                            ticket_id not in locator_snapshot.locations
-                            and locations[ticket_id] in changed_sprints
-                            for ticket_id in locator_delta
-                        )
-                    )
-                    if use_locator_delta:
-                        ids.update(locator_delta)
-                if not use_locator_delta:
-                    indexed_sprints = _indexed_ticket_sprints(index)
-                    check_budget()
-                    if indexed_sprints is None:
-                        return _fallback("indexed_sprints_none")
-                    mismatched = [
-                        (tid, loc_sprint)
-                        for tid, loc_sprint in locations.items()
-                        if indexed_sprints.get(tid) != loc_sprint
-                    ]
-                    if any(
-                        loc_sprint not in changed_sprints
-                        and indexed_sprints.get(tid) not in changed_sprints
-                        for tid, loc_sprint in mismatched
-                    ):
-                        return _fallback("locator_outside_changed_sprints", mismatched=len(mismatched))
-                    if removed_sources and not _removed_current_shards_are_archived(
-                        store, removed_sources, changed_sprints, indexed_sprints, locations, tickets,
-                    ):
-                        return _fallback("removed_shards_unverified", removed=len(removed_sources))
-                    ids.update(tid for tid, _ in mismatched)
-            else:
-                locations = store._history_locations()
+                _fallback("invalid_evidence_ticket_id")
+                return None
+            reads.charge(store._history_locations_path)
+            view = _repair_locations(
+                store, index, target, locator_snapshot, from_stored_baseline, locator_changed,
+                removed_sources, changed_sprints, ids, reads,
+            )
+            if view is None:
+                return None
+            locations, indexed_sprints, latest = view
             if changed_sprints:
                 try:
-                    with closing(_connect_repair_ro(index)) as connection:
-                        connection.row_factory = sqlite3.Row
-                        for sprint in sorted(changed_sprints):
-                            if sprint in changed_shards_by_sprint:
-                                storage = store._sharded_storage()
-                                scoped_set = changed_shards_by_sprint[sprint]
-                                for path_str in sorted(scoped_set):
-                                    ids.update(shard_tickets(Path(path_str)))
-                                    if len(ids) > MAX_REPAIR_TICKETS:
-                                        raise _RepairBudgetExceeded("budget_tickets")
-                                cursor = connection.execute(
-                                    "SELECT id FROM tickets WHERE sprint=?",
-                                    (sprint,),
-                                )
-                                for idx_row, row in enumerate(cursor, start=1):
-                                    if idx_row % 1000 == 0:
-                                        check_budget()
-                                    tid = row["id"]
-                                    if str(storage.shard_path(sprint, tid)) in scoped_set:
-                                        ids.add(tid)
-                                        if len(ids) > MAX_REPAIR_TICKETS:
-                                            raise _RepairBudgetExceeded("budget_tickets")
-                            else:
-                                ids.update(tickets(sprint))
-                                # Read identities only, never deserialize historical payloads.
-                                rows = connection.execute(
-                                    "SELECT id FROM tickets WHERE sprint=? LIMIT ?",
-                                    (sprint, MAX_REPAIR_TICKETS + 1),
-                                ).fetchall()
-                                ids.update(row["id"] for row in rows)
-                                if len(ids) > MAX_REPAIR_TICKETS:
-                                    raise _RepairBudgetExceeded("budget_tickets")
+                    _collect_changed_sprint_ids(
+                        store, index, ids, changed_sprints, changed_shards_by_sprint, reads,
+                    )
                 except sqlite3.DatabaseError as exc:
                     _reraise_if_sqlite_contention(exc)
-                    return _fallback("changed_sprints_sqlite_error", error=type(exc).__name__)
+                    _fallback("changed_sprints_sqlite_error", error=type(exc).__name__)
+                    return None
             if len(ids) > MAX_REPAIR_TICKETS:
                 raise _RepairBudgetExceeded("budget_tickets")
             all_sprints = store._all_sprint_ids()
             if indexed_sprints is not None and built_signature[2] is not None:
                 if locator_snapshot is None:
-                    if _has_unmapped_earlier_copy(indexed_sprints, locations, ids, all_sprints, tickets):
-                        return _fallback("unmapped_earlier_copy")
+                    if _has_unmapped_earlier_copy(indexed_sprints, locations, ids, all_sprints, reads.tickets):
+                        _fallback("unmapped_earlier_copy")
+                        return None
                 elif locator_snapshot.locations.keys() - locations.keys() - ids:
-                    return _fallback("removed_locator_outside_ids")
+                    _fallback("removed_locator_outside_ids")
+                    return None
             prior_sprints = (
                 {tid: indexed_sprints[tid] for tid in ids if tid in indexed_sprints}
                 if indexed_sprints is not None
                 else _indexed_sprints_for_ids(index, ids)
             )
             if prior_sprints is None:
-                return _fallback("prior_sprints_none")
+                _fallback("prior_sprints_none")
+                return None
             removed_locators = (
                 locator_snapshot.locations.keys() - locations.keys()
                 if locator_snapshot is not None
@@ -809,18 +872,21 @@ def reconcile_index(store, index, built_signature: tuple | None = None, *,
             )
             records, deleted = _prepare_repair_records(
                 store, ids, all_sprints, changed_sprints, locations, prior_sprints,
-                removed_locators, ticket_in_sprint=ticket_in_sprint,
-                check_budget=check_budget, charge=charge,
+                removed_locators, ticket_in_sprint=reads.ticket_in_sprint,
+                check_budget=reads.check_budget, charge=reads.charge,
             )
-            check_budget()
+            reads.check_budget()
             # External file editors may not honor the canonical mutation lock.
             if store._ticket_index_signature() != target:
-                return _fallback("signature_changed_pre_apply")
+                _fallback("signature_changed_pre_apply")
+                return None
             index.apply(upserts=records, deletes=deleted, signature=target)
             if store._ticket_index_signature() != target:
-                return _fallback("signature_changed_post_apply")
+                _fallback("signature_changed_post_apply")
+                return None
             if latest is not None:
                 persist_locator_snapshot(index, target, latest)
             return index.status(target) | {"rebuilt": True, "reconciled": len(ids)}
         except _RepairBudgetExceeded as exc:
-            return _fallback(exc.reason, consumed_bytes=consumed, ids=len(ids))
+            _fallback(exc.reason, consumed_bytes=reads.consumed, ids=len(ids))
+            return None

@@ -6,6 +6,7 @@ import inspect
 import logging
 import os
 import re
+from collections.abc import Callable
 from contextlib import nullcontext
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
@@ -15,6 +16,7 @@ from typing import Any
 from rich.console import Console
 
 from planfile.sync.deadline import (
+    SyncDeadline,
     SyncDeadlineExceededError,
     bind_backend_deadline,
     resolve_inbound_deadline,
@@ -1198,13 +1200,119 @@ def _fetch_inbound_window(
     return external_tickets, since, sync_started_at
 
 
+def _inbound_destination(
+    sections: dict, requested_sprints: list[str],
+) -> tuple[dict, dict] | None:
+    if not requested_sprints:
+        return sections["backlog"], sections
+    # A missing explicit sprint must never fall back to a global import.
+    for target_id in requested_sprints:
+        if target_id in sections:
+            target = sections[target_id]
+            return target, {target_id: target}
+    return None
+
+
+def _select_inbound_ids(
+    deadline: SyncDeadline | None, backend: Any, integration_name: str,
+    lookup_sections: dict, normalized_ticket_ids: set[str] | None, sync_state: SyncState,
+) -> set[str] | None:
+    if deadline is not None:
+        deadline.set_stage("resolve_selection")
+        deadline.check("resolve_selection")
+    if normalized_ticket_ids:
+        for section in lookup_sections.values():
+            for local_id, ticket in (section.get("tickets") or {}).items():
+                if local_id in normalized_ticket_ids:
+                    _validate_ticket_binding(ticket, integration_name, backend)
+    selected_remote_ids = _resolve_selected_remote_ids(
+        normalized_ticket_ids, lookup_sections, sync_state, integration_name,
+        strict_local=integration_name == "github",
+    )
+    return selected_remote_ids
+
+
+def _read_inbound_window(
+    deadline: SyncDeadline | None, backend: Any, integration_name: str, sync_state: SyncState,
+    *, normalized_ticket_ids: set[str] | None, remote_labels: list[str] | None,
+    requested_sprints: list[str], selected_remote_ids: set[str] | None, incremental_since: bool,
+) -> tuple[list | None, bool, datetime | None, datetime]:
+    if deadline is not None:
+        deadline.set_stage("provider_fetch")
+        deadline.check("provider_fetch")
+    is_unscoped = (
+        normalized_ticket_ids is None
+        and not remote_labels
+        and not requested_sprints
+    )
+    external_tickets, since, sync_started_at = _fetch_inbound_window(
+        backend,
+        sync_state,
+        integration_name,
+        remote_labels=remote_labels,
+        requested_sprints=requested_sprints,
+        selected_remote_ids=selected_remote_ids,
+        incremental_since=incremental_since,
+    )
+    if deadline is not None:
+        pending_after_fetch = (
+            [_ticket_trace_id(item) for item in external_tickets]
+            if external_tickets
+            else ()
+        )
+        deadline.check("provider_fetch", pending_tickets=pending_after_fetch)
+    return external_tickets, is_unscoped, since, sync_started_at
+
+
+def _project_inbound_tickets(
+    work_tickets: list, deadline: SyncDeadline | None, process: Callable[[Any], None],
+    save_changes: Callable[[], None], save_progress: Callable[[Any], None],
+) -> None:
+    """Defer terminal conflicts, keeping the cursor at the first unfinished ticket."""
+    completed_tickets: list[str] = []
+    deferred_reconciliation_error: ValueError | None = None
+    first_deferred: Any = None
+
+    for idx, ext_ticket in enumerate(work_tickets):
+        if deadline is not None:
+            deadline.set_stage("local_projection")
+            pending_ids = [_ticket_trace_id(item) for item in work_tickets[idx:]]
+            try:
+                deadline.check(
+                    "local_projection",
+                    completed_tickets=completed_tickets,
+                    pending_tickets=pending_ids,
+                )
+            except SyncDeadlineExceededError:
+                save_changes()
+                save_progress(ext_ticket if first_deferred is None else first_deferred)
+                raise
+        try:
+            process(ext_ticket)
+        except SyncDeadlineExceededError:
+            save_progress(ext_ticket if first_deferred is None else first_deferred)
+            raise
+        except ValueError as exc:
+            if str(exc) == "inbound_terminal_transition_requires_execution_reconciliation":
+                if deferred_reconciliation_error is None:
+                    deferred_reconciliation_error = exc
+                    first_deferred = ext_ticket
+                continue
+            raise
+        completed_tickets.append(_ticket_trace_id(ext_ticket))
+
+    save_changes()
+    if deferred_reconciliation_error is not None:
+        raise deferred_reconciliation_error
+
+
 def sync_from_external(
-    backend,
-    store,
+    backend: Any,
+    store: Any,
     dry_run: bool,
     integration_name: str,
-    v1_source_file=None,
-    v1_data=None,
+    v1_source_file: Any = None,
+    v1_data: Any = None,
     publish_to: list[str] | None = None,
     ticket_ids: list[str] | None = None,
     sprint_ids: list[str] | None = None,
@@ -1238,56 +1346,22 @@ def sync_from_external(
         requested_sprints = list(
             dict.fromkeys(str(value).strip() for value in (sprint_ids or []) if str(value).strip())
         )
-        import_target = backlog
-        lookup_sections = sections
-        if requested_sprints:
-            # An explicit sprint scope is also the destination for newly imported
-            # tickets. Unknown IDs fail closed rather than silently falling back to
-            # the global backlog.
-            target_id = next((value for value in requested_sprints if value in sections), None)
-            if target_id is None:
-                return
-            import_target = sections[target_id]
-            lookup_sections = {target_id: import_target}
+        destination = _inbound_destination(sections, requested_sprints)
+        if destination is None:
+            return
+        import_target, lookup_sections = destination
         normalized_ticket_ids = (
             {str(value).strip() for value in (ticket_ids or []) if str(value).strip()} or None
         )
-        if deadline is not None:
-            deadline.set_stage("resolve_selection")
-            deadline.check("resolve_selection")
-        if normalized_ticket_ids:
-            for section in lookup_sections.values():
-                for local_id, ticket in (section.get("tickets") or {}).items():
-                    if local_id in normalized_ticket_ids:
-                        _validate_ticket_binding(ticket, integration_name, backend)
-        selected_remote_ids = _resolve_selected_remote_ids(
-            normalized_ticket_ids, lookup_sections, sync_state, integration_name,
-            strict_local=integration_name == "github",
+        selected_remote_ids = _select_inbound_ids(
+            deadline, backend, integration_name, lookup_sections, normalized_ticket_ids, sync_state,
         )
-        if deadline is not None:
-            deadline.set_stage("provider_fetch")
-            deadline.check("provider_fetch")
-        is_unscoped = (
-            normalized_ticket_ids is None
-            and not remote_labels
-            and not requested_sprints
-        )
-        external_tickets, since, sync_started_at = _fetch_inbound_window(
-            backend,
-            sync_state,
-            integration_name,
-            remote_labels=remote_labels,
-            requested_sprints=requested_sprints,
-            selected_remote_ids=selected_remote_ids,
+        external_tickets, is_unscoped, since, sync_started_at = _read_inbound_window(
+            deadline, backend, integration_name, sync_state,
+            normalized_ticket_ids=normalized_ticket_ids, remote_labels=remote_labels,
+            requested_sprints=requested_sprints, selected_remote_ids=selected_remote_ids,
             incremental_since=incremental_since,
         )
-        if deadline is not None:
-            pending_after_fetch = (
-                [_ticket_trace_id(item) for item in external_tickets]
-                if external_tickets
-                else ()
-            )
-            deadline.check("provider_fetch", pending_tickets=pending_after_fetch)
         if external_tickets is None:
             return
         if not external_tickets:
@@ -1305,9 +1379,6 @@ def sync_from_external(
             for ext_ticket in external_tickets
             if not (exclude_incident_noise and is_incident_noise(ext_ticket))
         ]
-        completed_tickets: list[str] = []
-        deferred_reconciliation_error: ValueError | None = None
-        first_deferred: Any = None
         resumable = False
         if integration_name == "github" and is_unscoped and not dry_run and sdk_store is not None:
             work_tickets, resumable = _oldest_update_first(work_tickets)
@@ -1316,86 +1387,49 @@ def sync_from_external(
             if resumable:
                 _save_interrupted_inbound_cursor(
                     sync_state,
-                    first_unfinished=unfinished if first_deferred is None else first_deferred,
+                    first_unfinished=unfinished,
                     since=since,
                     sync_started_at=sync_started_at,
                     quarantined_tickets=quarantined_tickets,
                 )
 
-        for idx, ext_ticket in enumerate(work_tickets):
-            if deadline is not None:
-                deadline.set_stage("local_projection")
-                pending_ids = [_ticket_trace_id(item) for item in work_tickets[idx:]]
-                try:
-                    deadline.check(
-                        "local_projection",
-                        completed_tickets=completed_tickets,
-                        pending_tickets=pending_ids,
-                    )
-                except SyncDeadlineExceededError:
-                    if (
-                        not dry_run
-                        and (imported_count > 0 or updated_count > 0)
-                        and sdk_store is None
-                    ):
-                        _save_import_results(
-                            store,
-                            v1_source_file,
-                            v1_data,
-                            sprint,
-                            backlog,
-                            imported_count,
-                            updated_count,
-                            sections=sections,
-                        )
-                    save_progress(ext_ticket)
-                    raise
-            try:
-                imported_count, updated_count = _process_external_ticket(
-                    ext_ticket,
+        def save_changes() -> None:
+            if not dry_run and (imported_count > 0 or updated_count > 0) and sdk_store is None:
+                _save_import_results(
+                    store,
+                    v1_source_file,
+                    v1_data,
                     sprint,
                     backlog,
-                    sync_state,
-                    integration_name,
-                    dry_run,
                     imported_count,
                     updated_count,
-                    publish_to,
-                    lookup_sections,
-                    normalized_ticket_ids,
-                    import_target,
-                    selected_remote_ids,
-                    store=sdk_store,
-                    observed_updated_at=observed_updated_at,
-                    known_ticket_map=known_ticket_map,
-                    isolate_ticket_conflicts=isolate_ticket_conflicts,
-                    quarantined_tickets=quarantined_tickets,
+                    sections=sections,
                 )
-            except SyncDeadlineExceededError:
-                save_progress(ext_ticket)
-                raise
-            except ValueError as exc:
-                if str(exc) == "inbound_terminal_transition_requires_execution_reconciliation":
-                    if deferred_reconciliation_error is None:
-                        deferred_reconciliation_error = exc
-                        first_deferred = ext_ticket
-                    continue
-                raise
-            completed_tickets.append(_ticket_trace_id(ext_ticket))
 
-        if not dry_run and (imported_count > 0 or updated_count > 0) and sdk_store is None:
-            _save_import_results(
-                store,
-                v1_source_file,
-                v1_data,
+        def process(ext_ticket: Any) -> None:
+            nonlocal imported_count, updated_count
+            imported_count, updated_count = _process_external_ticket(
+                ext_ticket,
                 sprint,
                 backlog,
+                sync_state,
+                integration_name,
+                dry_run,
                 imported_count,
                 updated_count,
-                sections=sections,
+                publish_to,
+                lookup_sections,
+                normalized_ticket_ids,
+                import_target,
+                selected_remote_ids,
+                store=sdk_store,
+                observed_updated_at=observed_updated_at,
+                known_ticket_map=known_ticket_map,
+                isolate_ticket_conflicts=isolate_ticket_conflicts,
+                quarantined_tickets=quarantined_tickets,
             )
-        if deferred_reconciliation_error is not None:
-            raise deferred_reconciliation_error
+
+        _project_inbound_tickets(work_tickets, deadline, process, save_changes, save_progress)
         if not dry_run and is_unscoped:
             quarantine_arg = (
                 quarantined_tickets

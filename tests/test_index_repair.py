@@ -1587,3 +1587,23 @@ def test_changed_ticket_shards_does_not_skip_new_or_removed_metadata_yaml(tmp_pa
         )
         is None
     )
+
+
+def test_repair_byte_limit_preserves_index_for_retry(tmp_path, monkeypatch, caplog):
+    pf = setup_store(tmp_path)
+    ticket = pf.create_ticket(name="Before bounded repair")
+    pf.store.configure_ticket_index(True)
+    index = pf.store._sqlite_ticket_index()
+    built = pf.store._ticket_index_signature()
+    monkeypatch.setattr(pf.store, "_begin_index_mutation", lambda: False)
+    pf.update_ticket(ticket.id, name="After bounded repair")
+    target = pf.store._ticket_index_signature()
+
+    with monkeypatch.context() as limited:
+        limited.setattr(index_repair, "MAX_REPAIR_BYTES", 0)
+        assert index_repair.reconcile_index(pf.store, index, built) is None
+    assert "reason=budget_bytes" in caplog.text
+    assert not index.is_current(target)
+    result = index_repair.reconcile_index(pf.store, index, built)
+    assert result["reconciled"] == 1
+    assert index.is_current(target)
