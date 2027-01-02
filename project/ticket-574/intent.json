@@ -1,0 +1,72 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-574",
+  "summary": "Align deployment.json to verified 0.1.142 release metadata (PLF-44831)",
+  "workstream": "governance",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-574/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "deployment.json"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "c947dfb2153806ab2bd24e596110a09122c14639",
+    "targetBranch": "main",
+    "outcome": "deployment.json reflects the verified 0.1.142 release tag commit and running subactor-planfile-central-0142-20270102 image digest without touching live services or the dirty primary checkout.",
+    "nonGoals": [
+      "Do not modify live containers, target binding digests, or the dirty primary checkout."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Update only version, source.revision, and source.artifactDigest in deployment.json to match v0.1.142 (95aac0698f368029f4561dfe23872f4f76538775) and the observed image digest sha256:dda4ba686dda6f8d3255dbf7bc48a68539b7ae5ade413ec2dbc5f40fdbc9bbb7.",
+      "components": [
+        {
+          "name": "deployment-manifest",
+          "paths": [
+            "deployment.json"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -m json.tool deployment.json",
+          "python3 .governance/standard_pack_check.py --root . --format json"
+        ],
+        "evidence": "deployment.json is valid JSON, passes Wellman ConformanceRunner.check_deployment() with zero findings, and standard_pack_check.py reports zero deployment errors."
+      }
+    ]
+  }
+}
